@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "languages": [
+    {
+      "id": "python",
+      "name": "Python",
+      "description": "読みやすい文法で、ゲームの仕組みを一から組み立てる。",
+      "runner": "python",
+      "status": "in_development"
+    },
+    {
+      "id": "web",
+      "name": "HTML / CSS / JavaScript",
+      "description": "ウェブページの構造・見た目・動きを作る。",
+      "runner": "web",
+      "status": "planned"
+    }
+  ],
+  "genres": [
+    {
+      "id": "snake",
+      "name": "グリッドアクション（スネーク系）",
+      "description": "マス目の上を動くキャラクターを、自分のコードで操る。",
+      "languages": ["python"],
+      "status": "in_development"
+    },
+    {
+      "id": "website",
+      "name": "ウェブサイト制作",
+      "description": "自分だけのウェブサイトを完成させる。",
+      "languages": ["web"],
+      "status": "planned"
+    }
+  ]
+}
