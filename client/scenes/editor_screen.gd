@@ -55,7 +55,7 @@ func _ready() -> void:
 	var code := store.load_code() if store.exists() else str(config.get("starter_code", ""))
 	editor.text = code
 	editor.clear_undo_history()
-	_saved_text = code  # æåã®ã³ã¼ãããå¤æ´ãªããããå§ãã
+	_saved_text = code  # 最初のコードも「変更なし」から始める
 	_refresh_dirty()
 	_update_caret_label()
 	editor.grab_focus()
