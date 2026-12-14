@@ -72,3 +72,11 @@ static func is_selectable(entry: Dictionary) -> bool:
 
 static func status_label(entry: Dictionary) -> String:
 	return STATUS_LABELS.get(entry.get("status", "planned"), "")
+
+
+## 言語ごとのエディタ設定（content/languages/<id>/editor.json）。なければ空の辞書。
+func get_editor_config(language_id: String) -> Dictionary:
+	if not ProjectStore.is_safe_name(language_id):
+		return {}
+	var data: Variant = read_json(root_dir.path_join("languages").path_join(language_id).path_join("editor.json"))
+	return data if data is Dictionary else {}

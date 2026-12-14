@@ -1,0 +1,390 @@
+class_name EditorScreen
+extends Control
+## 学習画面のコードエディタ。コードを書く・実行する・結果とエラーを見る・保存する。
+## 言語ごとの違い（キーワード・インデント・初期コードなど）は content/languages/<id>/editor.json から読む。
+## 課題文や解説は段階3で、エラーの詳しい解説とヒントは段階4で横に並べる。
+##
+## 操作：F5 または Ctrl+Enter で実行、Ctrl+S で保存、Ctrl+Space で補完。
+
+signal back_requested
+signal run_finished(result: Dictionary)
+
+const ERROR_LINE_COLOR := Color(1.0, 0.36, 0.48, 0.22)
+## この文字数以上の単語を打つと補完の候補を出す。
+const MIN_COMPLETION_CHARS := 2
+
+var language: Dictionary = {}
+var genre: Dictionary = {}
+var config: Dictionary = {}
+var store: ProjectStore
+var runner := RunnerClient.new()
+
+var editor: CodeEdit
+var input_box: TextEdit
+var output_box: TextEdit
+var error_view: RichTextLabel
+var status_label: Label
+var save_label: Label
+var caret_label: Label
+var run_button: Button
+
+var is_running := false
+var is_dirty := false
+var last_result: Dictionary = {}
+var error_line := -1  # 色を付けている行（0 から数える）。なければ -1
+
+var _saved_text := ""
+var _thread: Thread
+var _word_before_caret := RegEx.create_from_string("[A-Za-z_][A-Za-z0-9_]*$")
+var _identifier := RegEx.create_from_string("[A-Za-z_][A-Za-z0-9_]*")
+
+
+## add_child の前に呼ぶ。
+func setup(content: ContentDB, p_language: Dictionary, p_genre: Dictionary,
+		project_root: String = ProjectStore.DEFAULT_ROOT) -> void:
+	language = p_language
+	genre = p_genre
+	config = content.get_editor_config(str(language.get("id", "")))
+	store = ProjectStore.new(project_root, str(language.get("id", "")), str(genre.get("id", "")),
+		str(config.get("file_name", "main.txt")))
+
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_build_ui()
+	var code := store.load_code() if store.exists() else str(config.get("starter_code", ""))
+	editor.text = code
+	editor.clear_undo_history()
+	_saved_text = code if store.exists() else ""
+	_refresh_dirty()
+	_update_caret_label()
+	editor.grab_focus()
+
+
+func _exit_tree() -> void:
+	if _thread != null:
+		_thread.wait_to_finish()
+		_thread = null
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and is_dirty:
+		save_code()
+
+
+func _shortcut_input(event: InputEvent) -> void:
+	var key := event as InputEventKey
+	if key == null or not key.pressed or key.echo:
+		return
+	var ctrl := key.is_command_or_control_pressed()
+	if key.keycode == KEY_F5 or (ctrl and key.keycode in [KEY_ENTER, KEY_KP_ENTER]):
+		run_code()
+		get_viewport().set_input_as_handled()
+	elif ctrl and key.keycode == KEY_S:
+		save_code()
+		get_viewport().set_input_as_handled()
+
+
+# --- 実行 -------------------------------------------------------------------
+
+func run_code() -> void:
+	if is_running:
+		return
+	save_code()
+	clear_error_line()
+	is_running = true
+	run_button.disabled = true
+	status_label.text = "実行中…"
+	output_box.text = ""
+	error_view.clear()
+	var request := {
+		"code": editor.text,
+		"stdin": input_box.text,
+		"timeout": config.get("timeout", 5),
+	}
+	_thread = Thread.new()
+	_thread.start(_run_in_thread.bind(request))
+
+
+func _run_in_thread(request: Dictionary) -> void:
+	var result := runner.run(request)
+	_finish_run.call_deferred(result)
+
+
+func _finish_run(result: Dictionary) -> void:
+	if _thread != null:
+		_thread.wait_to_finish()
+		_thread = null
+	is_running = false
+	run_button.disabled = false
+	show_result(result)
+	run_finished.emit(result)
+
+
+func show_result(result: Dictionary) -> void:
+	last_result = result
+	var text := str(result.get("stdout", "")) + str(result.get("stderr", ""))
+	if result.get("truncated", false):
+		text += "\n…（出力が長いため、ここから先は省略しました）"
+	output_box.text = text
+
+	error_view.clear()
+	var error: Variant = result.get("error")
+	if error is Dictionary:
+		var lines := RunnerClient.describe_error(error)
+		error_view.push_color(SFTheme.ERROR)
+		error_view.add_text(lines[0])
+		error_view.pop()
+		for i in range(1, lines.size()):
+			error_view.add_text("\n" + lines[i])
+		if error.get("line") != null:
+			mark_error_line(int(error.get("line")))
+		status_label.text = "エラーで止まりました"
+	else:
+		error_view.push_color(SFTheme.MUTED)
+		error_view.add_text("エラーはありません。")
+		error_view.pop()
+		var exit_code: Variant = result.get("exit_code")
+		if exit_code != null and str(exit_code) != "0":
+			status_label.text = "実行が終わりました（終了コード %s）" % str(exit_code)
+		else:
+			status_label.text = "実行が終わりました"
+
+
+## 1 から数えた行番号の行に色を付けて、カーソルを移す。
+func mark_error_line(line_number: int) -> void:
+	clear_error_line()
+	var index := line_number - 1
+	if index < 0 or index >= editor.get_line_count():
+		return
+	editor.set_line_background_color(index, ERROR_LINE_COLOR)
+	editor.set_caret_line(index)
+	error_line = index
+
+
+func clear_error_line() -> void:
+	if error_line >= 0 and error_line < editor.get_line_count():
+		editor.set_line_background_color(error_line, Color(0, 0, 0, 0))
+	error_line = -1
+
+
+# --- 保存 -------------------------------------------------------------------
+
+func save_code() -> bool:
+	if store.save_code(editor.text):
+		_saved_text = editor.text
+		_refresh_dirty()
+		return true
+	status_label.text = "保存できませんでした：" + store.last_error
+	return false
+
+
+func _refresh_dirty() -> void:
+	is_dirty = editor.text != _saved_text
+	save_label.text = "未保存" if is_dirty else "保存済み"
+	save_label.add_theme_color_override("font_color", SFTheme.WARN if is_dirty else SFTheme.MUTED)
+
+
+# --- 補完 -------------------------------------------------------------------
+
+## カーソルの直前にある単語（文字列やコメントの中なら空）。
+func current_word_prefix() -> String:
+	var line := editor.get_caret_line()
+	var column := editor.get_caret_column()
+	if editor.is_in_string(line, column) != -1 or editor.is_in_comment(line, column) != -1:
+		return ""
+	var found := _word_before_caret.search(editor.get_line(line).substr(0, column))
+	return found.get_string() if found != null else ""
+
+
+## prefix で始まる補完候補。[{text, kind}] をキーワード → 組み込み → モジュール → コード中の名前の順で返す。
+func completion_candidates(prefix: String) -> Array[Dictionary]:
+	var groups := [
+		[config.get("keywords", []) + config.get("soft_keywords", []), CodeEdit.KIND_PLAIN_TEXT],
+		[config.get("builtins", []), CodeEdit.KIND_FUNCTION],
+		[config.get("modules", []), CodeEdit.KIND_CLASS],
+		[_identifiers_in_code(), CodeEdit.KIND_VARIABLE],
+	]
+	var seen := {}
+	var result: Array[Dictionary] = []
+	for group in groups:
+		for word in group[0]:
+			var text := str(word)
+			if text == prefix or text.length() < 2 or seen.has(text) or not text.begins_with(prefix):
+				continue
+			seen[text] = true
+			result.append({"text": text, "kind": group[1]})
+	return result
+
+
+func _identifiers_in_code() -> Array:
+	var names := {}
+	for found in _identifier.search_all(editor.text):
+		names[found.get_string()] = true
+	return names.keys()
+
+
+func _on_completion_requested() -> void:
+	var colors := {
+		CodeEdit.KIND_PLAIN_TEXT: SFTheme.CODE_KEYWORD,
+		CodeEdit.KIND_FUNCTION: SFTheme.CODE_BUILTIN,
+		CodeEdit.KIND_CLASS: SFTheme.CODE_FUNCTION,
+		CodeEdit.KIND_VARIABLE: SFTheme.TEXT,
+	}
+	for candidate in completion_candidates(current_word_prefix()):
+		editor.add_code_completion_option(candidate.kind, candidate.text, candidate.text, colors[candidate.kind])
+	editor.update_code_completion_options(false)
+
+
+func _on_text_changed() -> void:
+	_refresh_dirty()
+	clear_error_line()
+	if current_word_prefix().length() >= MIN_COMPLETION_CHARS:
+		editor.request_code_completion()
+
+
+func _update_caret_label() -> void:
+	caret_label.text = "%d 行・%d 文字目" % [editor.get_caret_line() + 1, editor.get_caret_column() + 1]
+
+
+# --- 画面づくり -------------------------------------------------------------
+
+func _build_ui() -> void:
+	var margin := MarginContainer.new()
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	for edge in ["left", "right", "top", "bottom"]:
+		margin.add_theme_constant_override("margin_" + edge, 16)
+	add_child(margin)
+	var root := VBoxContainer.new()
+	root.add_theme_constant_override("separation", 10)
+	margin.add_child(root)
+
+	var bar := HBoxContainer.new()
+	bar.add_theme_constant_override("separation", 10)
+	root.add_child(bar)
+	var title := Label.new()
+	title.text = "%s × %s" % [language.get("name", ""), genre.get("name", "")]
+	title.add_theme_font_size_override("font_size", 22)
+	title.add_theme_color_override("font_color", SFTheme.ACCENT)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	bar.add_child(title)
+	run_button = _button("実行（F5）", run_code)
+	bar.add_child(run_button)
+	bar.add_child(_button("保存（Ctrl+S）", func() -> void: save_code()))
+	bar.add_child(_button("戻る", _on_back_pressed))
+
+	var split := HSplitContainer.new()
+	split.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	root.add_child(split)
+
+	editor = _build_editor()
+	editor.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	editor.size_flags_stretch_ratio = 1.6
+	split.add_child(editor)
+
+	var side := VBoxContainer.new()
+	side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	side.add_theme_constant_override("separation", 6)
+	split.add_child(side)
+
+	side.add_child(_caption("入力（input() が上から1行ずつ読みます）"))
+	input_box = TextEdit.new()
+	input_box.custom_minimum_size = Vector2(0, 72)
+	input_box.add_theme_font_override("font", SFTheme.code_font())
+	side.add_child(input_box)
+
+	side.add_child(_caption("実行結果"))
+	output_box = TextEdit.new()
+	output_box.editable = false
+	output_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	output_box.add_theme_font_override("font", SFTheme.code_font())
+	side.add_child(output_box)
+
+	side.add_child(_caption("エラー"))
+	error_view = RichTextLabel.new()
+	error_view.custom_minimum_size = Vector2(0, 130)
+	error_view.selection_enabled = true
+	error_view.add_theme_stylebox_override("normal", SFTheme.box(Color(SFTheme.BG, 0.92), SFTheme.ACCENT_DIM))
+	side.add_child(error_view)
+
+	var status_bar := HBoxContainer.new()
+	status_bar.add_theme_constant_override("separation", 16)
+	root.add_child(status_bar)
+	status_label = _caption("F5 で実行・Ctrl+S で保存・Ctrl+Space で補完")
+	status_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	status_bar.add_child(status_label)
+	save_label = _caption("")
+	status_bar.add_child(save_label)
+	caret_label = _caption("")
+	status_bar.add_child(caret_label)
+
+
+func _build_editor() -> CodeEdit:
+	var code_edit := CodeEdit.new()
+	code_edit.add_theme_font_override("font", SFTheme.code_font())
+	code_edit.add_theme_font_size_override("font_size", 18)
+	code_edit.gutters_draw_line_numbers = true
+	code_edit.highlight_current_line = true
+	code_edit.highlight_all_occurrences = true
+	code_edit.indent_automatic = true
+	code_edit.indent_use_spaces = bool(config.get("indent_use_spaces", true))
+	code_edit.indent_size = int(config.get("indent_size", 4))
+	code_edit.indent_automatic_prefixes = PackedStringArray(config.get("indent_prefixes", []))
+	code_edit.auto_brace_completion_enabled = true
+	code_edit.auto_brace_completion_highlight_matching = true
+	code_edit.code_completion_enabled = true
+
+	code_edit.clear_comment_delimiters()
+	for start in config.get("comments", []):
+		code_edit.add_comment_delimiter(str(start), "", true)
+	code_edit.clear_string_delimiters()
+	for region in config.get("strings", []):
+		code_edit.add_string_delimiter(str(region.start), str(region.end), bool(region.get("line_only", false)))
+	code_edit.syntax_highlighter = build_highlighter(config)
+
+	code_edit.code_completion_requested.connect(_on_completion_requested)
+	code_edit.text_changed.connect(_on_text_changed)
+	code_edit.caret_changed.connect(_update_caret_label)
+	return code_edit
+
+
+static func build_highlighter(cfg: Dictionary) -> CodeHighlighter:
+	var highlighter := CodeHighlighter.new()
+	highlighter.number_color = SFTheme.CODE_NUMBER
+	highlighter.symbol_color = SFTheme.CODE_SYMBOL
+	highlighter.function_color = SFTheme.CODE_FUNCTION
+	highlighter.member_variable_color = SFTheme.TEXT
+	for word in cfg.get("keywords", []):
+		highlighter.add_keyword_color(str(word), SFTheme.CODE_KEYWORD)
+	for word in cfg.get("builtins", []):
+		if not highlighter.has_keyword_color(str(word)):
+			highlighter.add_keyword_color(str(word), SFTheme.CODE_BUILTIN)
+	for start in cfg.get("comments", []):
+		highlighter.add_color_region(str(start), "", SFTheme.CODE_COMMENT, true)
+	for region in cfg.get("strings", []):
+		highlighter.add_color_region(str(region.start), str(region.end), SFTheme.CODE_STRING,
+			bool(region.get("line_only", false)))
+	return highlighter
+
+
+func _on_back_pressed() -> void:
+	if is_dirty:
+		save_code()
+	back_requested.emit()
+
+
+func _caption(text: String) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", 14)
+	label.add_theme_color_override("font_color", SFTheme.MUTED)
+	return label
+
+
+func _button(text: String, action: Callable) -> Button:
+	var button := Button.new()
+	button.text = text
+	button.custom_minimum_size = Vector2(0, 40)
+	button.pressed.connect(action)
+	return button

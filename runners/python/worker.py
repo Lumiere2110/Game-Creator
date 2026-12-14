@@ -10,6 +10,8 @@ runner.py から別プロセスとして起動される。プログラムは標�
 時間・メモリ・プロセス数・出力量の制限は外側の runner.py が OS の機能で受け持つ。
 
 注意：sys.addaudithook は完全なセキュリティ境界ではない（docs/architecture.md 参照）。
+入力：input() は依頼の stdin を1行ずつ読む（EchoInput）。
+
 -I で起動されるため、このファイルは他のファイルを import できない。すべてここに書く。
 """
 
@@ -167,9 +169,24 @@ def run(source: str) -> dict:
     return result
 
 
+class EchoInput(io.StringIO):
+    """input() に渡す文字。読んだ行は端末と同じように出力にも表示する。
+
+    標準入力が端末でないとき、組み込みの input() はプロンプトを sys.stdout に書き、
+    sys.stdin.readline() で1行読む。入力が尽きたら EOFError になる（Python 本来の動き）。
+    """
+
+    def readline(self, size=-1):
+        line = super().readline(size)
+        if line:
+            sys.stdout.write(line if line.endswith("\n") else line + "\n")
+        return line
+
+
 def main() -> None:
-    source = sys.stdin.read()
-    sys.stdin = io.StringIO("")  # input() はまだ使えない（段階2で対応）
+    request = json.loads(sys.stdin.read())
+    source = request["code"]
+    sys.stdin = EchoInput(request.get("stdin", "").replace("\r\n", "\n"))
 
     # 結果を書く出口を確保してから、標準出力（記述子1）を捨て先につなぎ替える。
     # プレイヤーのコードが sys.__stdout__ に直接書いても、結果の JSON は壊れない。

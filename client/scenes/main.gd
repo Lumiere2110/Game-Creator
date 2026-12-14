@@ -1,6 +1,5 @@
 extends Control
-## 起動画面。タイトル → 言語選択 → ジャンル選択 の流れを持つ。
-## 学習画面は段階2で実装する。
+## 起動画面。タイトル → 言語選択 → ジャンル選択 → 学習画面（コードエディタ）の流れを持つ。
 
 const GRID_SHADER := preload("res://theme/grid_bg.gdshader")
 
@@ -8,6 +7,8 @@ var content := ContentDB.new()
 var current_screen: String = ""
 var selected_language: Dictionary = {}
 var selected_genre: Dictionary = {}
+## プレイヤーのコードの保存先（テストでは別の場所にする）。
+var project_root: String = ProjectStore.DEFAULT_ROOT
 
 var _screen_root: Control
 
@@ -53,19 +54,19 @@ func show_genre_select(language: Dictionary) -> void:
 	column.add_child(_spacer(16))
 	for genre in content.get_genres_for(language.get("id", "")):
 		var button := _entry_button(genre)
-		button.pressed.connect(func() -> void: show_learning_placeholder(genre))
+		button.pressed.connect(func() -> void: show_editor(genre))
 		column.add_child(button)
 	column.add_child(_spacer(16))
 	column.add_child(_button("戻る", show_language_select))
 
 
-func show_learning_placeholder(genre: Dictionary) -> void:
+func show_editor(genre: Dictionary) -> void:
 	selected_genre = genre
-	var column := _begin_screen("learning_placeholder")
-	column.add_child(_label("%s × %s" % [selected_language.get("name", ""), genre.get("name", "")], 28, SFTheme.ACCENT))
-	column.add_child(_label("学習画面は現在開発中です（段階2）。", 18, SFTheme.MUTED))
-	column.add_child(_spacer(16))
-	column.add_child(_button("戻る", func() -> void: show_genre_select(selected_language)))
+	_clear_screen("editor")
+	var screen := EditorScreen.new()
+	screen.setup(content, selected_language, genre, project_root)
+	screen.back_requested.connect(func() -> void: show_genre_select(selected_language))
+	_screen_root.add_child(screen)
 
 
 func show_message(title: String, detail: String) -> void:
@@ -88,10 +89,7 @@ func _build_background() -> void:
 
 ## 今の画面を消して、中央寄せの縦並びを返す。
 func _begin_screen(screen_name: String) -> VBoxContainer:
-	for child in _screen_root.get_children():
-		_screen_root.remove_child(child)
-		child.queue_free()
-	current_screen = screen_name
+	_clear_screen(screen_name)
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_screen_root.add_child(center)
@@ -100,6 +98,13 @@ func _begin_screen(screen_name: String) -> VBoxContainer:
 	column.add_theme_constant_override("separation", 12)
 	center.add_child(column)
 	return column
+
+
+func _clear_screen(screen_name: String) -> void:
+	for child in _screen_root.get_children():
+		_screen_root.remove_child(child)
+		child.queue_free()
+	current_screen = screen_name
 
 
 func _label(text: String, size: int, color: Color) -> Label:

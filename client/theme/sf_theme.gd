@@ -10,6 +10,24 @@ const TEXT := Color("#d7f9ff")
 const MUTED := Color("#6b8a99")
 const WARN := Color("#ff9f43")
 
+const ERROR := Color("#ff5c7a")
+
+# コードの色（シンタックスハイライト）
+const CODE_KEYWORD := Color("#ff79c6")
+const CODE_BUILTIN := Color("#8be9fd")
+const CODE_FUNCTION := Color("#82aaff")
+const CODE_STRING := Color("#f1fa8c")
+const CODE_NUMBER := Color("#ffb86c")
+const CODE_COMMENT := Color("#5f7d8c")
+const CODE_SYMBOL := Color("#9ab8c4")
+
+
+## コード用の等幅フォント。OS にあるものを順に探す（日本語は OS のフォントで補う）。
+static func code_font() -> Font:
+	var font := SystemFont.new()
+	font.font_names = PackedStringArray(["Consolas", "Cascadia Mono", "DejaVu Sans Mono", "Menlo", "monospace"])
+	return font
+
 
 static func box(bg: Color, border: Color, width: int = 1) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
@@ -39,4 +57,20 @@ static func build() -> Theme:
 	t.set_color("font_disabled_color", "Button", MUTED)
 
 	t.set_stylebox("panel", "PanelContainer", box(Color(PANEL, 0.85), ACCENT_DIM))
+
+	for type_name in ["TextEdit", "CodeEdit"]:
+		t.set_stylebox("normal", type_name, box(Color(BG, 0.92), ACCENT_DIM))
+		t.set_stylebox("focus", type_name, box(Color(0, 0, 0, 0), ACCENT, 1))
+		t.set_stylebox("read_only", type_name, box(Color(BG, 0.92), Color(ACCENT_DIM, 0.6)))
+		t.set_color("font_color", type_name, TEXT)
+		t.set_color("font_readonly_color", type_name, TEXT)
+		t.set_color("caret_color", type_name, ACCENT)
+		t.set_color("selection_color", type_name, Color(ACCENT, 0.25))
+		t.set_color("current_line_color", type_name, Color(ACCENT, 0.06))
+		t.set_color("word_highlighted_color", type_name, Color(ACCENT, 0.12))
+	t.set_color("line_number_color", "CodeEdit", MUTED)
+	t.set_color("completion_background_color", "CodeEdit", PANEL)
+	t.set_color("completion_selected_color", "CodeEdit", Color(ACCENT, 0.2))
+	t.set_color("completion_existing_color", "CodeEdit", Color(ACCENT, 0.12))
+	t.set_color("default_color", "RichTextLabel", TEXT)
 	return t

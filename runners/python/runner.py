@@ -2,8 +2,12 @@
 
 標準入力から JSON の依頼を1つ読み、標準出力に JSON の結果を1つ書く。
 
-    依頼: {"protocol": 1, "code": "print('hi')", "timeout": 5}
+    依頼: {"protocol": 1, "code": "print('hi')", "stdin": "", "timeout": 5}
     結果: {"protocol": 1, "ok": true, "stdout": "hi\\n", "error": null, ...}
+
+ファイルで受け渡すこともできる（Godot から呼ぶときはこちら。OS ごとの文字コードの違いを避ける）。
+
+    python runner.py --request-file 依頼.json --response-file 結果.json
 
 プレイヤーのコードは worker.py を別プロセスで起動して実行する。
 このファイルは外側の制限を受け持つ：
@@ -14,6 +18,7 @@
 ファイル・ネットワーク・import の制限は worker.py の中のサンドボックスが受け持つ。
 """
 
+import argparse
 import json
 import os
 import subprocess
@@ -31,6 +36,7 @@ DEFAULT_TIMEOUT = 5.0
 MAX_TIMEOUT = 30.0
 MEMORY_LIMIT_BYTES = 256 * 1024 * 1024
 MAX_PIPE_BYTES = 2 * 1024 * 1024
+MAX_STDIN_CHARS = 100_000
 CPU_GRACE_SECONDS = 2.0
 # POSIX で CPU 時間の上限を超えたときに送られるシグナル（Windows にはない）
 _SIGXCPU = getattr(__import__("signal"), "SIGXCPU", None)
@@ -82,7 +88,9 @@ class _CappedReader(threading.Thread):
         return b"".join(self.chunks).decode("utf-8", errors="replace")
 
 
-def run_code(source: str, timeout: float = DEFAULT_TIMEOUT, memory_bytes: int = MEMORY_LIMIT_BYTES) -> dict:
+def run_code(source: str, timeout: float = DEFAULT_TIMEOUT, memory_bytes: int = MEMORY_LIMIT_BYTES,
+             stdin: str = "") -> dict:
+    """source を実行する。stdin は input() が1行ずつ読む文字。"""
     timeout = max(0.1, min(float(timeout), MAX_TIMEOUT))
     command = [sys.executable, "-I", "-B", "-X", "utf8", str(WORKER)]
     # CPU 時間の上限は予備の安全策。先に壁時計のタイムアウトが効くよう、少し長くする。
@@ -101,7 +109,8 @@ def run_code(source: str, timeout: float = DEFAULT_TIMEOUT, memory_bytes: int = 
             for reader in readers:
                 reader.start()
             try:
-                proc.stdin.write(source.encode("utf-8"))
+                payload = json.dumps({"code": source, "stdin": stdin}, ensure_ascii=False)
+                proc.stdin.write(payload.encode("utf-8"))
                 proc.stdin.close()
             except (BrokenPipeError, OSError):
                 pass  # worker が先に終わった。結果は下で判定する
@@ -142,18 +151,40 @@ def handle_request(request: object) -> dict:
         return _failure(_error("crash", "BadRequest", "依頼に code（文字列）がありません"))
     if request.get("protocol", PROTOCOL) != PROTOCOL:
         return _failure(_error("crash", "BadRequest", f"対応していないプロトコルです: {request.get('protocol')}"))
-    return run_code(request["code"], request.get("timeout", DEFAULT_TIMEOUT))
+    stdin = request.get("stdin", "")
+    if not isinstance(stdin, str):
+        return _failure(_error("crash", "BadRequest", "stdin は文字列にしてください"))
+    if len(stdin) > MAX_STDIN_CHARS:
+        return _failure(_error("limit", "InputLimit", f"入力が長すぎます（{MAX_STDIN_CHARS} 文字まで）。"))
+    timeout = request.get("timeout", DEFAULT_TIMEOUT)
+    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)):
+        return _failure(_error("crash", "BadRequest", "timeout は数値にしてください"))
+    return run_code(request["code"], timeout, stdin=stdin)
 
 
-def main() -> None:
-    sys.stdin.reconfigure(encoding="utf-8")
-    sys.stdout.reconfigure(encoding="utf-8")
+def main(argv: list | None = None) -> None:
+    parser = argparse.ArgumentParser(description="Game Creator の Python ランナー")
+    parser.add_argument("--request-file", help="依頼の JSON ファイル（省略すると標準入力から読む）")
+    parser.add_argument("--response-file", help="結果を書く JSON ファイル（省略すると標準出力に書く）")
+    args = parser.parse_args(argv)
+
+    request = None
     try:
-        request = json.loads(sys.stdin.read())
-    except json.JSONDecodeError as exc:
-        request = None
-        print(f"JSON を読めません: {exc}", file=sys.stderr)
-    print(json.dumps(handle_request(request), ensure_ascii=False))
+        if args.request_file:
+            text = Path(args.request_file).read_text(encoding="utf-8")
+        else:
+            sys.stdin.reconfigure(encoding="utf-8")
+            text = sys.stdin.read()
+        request = json.loads(text)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        print(f"依頼を読めません: {exc}", file=sys.stderr)
+
+    response = json.dumps(handle_request(request), ensure_ascii=False)
+    if args.response_file:
+        Path(args.response_file).write_text(response, encoding="utf-8")
+    else:
+        sys.stdout.reconfigure(encoding="utf-8")
+        print(response)
 
 
 if __name__ == "__main__":
