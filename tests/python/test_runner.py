@@ -86,9 +86,14 @@ class RunCodeTest(unittest.TestCase):
         self.assertTrue(result["truncated"])
         self.assertLessEqual(len(result["stdout"]), 100_000)
 
-    def test_runs_in_empty_temporary_directory(self):
-        result = runner.run_code("import os\nprint(os.listdir('.'))")
-        self.assertEqual(result["stdout"], "[]\n")
+    def test_runs_in_temporary_directory(self):
+        result = runner.run_code("import os\nprint(os.path.basename(os.getcwd()))")
+        self.assertTrue(result["stdout"].startswith("gc_run_"), result)
+
+    def test_stderr_is_captured_separately(self):
+        result = runner.run_code("import sys\nprint('out')\nprint('err', file=sys.stderr)")
+        self.assertEqual(result["stdout"], "out\n")
+        self.assertEqual(result["stderr"], "err\n")
 
 
 class RequestTest(unittest.TestCase):

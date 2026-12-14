@@ -1,17 +1,109 @@
 """プレイヤーのプログラムを1つ実行し、結果を JSON で標準出力に書く。
 
 runner.py から別プロセスとして起動される。プログラムは標準入力から受け取る。
-制限（時間・メモリなど）は外側の runner.py が受け持つ。
+
+このプロセスの中で受け持つ制限（サンドボックス）：
+- import できるモジュールを許可リストに限る
+- ファイルの読み書き・フォルダの一覧を禁止する（Python 本体のフォルダの読み取りだけ許可）
+- ネットワーク・サブプロセス・スレッド・ctypes などを禁止する
+
+時間・メモリ・プロセス数・出力量の制限は外側の runner.py が OS の機能で受け持つ。
+
+注意：sys.addaudithook は完全なセキュリティ境界ではない（docs/architecture.md 参照）。
+-I で起動されるため、このファイルは他のファイルを import できない。すべてここに書く。
 """
 
 import contextlib
 import io
 import json
+import os
 import sys
 import traceback
 
 FILENAME = "main.py"
 MAX_OUTPUT_CHARS = 100_000
+
+# プレイヤーが import できるモジュール（標準ライブラリのうち、外の世界に触れないもの）。
+ALLOWED_MODULES = frozenset({
+    "abc", "bisect", "collections", "copy", "dataclasses", "datetime", "decimal",
+    "enum", "fractions", "functools", "heapq", "itertools", "json", "math",
+    "operator", "random", "re", "statistics", "string", "textwrap", "time", "typing",
+})
+# 許可したモジュールが内部で後から読み込むもの。プレイヤーが直接 import してもよい安全なものに限る。
+INTERNAL_MODULES = frozenset({"_strptime"})
+
+# 名前がこれで始まる監査イベントはすべて禁止する。
+DENIED_EVENT_PREFIXES = (
+    "socket.", "subprocess.", "shutil.", "ctypes.", "winreg.", "msvcrt.", "mmap.",
+    "os.system", "os.exec", "os.spawn", "os.posix_spawn", "os.fork", "os.forkpty",
+    "os.startfile", "os.kill", "os.killpg", "os.remove", "os.rename", "os.rmdir",
+    "os.mkdir", "os.chmod", "os.chown", "os.chflags", "os.chdir", "os.symlink",
+    "os.link", "os.truncate", "os.utime", "os.putenv", "os.unsetenv",
+    "os.add_dll_directory", "os.setxattr", "os.removexattr",
+    "_thread.start_new_thread", "gc.get_objects", "gc.get_referrers", "gc.get_referents",
+    "sys.remote_exec", "webbrowser.", "urllib.", "http.", "ftplib.", "smtplib.",
+)
+
+_WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_TRUNC
+
+
+class SandboxViolation(PermissionError):
+    """ゲームのサンドボックスで禁止された操作。Python 自体のエラーではない。"""
+
+
+class BlockedImport(ImportError):
+    """許可リストにないモジュールの import。"""
+
+
+def _python_roots() -> tuple:
+    roots = {os.path.normcase(os.path.realpath(p)) for p in (sys.base_prefix, sys.base_exec_prefix)}
+    return tuple(root.rstrip("\\/") + os.sep for root in roots)
+
+
+def _under(path: object, roots: tuple) -> bool:
+    if isinstance(path, bytes):
+        path = os.fsdecode(path)
+    if not isinstance(path, str):  # ファイル記述子（数値）での open は許可しない
+        return False
+    return os.path.normcase(os.path.abspath(path)).startswith(roots)
+
+
+def _is_read_only(mode: object, flags: object) -> bool:
+    if isinstance(mode, str):
+        return not any(c in mode for c in "wax+")
+    if isinstance(flags, int):
+        return flags & _WRITE_FLAGS == 0
+    return False
+
+
+def install_sandbox() -> None:
+    """監査フックを入れる。一度入れると外せない。"""
+    for name in ALLOWED_MODULES | INTERNAL_MODULES:
+        __import__(name)  # フックを入れる前に読み込んでおく
+    roots = _python_roots()
+
+    def hook(event: str, args: tuple) -> None:
+        if event == "import":
+            name = args[0] or ""
+            top = name.split(".")[0]
+            if top in ALLOWED_MODULES or name in INTERNAL_MODULES:
+                return
+            raise BlockedImport(f"このゲームでは '{name}' モジュールは使えません。"
+                                f"使えるモジュール: {', '.join(sorted(ALLOWED_MODULES))}")
+        if event == "open":
+            path, mode, flags = (tuple(args) + (None, None, None))[:3]
+            if _is_read_only(mode, flags) and _under(path, roots):
+                return
+            raise SandboxViolation("このゲームではファイルを開けません。")
+        if event in ("os.listdir", "os.scandir"):
+            path = args[0] if args else "."
+            if _under(path if path is not None else ".", roots):
+                return
+            raise SandboxViolation("このゲームではフォルダの中身を見られません。")
+        if event.startswith(DENIED_EVENT_PREFIXES):
+            raise SandboxViolation(f"このゲームでは使えない操作です（{event}）。")
+
+    sys.addaudithook(hook)
 
 
 def describe_error(exc: BaseException) -> dict:
@@ -33,6 +125,14 @@ def describe_error(exc: BaseException) -> dict:
             info["column"] = exc.offset
         return info
 
+    if isinstance(exc, (SandboxViolation, BlockedImport)):
+        info["kind"] = "sandbox"
+        info["name"] = "SandboxError"
+    elif isinstance(exc, MemoryError):
+        info["kind"] = "limit"
+        info["name"] = "MemoryLimit"
+        info["message"] = "使えるメモリの上限を超えました。とても大きなリストや文字列を作っていないか確認してください。"
+
     frames = [f for f in traceback.extract_tb(exc.__traceback__) if f.filename == FILENAME]
     info["traceback"] = [{"line": f.lineno, "function": f.name} for f in frames]
     if frames:
@@ -41,8 +141,8 @@ def describe_error(exc: BaseException) -> dict:
 
 
 def run(source: str) -> dict:
-    result = {"ok": True, "stdout": "", "truncated": False, "error": None, "exit_code": None}
-    output = io.StringIO()
+    result = {"ok": True, "stdout": "", "stderr": "", "truncated": False, "error": None, "exit_code": None}
+    out, err = io.StringIO(), io.StringIO()
     try:
         code = compile(source, FILENAME, "exec")
     except SyntaxError as exc:
@@ -51,27 +151,39 @@ def run(source: str) -> dict:
 
     namespace = {"__name__": "__main__", "__builtins__": __builtins__}
     try:
-        with contextlib.redirect_stdout(output):
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             exec(code, namespace)
     except SystemExit as exc:
-        result["exit_code"] = exc.code
+        result["exit_code"] = exc.code if isinstance(exc.code, (int, type(None))) else str(exc.code)
     except BaseException as exc:  # プレイヤーのコードのエラーはすべて結果として返す
         result.update(ok=False, error=describe_error(exc))
 
-    text = output.getvalue()
-    if len(text) > MAX_OUTPUT_CHARS:
-        text = text[:MAX_OUTPUT_CHARS]
-        result["truncated"] = True
-    result["stdout"] = text
+    for key, buffer in (("stdout", out), ("stderr", err)):
+        text = buffer.getvalue()
+        if len(text) > MAX_OUTPUT_CHARS:
+            text = text[:MAX_OUTPUT_CHARS]
+            result["truncated"] = True
+        result[key] = text
     return result
 
 
 def main() -> None:
     source = sys.stdin.read()
     sys.stdin = io.StringIO("")  # input() はまだ使えない（段階2で対応）
-    result = run(source)
-    sys.__stdout__.write(json.dumps(result, ensure_ascii=False))
+
+    # 結果を書く出口を確保してから、標準出力（記述子1）を捨て先につなぎ替える。
+    # プレイヤーのコードが sys.__stdout__ に直接書いても、結果の JSON は壊れない。
+    result_fd = os.dup(1)
+    devnull = os.open(os.devnull, os.O_WRONLY)
+    os.dup2(devnull, 1)
+    os.close(devnull)
     sys.__stdout__.flush()
+    channel = os.fdopen(result_fd, "w", encoding="utf-8")  # サンドボックスの後では開けないので先に開く
+
+    install_sandbox()
+    result = run(source)
+    with channel:
+        channel.write(json.dumps(result, ensure_ascii=False))
 
 
 if __name__ == "__main__":
