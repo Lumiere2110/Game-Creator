@@ -31,6 +31,9 @@ DEFAULT_TIMEOUT = 5.0
 MAX_TIMEOUT = 30.0
 MEMORY_LIMIT_BYTES = 256 * 1024 * 1024
 MAX_PIPE_BYTES = 2 * 1024 * 1024
+CPU_GRACE_SECONDS = 2.0
+# POSIX で CPU 時間の上限を超えたときに送られるシグナル（Windows にはない）
+_SIGXCPU = getattr(__import__("signal"), "SIGXCPU", None)
 
 
 def _error(kind: str, name: str, message: str) -> dict:
@@ -82,7 +85,8 @@ class _CappedReader(threading.Thread):
 def run_code(source: str, timeout: float = DEFAULT_TIMEOUT, memory_bytes: int = MEMORY_LIMIT_BYTES) -> dict:
     timeout = max(0.1, min(float(timeout), MAX_TIMEOUT))
     command = [sys.executable, "-I", "-B", "-X", "utf8", str(WORKER)]
-    limiter = ProcessLimiter(memory_bytes, timeout)
+    # CPU 時間の上限は予備の安全策。先に壁時計のタイムアウトが効くよう、少し長くする。
+    limiter = ProcessLimiter(memory_bytes, timeout + CPU_GRACE_SECONDS)
     timed_out = False
 
     with tempfile.TemporaryDirectory(prefix="gc_run_") as workdir:
@@ -116,7 +120,7 @@ def run_code(source: str, timeout: float = DEFAULT_TIMEOUT, memory_bytes: int = 
             limiter.close()
 
     out_reader, err_reader = readers
-    if timed_out:
+    if timed_out or (_SIGXCPU is not None and proc.returncode == -_SIGXCPU):
         return _failure(_error("limit", "Timeout", f"{timeout:g} 秒以内に終わりませんでした。"
                                                    "終わらないループがないか確認してください。"))
     if out_reader.overflow or err_reader.overflow:
