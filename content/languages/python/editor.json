@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "file_name": "main.py",
+  "indent_size": 4,
+  "indent_use_spaces": true,
+  "indent_prefixes": [":"],
+  "timeout": 5,
+  "comments": ["#"],
+  "strings": [
+    {"start": "\"\"\"", "end": "\"\"\"", "line_only": false},
+    {"start": "'''", "end": "'''", "line_only": false},
+    {"start": "\"", "end": "\"", "line_only": true},
+    {"start": "'", "end": "'", "line_only": true}
+  ],
+  "keywords": [
+    "False", "None", "True", "and", "as", "assert", "async", "await", "break",
+    "class", "continue", "def", "del", "elif", "else", "except", "finally", "for",
+    "from", "global", "if", "import", "in", "is", "lambda", "nonlocal", "not", "or",
+    "pass", "raise", "return", "try", "while", "with", "yield"
+  ],
+  "soft_keywords": ["_", "case", "match", "type"],
+  "builtins": [
+    "abs", "all", "any", "bin", "bool", "callable", "chr", "classmethod", "dict",
+    "divmod", "enumerate", "filter", "float", "format", "frozenset", "getattr",
+    "hasattr", "hash", "hex", "id", "input", "int", "isinstance", "issubclass",
+    "iter", "len", "list", "map", "max", "min", "next", "object", "oct", "ord",
+    "pow", "print", "property", "range", "repr", "reversed", "round", "set",
+    "setattr", "slice", "sorted", "staticmethod", "str", "sum", "super", "tuple",
+    "type", "zip",
+    "Exception", "ArithmeticError", "AssertionError", "AttributeError", "EOFError",
+    "IndexError", "KeyError", "NameError", "NotImplementedError", "RuntimeError",
+    "StopIteration", "TypeError", "ValueError", "ZeroDivisionError"
+  ],
+  "modules": [
+    "abc", "bisect", "collections", "copy", "dataclasses", "datetime", "decimal",
+    "enum", "fractions", "functools", "heapq", "itertools", "json", "math",
+    "operator", "random", "re", "statistics", "string", "textwrap", "time", "typing"
+  ],
+  "starter_code": "# ここにコードを書いて「実行」を押そう（F5 でも実行できます）。\nprint(\"Hello, Game Creator!\")\n"
+}
