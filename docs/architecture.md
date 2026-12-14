@@ -67,11 +67,25 @@
 
 `runner.py` はさらに `worker.py` を別プロセスで起動してコードを実行する（二重構造）。外側の `runner.py` が時間やメモリの制限を受け持ち、内側の `worker.py` が実行とエラーの解析を受け持つ。
 
-制限（段階1で実装）：
-- 時間：ウォールクロックのタイムアウト（段階0で実装済み）
-- メモリ：Windows は Job Object、Linux は `resource` で上限を設ける
-- ファイル・ネットワーク・サブプロセス：`sys.addaudithook` による許可リスト方式で止める
-- 作業フォルダ：実行ごとに空の一時フォルダ
+`kind` には上の4つに加えて `sandbox`（ゲームの制限で禁止された操作。名前は `SandboxError`）がある。これは Python 自体のエラーではないので、エラー学習では Python のエラーと分けて説明する。
+
+### 制限（段階1で実装済み）
+
+| 制限 | 既定値 | 受け持ち | 仕組み |
+|---|---|---|---|
+| 時間 | 5秒（最大30秒） | runner.py | ウォールクロックのタイムアウトで強制終了 |
+| CPU 時間 | 時間と同じ | limits.py | Windows：Job Object、Linux：`RLIMIT_CPU` |
+| メモリ | 256MB | limits.py | Windows：Job Object のプロセスメモリ上限、Linux：`RLIMIT_AS`。超えると `MemoryLimit` |
+| 子プロセス | 禁止 | limits.py + worker.py | Windows：Job Object の同時プロセス数 1。全 OS：監査フック |
+| 出力量 | 画面には10万文字まで、受信は2MBまで | worker.py / runner.py | 2MB を超えたら停止して `OutputLimit` |
+| ファイル | 禁止 | worker.py | 監査フック。Python 本体フォルダの読み取りだけ許可（標準ライブラリの読み込みに必要） |
+| ネットワーク | 禁止 | worker.py | 監査フック（`socket.*` など）と import の許可リスト |
+| import | 許可リスト | worker.py | `ALLOWED_MODULES`（math, random, collections など、外の世界に触れないもの） |
+| 作業フォルダ | 実行ごとに空の一時フォルダ | runner.py | |
+
+worker.py は標準出力（記述子1）を捨て先につなぎ替え、結果の JSON は別に確保した出口から書く。プレイヤーのコードが `sys.__stdout__` に直接書いても結果は壊れない。
+
+テストは `tests/python/test_sandbox.py`。「禁止したいことが止まる」ことと「学習に必要なことは止まらない」ことの両方を確かめる。
 
 **注意：** audit hook は完全なセキュリティ境界ではない。「学習者が自分の PC で自分のコードを動かす」前提なら十分だが、他人のコードを動かす機能を入れる場合は、より強い隔離（WebAssembly など）に切り替える。そのためランナーは差し替えられる設計にする。
 
