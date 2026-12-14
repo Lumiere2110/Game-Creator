@@ -3,4 +3,28 @@
 プログラミングを学びながら、自分のコードでゲームやウェブサイトを作るゲームです。
 
 - 開発の指示書：[docs/instructions.md](docs/instructions.md)
-- 状態：設計中（アーキテクチャの承認待ち）
+- 設計：[docs/architecture.md](docs/architecture.md)
+
+## 進み具合
+
+| 段階 | 内容 | 状態 |
+|---|---|---|
+| 0 | 土台（Godot プロジェクト、ランナーの雛形、CI） | 実装中 |
+| 1 | 実行ランナーの制限（メモリ・ファイル・ネットワーク） | |
+| 2 | コードエディタ画面 | |
+| 3 | 教材フォーマットと検証ツール、入門レッスン | |
+| 4 | エラー学習システム | |
+| 5 | スネーク系ゲームの組み込み | |
+| 6 | 理解度判定・復習・進捗保存 | |
+| 7 | カリキュラムを完成させる | |
+| 8 | 自由開発モード、UI の仕上げ | |
+
+## テスト
+
+```
+python -m unittest discover -s tests/python -v
+godot --headless --path client --import
+godot --headless --path client --script res://tests/run_tests.gd
+```
+
+Godot のテストは GitHub Actions（[.github/workflows/ci.yml](.github/workflows/ci.yml)）で自動実行されます。

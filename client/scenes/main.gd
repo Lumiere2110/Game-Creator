@@ -1,0 +1,137 @@
+extends Control
+## 起動画面。タイトル → 言語選択 → ジャンル選択 の流れを持つ。
+## 学習画面は段階2で実装する。
+
+const GRID_SHADER := preload("res://theme/grid_bg.gdshader")
+
+var content := ContentDB.new()
+var current_screen: String = ""
+var selected_language: Dictionary = {}
+var selected_genre: Dictionary = {}
+
+var _screen_root: Control
+
+
+func _ready() -> void:
+	theme = SFTheme.build()
+	_build_background()
+	_screen_root = Control.new()
+	_screen_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(_screen_root)
+
+	if not content.load_catalog():
+		show_message("教材データを読み込めませんでした", content.last_error)
+		return
+	show_title()
+
+
+func show_title() -> void:
+	var column := _begin_screen("title")
+	column.add_child(_label("GAME CREATOR", 64, SFTheme.ACCENT))
+	column.add_child(_label("コードを書いて、自分の世界を動かせ。", 20, SFTheme.MUTED))
+	column.add_child(_spacer(32))
+	column.add_child(_button("はじめる", show_language_select))
+	column.add_child(_button("終了", func() -> void: get_tree().quit()))
+
+
+func show_language_select() -> void:
+	var column := _begin_screen("language_select")
+	column.add_child(_label("言語を選ぶ", 32, SFTheme.ACCENT))
+	column.add_child(_spacer(16))
+	for language in content.get_languages():
+		var button := _entry_button(language)
+		button.pressed.connect(func() -> void: show_genre_select(language))
+		column.add_child(button)
+	column.add_child(_spacer(16))
+	column.add_child(_button("戻る", show_title))
+
+
+func show_genre_select(language: Dictionary) -> void:
+	selected_language = language
+	var column := _begin_screen("genre_select")
+	column.add_child(_label("%s で作るものを選ぶ" % language.get("name", ""), 32, SFTheme.ACCENT))
+	column.add_child(_spacer(16))
+	for genre in content.get_genres_for(language.get("id", "")):
+		var button := _entry_button(genre)
+		button.pressed.connect(func() -> void: show_learning_placeholder(genre))
+		column.add_child(button)
+	column.add_child(_spacer(16))
+	column.add_child(_button("戻る", show_language_select))
+
+
+func show_learning_placeholder(genre: Dictionary) -> void:
+	selected_genre = genre
+	var column := _begin_screen("learning_placeholder")
+	column.add_child(_label("%s × %s" % [selected_language.get("name", ""), genre.get("name", "")], 28, SFTheme.ACCENT))
+	column.add_child(_label("学習画面は現在開発中です（段階2）。", 18, SFTheme.MUTED))
+	column.add_child(_spacer(16))
+	column.add_child(_button("戻る", func() -> void: show_genre_select(selected_language)))
+
+
+func show_message(title: String, detail: String) -> void:
+	var column := _begin_screen("message")
+	column.add_child(_label(title, 28, SFTheme.WARN))
+	column.add_child(_label(detail, 16, SFTheme.MUTED))
+
+
+# --- 画面部品 ---------------------------------------------------------------
+
+func _build_background() -> void:
+	var bg := ColorRect.new()
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var mat := ShaderMaterial.new()
+	mat.shader = GRID_SHADER
+	bg.material = mat
+	add_child(bg)
+
+
+## 今の画面を消して、中央寄せの縦並びを返す。
+func _begin_screen(screen_name: String) -> VBoxContainer:
+	for child in _screen_root.get_children():
+		_screen_root.remove_child(child)
+		child.queue_free()
+	current_screen = screen_name
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_screen_root.add_child(center)
+	var column := VBoxContainer.new()
+	column.custom_minimum_size = Vector2(480, 0)
+	column.add_theme_constant_override("separation", 12)
+	center.add_child(column)
+	return column
+
+
+func _label(text: String, size: int, color: Color) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.add_theme_font_size_override("font_size", size)
+	label.add_theme_color_override("font_color", color)
+	return label
+
+
+func _button(text: String, action: Callable) -> Button:
+	var button := Button.new()
+	button.text = text
+	button.custom_minimum_size = Vector2(0, 48)
+	button.pressed.connect(action)
+	return button
+
+
+## 言語やジャンルの選択ボタン。準備中のものは押せない。
+func _entry_button(entry: Dictionary) -> Button:
+	var button := Button.new()
+	var status := ContentDB.status_label(entry)
+	button.text = entry.get("name", "") + ("　[%s]" % status if status != "" else "")
+	button.tooltip_text = entry.get("description", "")
+	button.custom_minimum_size = Vector2(0, 56)
+	button.disabled = not ContentDB.is_selectable(entry)
+	return button
+
+
+func _spacer(height: int) -> Control:
+	var spacer := Control.new()
+	spacer.custom_minimum_size = Vector2(0, height)
+	return spacer

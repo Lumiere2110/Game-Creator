@@ -1,0 +1,13 @@
+# Godot
+client/.godot/
+client/export/
+*.translation
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# OS
+Thumbs.db
+.DS_Store
