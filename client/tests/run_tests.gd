@@ -127,7 +127,7 @@ func _test_describe_error() -> void:
 	_check(lines[0] == "実行時エラー：ZeroDivisionError", "見出しに種類とエラー名が出る")
 	_check("main.py の 2 行目" in lines[1], "場所が出る（JSON の小数も整数で表示）")
 	_check("division by zero" in lines[2], "メッセージが出る")
-	_check(lines[3] == "呼び出しの流れ：4 行目（プログラム本体）→ 2 行目（f）", "呼び出しの流れが出る: " + str(lines))
+	_check(lines[3] == "呼び出しの流れ：4 行目（プログラム本体） → 2 行目（f）", "呼び出しの流れが出る: " + str(lines))
 	var limit := RunnerClient.describe_error({"kind": "limit", "name": "Timeout", "message": "…", "line": null})
 	_check(limit.size() == 2 and limit[0] == "制限を超えました：Timeout", "場所のないエラーは場所の行を出さない")
 
