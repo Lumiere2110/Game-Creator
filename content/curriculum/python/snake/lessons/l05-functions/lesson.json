@@ -1,0 +1,50 @@
+{
+  "id": "l05-functions",
+  "title": "関数で1マス進む処理を作る",
+  "concepts": ["関数の定義 def", "引数", "return", "None", "タプル"],
+  "review": {"status": "unreviewed"},
+  "sections": [
+    {"type": "text", "body": "def で関数を作れます。かっこの中の名前（引数）に、呼び出したときに渡した値が入ります。return の後の値が、関数を呼び出した場所に返ってきます。関数の中身は字下げして書きます。"},
+    {"type": "code", "code": "def double(n):\n    return n * 2\n\nprint(double(4))\nprint(double(10) + 1)\n", "output": "8\n21\n"},
+    {"type": "text", "body": "return は値を返すだけで、画面には何も出しません。print() は画面に出すだけで、値は返しません。return を通らずに終わった関数は None という「何もない」ことを表す値を返します。"},
+    {"type": "code", "code": "def greet():\n    print(\"hi\")\n\nresult = greet()\nprint(result)\n", "output": "hi\nNone\n"},
+    {"type": "text", "body": "(3, 4) のように値をかっこで囲んでカンマで区切ったものをタプルといいます。座標のように、いくつかの値をひとまとめにして扱えます。カンマで区切った複数の名前に代入すると、中身を順に取り出せます。"},
+    {"type": "code", "code": "pos = (3, 4)\nprint(pos)\nx, y = pos\nprint(x, y)\n", "output": "(3, 4)\n3 4\n"},
+    {"type": "text", "body": "関数が受け取る引数の数と、呼び出すときに渡す値の数が合わないと TypeError になります。エラーは呼び出した行で起きます。"},
+    {"type": "code", "code": "def move(x):\n    return x + 1\n\nmove(1, 2)\n", "error": "TypeError", "error_line": 4}
+  ],
+  "task": {
+    "prompt": "関数 next_position(x, y, direction) を完成させよう。マス (x, y) から direction の向きに1マス進んだ後の座標を、タプル (x, y) で return します。\n\ndirection は \"up\"、\"down\"、\"left\"、\"right\" のどれかです。y は下に向かって増えるので、上に進むと y が 1 減ります。\n\n盤面の外に出るかどうかは、ここでは調べなくてかまいません（別の関数で調べます）。",
+    "starter": "starter.py",
+    "solution": "solution.py",
+    "tests": [
+      {"name": "上に進む", "call": "next_position", "args": "5, 5, 'up'", "expect": "(5, 4)"},
+      {"name": "下に進む", "call": "next_position", "args": "5, 5, 'down'", "expect": "(5, 6)"},
+      {"name": "左に進む", "call": "next_position", "args": "5, 5, 'left'", "expect": "(4, 5)"},
+      {"name": "右に進む", "call": "next_position", "args": "5, 5, 'right'", "expect": "(6, 5)"},
+      {"name": "端から左に進む", "call": "next_position", "args": "0, 3, 'left'", "expect": "(-1, 3)"}
+    ],
+    "wrong_solutions": [
+      {"file": "wrong_swapped.py", "why": "画面の y は下に向かって増えるので、上に進むと y は減る", "fails": ["上に進む", "下に進む"]},
+      {"file": "wrong_print.py", "why": "print() は画面に出すだけで、値を返さない（返る値は None）", "fails": ["上に進む", "下に進む", "左に進む", "右に進む", "端から左に進む"]},
+      {"file": "wrong_list.py", "why": "[x, y] はリストで、タプルではない", "fails": ["上に進む", "下に進む", "左に進む", "右に進む", "端から左に進む"]}
+    ]
+  },
+  "quiz": [
+    {
+      "type": "predict_output",
+      "question": "このプログラムの実行結果は？",
+      "code": "def area(w, h):\n    return w * h\n\nprint(area(3, 4) + 1)\n",
+      "answer": "13\n",
+      "explanation": "area(3, 4) は 12 を返すので、12 + 1 で 13 です。"
+    },
+    {
+      "type": "choice",
+      "question": "return を書いていない関数を呼び出すと、返ってくる値は？",
+      "choices": ["0", "空の文字列", "None", "エラーになる"],
+      "answer": 2,
+      "verify_code": "def f():\n    x = 1\n\nprint(f())\n",
+      "explanation": "return を通らずに関数が終わると、None が返ります。"
+    }
+  ]
+}

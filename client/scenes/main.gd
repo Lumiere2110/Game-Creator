@@ -1,5 +1,5 @@
 extends Control
-## 起動画面。タイトル → 言語選択 → ジャンル選択 → 学習画面（コードエディタ）の流れを持つ。
+## 起動画面。タイトル → 言語選択 → ジャンル選択 → コース（レッスン一覧）→ 学習画面（コードエディタ）の流れを持つ。
 
 const GRID_SHADER := preload("res://theme/grid_bg.gdshader")
 
@@ -54,18 +54,58 @@ func show_genre_select(language: Dictionary) -> void:
 	column.add_child(_spacer(16))
 	for genre in content.get_genres_for(language.get("id", "")):
 		var button := _entry_button(genre)
-		button.pressed.connect(func() -> void: show_editor(genre))
+		button.pressed.connect(func() -> void: show_course(genre))
 		column.add_child(button)
 	column.add_child(_spacer(16))
 	column.add_child(_button("戻る", show_language_select))
 
 
+## レッスンの一覧。教材は content/curriculum/<言語>/<ジャンル>/course.json から読む。
+func show_course(genre: Dictionary) -> void:
+	selected_genre = genre
+	var language_id := str(selected_language.get("id", ""))
+	var course := content.get_course(language_id, str(genre.get("id", "")))
+	var column := _begin_screen("course")
+	column.add_child(_label(str(course.get("title", genre.get("name", ""))), 30, SFTheme.ACCENT))
+	if course.is_empty():
+		column.add_child(_label("このジャンルのレッスンはまだありません。", 18, SFTheme.MUTED))
+	else:
+		column.add_child(_label(str(course.get("description", "")), 16, SFTheme.MUTED))
+	var number := 0
+	for unit in course.get("units", []):
+		column.add_child(_spacer(8))
+		column.add_child(_label(str(unit.get("title", "")), 20, SFTheme.TEXT))
+		for lesson_id in unit.get("lessons", []):
+			number += 1
+			var lesson := content.get_lesson(language_id, str(genre.get("id", "")), str(lesson_id))
+			var button := _button("%d. %s" % [number, lesson.get("title", lesson_id)],
+				show_lesson.bind(str(lesson_id)))
+			button.disabled = lesson.is_empty()
+			column.add_child(button)
+	column.add_child(_spacer(16))
+	column.add_child(_button("自由に書く", show_editor.bind(genre)))
+	column.add_child(_button("戻る", func() -> void: show_genre_select(selected_language)))
+
+
+func show_lesson(lesson_id: String) -> void:
+	var lesson := content.get_lesson(str(selected_language.get("id", "")), str(selected_genre.get("id", "")), lesson_id)
+	if lesson.is_empty():
+		show_message("レッスンを読み込めませんでした", content.last_error)
+		return
+	_open_editor(selected_genre, lesson)
+
+
+## 自由に書く（レッスンなし）。
 func show_editor(genre: Dictionary) -> void:
+	_open_editor(genre, {})
+
+
+func _open_editor(genre: Dictionary, lesson: Dictionary) -> void:
 	selected_genre = genre
 	_clear_screen("editor")
 	var screen := EditorScreen.new()
-	screen.setup(content, selected_language, genre, project_root)
-	screen.back_requested.connect(func() -> void: show_genre_select(selected_language))
+	screen.setup(content, selected_language, genre, project_root, lesson)
+	screen.back_requested.connect(func() -> void: show_course(selected_genre))
 	_screen_root.add_child(screen)
 
 

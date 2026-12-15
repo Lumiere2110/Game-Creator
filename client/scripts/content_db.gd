@@ -80,3 +80,33 @@ func get_editor_config(language_id: String) -> Dictionary:
 		return {}
 	var data: Variant = read_json(root_dir.path_join("languages").path_join(language_id).path_join("editor.json"))
 	return data if data is Dictionary else {}
+
+
+## コース（content/curriculum/<言語>/<ジャンル>/course.json）。なければ空の辞書。
+func get_course(language_id: String, genre_id: String) -> Dictionary:
+	if not (ProjectStore.is_safe_name(language_id) and ProjectStore.is_safe_name(genre_id)):
+		return {}
+	var data: Variant = read_json(_course_dir(language_id, genre_id).path_join("course.json"))
+	return data if data is Dictionary else {}
+
+
+## レッスン（lessons/<id>/lesson.json）。最初のコードを starter_code として足して返す。なければ空の辞書。
+func get_lesson(language_id: String, genre_id: String, lesson_id: String) -> Dictionary:
+	if not (ProjectStore.is_safe_name(language_id) and ProjectStore.is_safe_name(genre_id)
+			and ProjectStore.is_safe_name(lesson_id)):
+		return {}
+	var dir := _course_dir(language_id, genre_id).path_join("lessons").path_join(lesson_id)
+	var data: Variant = read_json(dir.path_join("lesson.json"))
+	if not data is Dictionary:
+		return {}
+	var lesson: Dictionary = data
+	var task: Dictionary = lesson.get("task", {})
+	var starter := str(task.get("starter", ""))
+	lesson["starter_code"] = ""
+	if ProjectStore.is_safe_name(starter) and FileAccess.file_exists(dir.path_join(starter)):
+		lesson["starter_code"] = FileAccess.get_file_as_string(dir.path_join(starter))
+	return lesson
+
+
+func _course_dir(language_id: String, genre_id: String) -> String:
+	return root_dir.path_join("curriculum").path_join(language_id).path_join(genre_id)

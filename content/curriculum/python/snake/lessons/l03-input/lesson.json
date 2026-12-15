@@ -1,0 +1,50 @@
+{
+  "id": "l03-input",
+  "title": "入力を受け取って数に変える",
+  "concepts": ["input()", "文字列と整数の違い", "int()", "型"],
+  "review": {"status": "unreviewed"},
+  "sections": [
+    {"type": "text", "body": "input() は入力を1行受け取って、その文字を返す関数です。かっこの中に文字列を書くと、入力を待つ前にそれを表示します。このゲームでは、入力は画面右上の「入力」欄に書きます。実行結果には、端末で動かしたときと同じように、入力した文字も表示されます。"},
+    {"type": "code", "code": "name = input(\"名前: \")\nprint(\"ようこそ\", name)\n", "stdin": "ミク\n", "output": "名前: ミク\nようこそ ミク\n"},
+    {"type": "text", "body": "input() が返すのは、数字を入力しても文字列（str）です。文字列どうしの + は計算ではなく、つなげる操作になります。"},
+    {"type": "code", "code": "a = \"3\"\nb = \"4\"\nprint(a + b)\n", "output": "34\n"},
+    {"type": "text", "body": "文字列と整数（int）を + でつなごうとすると、TypeError になります。"},
+    {"type": "code", "code": "n = input()\nprint(n + 1)\n", "stdin": "5\n", "error": "TypeError", "error_line": 2},
+    {"type": "text", "body": "int() を使うと、数字だけでできた文字列を整数に変えられます。type() で値の型を調べられます。"},
+    {"type": "code", "code": "n = int(input())\nprint(n + 1)\nprint(type(n))\n", "stdin": "5\n", "output": "5\n6\n<class 'int'>\n"},
+    {"type": "text", "body": "数字として読めない文字列を int() に渡すと ValueError になります。"},
+    {"type": "code", "code": "print(int(\"three\"))\n", "error": "ValueError", "error_line": 1}
+  ],
+  "task": {
+    "prompt": "1行目に盤面の幅、2行目に高さが入力されます。マスの数を次の形で出力しよう。\n\nマスの数: （幅 × 高さ）\n\n例：入力が 20 と 15 なら「マスの数: 300」。\n\n採点では、いろいろな入力で試します。input() のかっこの中に書いたメッセージと、入力された文字は、採点では出力に数えません。",
+    "starter": "starter.py",
+    "solution": "solution.py",
+    "tests": [
+      {"name": "20×15", "stdin": "20\n15\n", "stdout": "マスの数: 300\n"},
+      {"name": "3×4", "stdin": "3\n4\n", "stdout": "マスの数: 12\n"},
+      {"name": "1×1", "stdin": "1\n1\n", "stdout": "マスの数: 1\n"}
+    ],
+    "wrong_solutions": [
+      {"file": "wrong_no_int.py", "why": "int() で変えないと、文字列どうしの * になって TypeError", "fails": ["20×15", "3×4", "1×1"]},
+      {"file": "wrong_hardcoded.py", "why": "答えを直接書くと、ほかの入力で違う結果になる", "fails": ["3×4", "1×1"]},
+      {"file": "wrong_addition.py", "why": "+ では足し算になる", "fails": ["20×15", "3×4", "1×1"]}
+    ]
+  },
+  "quiz": [
+    {
+      "type": "predict_output",
+      "question": "このプログラムの実行結果は？",
+      "code": "a = \"2\"\nb = 3\nprint(a * b)\n",
+      "answer": "222\n",
+      "explanation": "文字列 × 整数は、その文字列をくり返す操作です。\"2\" を3回くり返して 222 になります。数の掛け算にしたいなら int(a) * b と書きます。"
+    },
+    {
+      "type": "choice",
+      "question": "int(\"7\") + 1 の結果は？",
+      "choices": ["71", "8", "エラーになる", "7"],
+      "answer": 1,
+      "verify_code": "print(int(\"7\") + 1)\n",
+      "explanation": "int(\"7\") は整数の 7 になるので、7 + 1 で 8 です。"
+    }
+  ]
+}
