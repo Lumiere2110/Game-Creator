@@ -124,7 +124,7 @@ jobs:
 
       - name: 同梱した Python でランナーと教材のテストを通す
         run: |
-          & dist/GameCreator/python/python.exe -X utf8 -m unittest discover -s tests/python -t . -v
+          & dist/GameCreator/python/python.exe -X utf8 -m unittest discover -s tests/python -v
           if ($LASTEXITCODE -ne 0) { throw "テストが失敗しました" }
 
       - name: ゲームが起動してエラーを出さないこと
