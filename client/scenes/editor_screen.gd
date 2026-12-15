@@ -3,7 +3,8 @@ extends Control
 ## 学習画面のコードエディタ。コードを書く・実行する・結果とエラーを見る・保存する。
 ## 言語ごとの違い（キーワード・インデント・初期コードなど）は content/languages/<id>/editor.json から読む。
 ## レッスンを渡すと、左に解説と課題を並べ、「採点」で課題のテストを実行する（段階3）。
-## エラーの詳しい解説とヒントは段階4で足す。
+## エラーが出たら、content/languages/<id>/errors.json の解説を引き、ヒントを1つずつ出す（段階4）。
+## 原因と直し方は、ヒントをすべて見た後で見られる。エラーを直して実行が通ったら、類似問題に挑戦できる。
 ##
 ## 操作：F5 または Ctrl+Enter で実行、Ctrl+S で保存、Ctrl+Space で補完。
 
@@ -26,6 +27,10 @@ var editor: CodeEdit
 var input_box: TextEdit
 var output_box: TextEdit
 var error_view: RichTextLabel
+var hint_button: Button
+var answer_button: Button
+var practice_button: Button
+var practice_panel: PracticePanel
 var status_label: Label
 var save_label: Label
 var caret_label: Label
@@ -38,6 +43,17 @@ var is_running := false
 var is_dirty := false
 var last_result: Dictionary = {}
 var error_line := -1  # 色を付けている行（0 から数える）。なければ -1
+
+var error_help := ErrorHelp.new()
+## 今表示しているエラー（RunnerClient の error）と、その解説（ErrorHelp.resolve の結果）。
+var current_error: Dictionary = {}
+var current_help: Dictionary = {}
+var hints_shown := 0
+var answer_shown := false
+## 直した後に類似問題を出すエラー（解説の項目）。なければ空。
+var practice_offer: Dictionary = {}
+## エラー名ごとに、何問目の類似問題を出したか。
+var _practice_counts: Dictionary = {}
 
 var _saved_text := ""
 var _thread: Thread
@@ -52,6 +68,7 @@ func setup(content: ContentDB, p_language: Dictionary, p_genre: Dictionary,
 	genre = p_genre
 	lesson = p_lesson
 	config = content.get_editor_config(str(language.get("id", "")))
+	error_help = ErrorHelp.new(content.get_error_catalog(str(language.get("id", ""))))
 	store = ProjectStore.new(project_root, str(language.get("id", "")), str(genre.get("id", "")),
 		str(config.get("file_name", "main.txt")))
 	if not lesson.is_empty():
@@ -164,22 +181,12 @@ func show_result(result: Dictionary) -> void:
 		text += "\n…（出力が長いため、ここから先は省略しました）"
 	output_box.text = text
 
-	error_view.clear()
 	var error: Variant = result.get("error")
 	if error is Dictionary:
-		var lines := RunnerClient.describe_error(error)
-		error_view.push_color(SFTheme.ERROR)
-		error_view.add_text(lines[0])
-		error_view.pop()
-		for i in range(1, lines.size()):
-			error_view.add_text("\n" + lines[i])
-		if error.get("line") != null:
-			mark_error_line(int(error.get("line")))
+		show_error(error)
 		status_label.text = "エラーで止まりました"
 	else:
-		error_view.push_color(SFTheme.MUTED)
-		error_view.add_text("エラーはありません。")
-		error_view.pop()
+		show_no_error()
 		var exit_code: Variant = result.get("exit_code")
 		if exit_code != null and str(exit_code) != "0":
 			status_label.text = "実行が終わりました（終了コード %s）" % str(exit_code)
@@ -215,29 +222,154 @@ func show_grade_result(result: Dictionary) -> void:
 			first_failure = case
 		for line in describe_case(case):
 			test_view.add_text("\n    " + line)
-	error_view.clear()
 	if first_failure.is_empty():
-		error_view.push_color(SFTheme.MUTED)
-		error_view.add_text("エラーはありません。")
-		error_view.pop()
+		show_no_error()
 		status_label.text = "採点が終わりました：合格"
 		return
 	output_box.text = str(first_failure.get("stdout", ""))
 	var case_error: Variant = first_failure.get("error")
 	if case_error is Dictionary:
-		var lines := RunnerClient.describe_error(case_error)
-		error_view.push_color(SFTheme.ERROR)
-		error_view.add_text(lines[0])
-		error_view.pop()
-		for i in range(1, lines.size()):
-			error_view.add_text("\n" + lines[i])
-		if case_error.get("line") != null:
-			mark_error_line(int(case_error.get("line")))
+		show_error(case_error)
 	else:
-		error_view.push_color(SFTheme.MUTED)
-		error_view.add_text("エラーは出ていませんが、結果がテストと違います。")
-		error_view.pop()
+		show_no_error("エラーは出ていませんが、結果がテストと違います。")
 	status_label.text = "採点が終わりました：まだ合格していないテストがあります"
+
+
+# --- エラーの解説とヒント ---------------------------------------------------
+
+## エラーを表示する。ヒントは0個から始め、「ヒントを見る」で1つずつ増やす。
+func show_error(error: Dictionary) -> void:
+	var same := current_error.get("name") == error.get("name") and current_error.get("message") == error.get("message")
+	current_error = error
+	current_help = error_help.resolve(error)
+	if not same:  # 同じエラーが続くときは、見たヒントをそのまま残す
+		hints_shown = 0
+		answer_shown = false
+	practice_offer = {}
+	if error.get("line") != null:
+		mark_error_line(int(error.get("line")))
+	_render_error()
+
+
+## エラーがないことを表示する。直前にエラーが出ていて類似問題があるなら、挑戦できるようにする。
+func show_no_error(message: String = "エラーはありません。") -> void:
+	if not current_help.is_empty() and not current_help.get("practice", []).is_empty():
+		practice_offer = current_help
+	current_error = {}
+	current_help = {}
+	hints_shown = 0
+	answer_shown = false
+	error_view.clear()
+	error_view.push_color(SFTheme.MUTED)
+	error_view.add_text(message)
+	error_view.pop()
+	if not practice_offer.is_empty():
+		error_view.add_text("\n\n")
+		error_view.push_color(SFTheme.SUCCESS)
+		error_view.add_text("さっきの %s（%s）を直せました。類似問題で、分かったかどうか確かめてみよう。"
+			% [str(practice_offer.name), str(practice_offer.title)])
+		error_view.pop()
+	_update_help_buttons()
+
+
+func show_next_hint() -> void:
+	var hints: PackedStringArray = current_help.get("hints", PackedStringArray())
+	if hints_shown < hints.size():
+		hints_shown += 1
+		_render_error()
+
+
+func show_answer() -> void:
+	if can_show_answer():
+		answer_shown = true
+		_render_error()
+
+
+## 原因と直し方は、ヒントをすべて見てから（最初から答えを見せない）。
+func can_show_answer() -> bool:
+	if current_help.is_empty() or str(current_help.get("cause", "")) == "":
+		return false
+	return hints_shown >= current_help.get("hints", PackedStringArray()).size()
+
+
+func _render_error() -> void:
+	error_view.clear()
+	var lines := RunnerClient.describe_error(current_error)
+	error_view.push_color(SFTheme.ERROR)
+	error_view.add_text(lines[0])
+	error_view.pop()
+	for i in range(1, lines.size()):
+		error_view.add_text("\n" + lines[i])
+	var help := current_help
+	error_view.add_text("\n\n")
+	error_view.push_color(SFTheme.ACCENT)
+	error_view.add_text("■ %s" % str(help.get("title", "")))
+	error_view.pop()
+	error_view.add_text("\n" + str(help.get("meaning", "")))
+	if not help.get("python_error", true):
+		error_view.push_color(SFTheme.WARN)
+		error_view.add_text("\n（これは Python のエラーではなく、このゲームの制限です）")
+		error_view.pop()
+	var hints: PackedStringArray = help.get("hints", PackedStringArray())
+	for i in hints_shown:
+		error_view.add_text("\n\n")
+		error_view.push_color(SFTheme.CODE_STRING)
+		error_view.add_text("ヒント %d：" % (i + 1))
+		error_view.pop()
+		error_view.add_text(hints[i])
+	if answer_shown:
+		error_view.add_text("\n\n")
+		error_view.push_color(SFTheme.SUCCESS)
+		error_view.add_text("原因：")
+		error_view.pop()
+		error_view.add_text(str(help.get("cause", "")))
+		error_view.push_color(SFTheme.SUCCESS)
+		error_view.add_text("\n直し方：")
+		error_view.pop()
+		error_view.add_text(str(help.get("fix", "")))
+		var concepts: Array = help.get("concepts", [])
+		if not concepts.is_empty():
+			error_view.push_color(SFTheme.MUTED)
+			error_view.add_text("\n関連する知識：" + "、".join(PackedStringArray(concepts)))
+			error_view.pop()
+	_update_help_buttons()
+
+
+func _update_help_buttons() -> void:
+	var hints: PackedStringArray = current_help.get("hints", PackedStringArray())
+	hint_button.visible = not current_help.is_empty()
+	hint_button.disabled = hints_shown >= hints.size()
+	hint_button.text = "ヒントを見る（%d / %d）" % [mini(hints_shown + 1, hints.size()), hints.size()] \
+		if hints_shown < hints.size() else "ヒントはここまで"
+	answer_button.visible = not current_help.is_empty() and str(current_help.get("cause", "")) != ""
+	answer_button.disabled = not can_show_answer() or answer_shown
+	answer_button.tooltip_text = "" if can_show_answer() else "ヒントをすべて見ると、原因と直し方を見られます"
+	practice_button.visible = not practice_offer.is_empty()
+
+
+## 類似問題を開く。同じエラーの問題を順番に出す。
+func open_practice() -> void:
+	if practice_offer.is_empty():
+		return
+	var items: Array = practice_offer.get("practice", [])
+	var error_name := str(practice_offer.get("name", ""))
+	var count: int = _practice_counts.get(error_name, 0)
+	_practice_counts[error_name] = count + 1
+	if practice_panel != null:
+		practice_panel.queue_free()
+	practice_panel = PracticePanel.new()
+	practice_panel.setup(practice_offer, items[count % items.size()], build_highlighter(config))
+	practice_panel.closed.connect(_on_practice_closed)
+	add_child(practice_panel)
+	practice_offer = {}
+	_update_help_buttons()
+
+
+func _on_practice_closed() -> void:
+	if practice_panel != null:
+		practice_panel.queue_free()
+		practice_panel = null
+	editor.grab_focus()
 
 
 ## 合格しなかったテストの説明（期待した結果と実際の結果）。
@@ -427,10 +559,23 @@ func _build_ui() -> void:
 
 	side.add_child(_caption("エラー"))
 	error_view = RichTextLabel.new()
-	error_view.custom_minimum_size = Vector2(0, 130)
+	error_view.custom_minimum_size = Vector2(0, 160)
+	error_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	error_view.selection_enabled = true
 	error_view.add_theme_stylebox_override("normal", SFTheme.box(Color(SFTheme.BG, 0.92), SFTheme.ACCENT_DIM))
 	side.add_child(error_view)
+	var help_bar := HFlowContainer.new()
+	help_bar.add_theme_constant_override("h_separation", 8)
+	side.add_child(help_bar)
+	hint_button = _button("ヒントを見る", show_next_hint)
+	help_bar.add_child(hint_button)
+	answer_button = _button("原因と直し方を見る", show_answer)
+	help_bar.add_child(answer_button)
+	practice_button = _button("類似問題に挑戦", open_practice)
+	help_bar.add_child(practice_button)
+	hint_button.visible = false
+	answer_button.visible = false
+	practice_button.visible = false
 
 	var status_bar := HBoxContainer.new()
 	status_bar.add_theme_constant_override("separation", 16)

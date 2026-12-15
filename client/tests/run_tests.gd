@@ -21,6 +21,8 @@ func _run() -> void:
 	_test_course_content()
 	await _test_course_screen()
 	await _test_lesson_grading()
+	_test_error_help()
+	await _test_error_panel()
 	print("%d 件中 %d 件失敗" % [_count, _failures])
 	if _failures == 0:
 		print("GC_TESTS_PASSED")
@@ -347,6 +349,121 @@ func _test_lesson_grading() -> void:
 	_check(lines[0] == "期待した出力：IN" and lines[1] == "実際の出力：OUT", "出力のテストの説明")
 	lines = EditorScreen.describe_case({"kind": "stdout", "passed": false, "hidden": true, "expected": null, "actual": "x"})
 	_check("非公開" in lines[0], "非公開のテストは答えを見せない")
+	screen.queue_free()
+	await process_frame
+	_remove_dir(TEST_PROJECTS)
+
+
+func _test_error_help() -> void:
+	print("[ErrorHelp]")
+	var db := ContentDB.new()
+	db.load_catalog()
+	var catalog := db.get_error_catalog("python")
+	var help := ErrorHelp.new(catalog)
+	_check(help.has_entry("NameError") and help.has_entry("Timeout"), "エラー解説を読み込める")
+	_check(db.get_error_catalog("../python").is_empty(), "フォルダをまたぐ id は読まない")
+
+	var name_error := help.resolve({"name": "NameError", "message": "name 'heigth' is not defined"})
+	_check(name_error.pattern_id == "not-defined", "メッセージに当たるパターンを選ぶ")
+	_check("heigth" in name_error.hints[0] and "heigth" in name_error.cause, "メッセージの名前がヒントと原因に入る")
+	var concat := help.resolve({"name": "TypeError", "message": "can only concatenate str (not \"int\") to str"})
+	_check(concat.pattern_id == "concat-str" and "int" in concat.cause, "TypeError の種類を見分ける")
+	var key_error := help.resolve({"name": "KeyError", "message": "'down'"})
+	_check("'down'" in key_error.cause, "KeyError のキーが説明に入る")
+	var no_pattern := help.resolve({"name": "TypeError", "message": "something new"})
+	_check(no_pattern.found and no_pattern.pattern_id == "" and no_pattern.hints.size() >= 2, "パターンに当たらなければ一般の説明")
+	var unknown := help.resolve({"name": "BrandNewError", "message": "?"})
+	_check(not unknown.found and unknown.hints.size() >= 1, "解説のないエラーにも最低限の案内を出す")
+	_check(not help.resolve({"name": "Timeout", "message": ""}).python_error, "ゲームの制限は Python のエラーと区別する")
+	_check(ErrorHelp.fill("{a} と {b}", {"a": "1"}) == "1 と {b}", "値のない {…} はそのまま")
+
+	# Godot の正規表現（PCRE2）でも、検証ツール（Python の re）と同じパターンに当たるか、実際に動かして確かめる
+	var runner := RunnerClient.new()
+	var checked := 0
+	var mismatches := PackedStringArray()
+	for entry in catalog.get("errors", []):
+		for example in entry.get("examples", []):
+			if not example.has("pattern"):
+				continue
+			var result := runner.run({"code": example.code, "timeout": 5})
+			var error: Dictionary = result.get("error", {})
+			var resolved := help.resolve(error)
+			checked += 1
+			if resolved.pattern_id != example.pattern:
+				mismatches.append("%s: %s → %s" % [entry.name, error.get("message", ""), resolved.pattern_id])
+	_check(checked >= 20 and mismatches.is_empty(),
+		"全パターン（%d 件）が Godot でも実際のメッセージに当たる %s" % [checked, str(mismatches)])
+
+
+func _test_error_panel() -> void:
+	print("[Error panel]")
+	_remove_dir(TEST_PROJECTS)
+	var content := ContentDB.new()
+	content.load_catalog()
+	var screen := EditorScreen.new()
+	screen.setup(content, content.get_languages()[0], content.get_genres_for("python")[0], TEST_PROJECTS)
+	root.add_child(screen)
+	await process_frame
+	_check(not screen.hint_button.visible and not screen.practice_button.visible, "最初はヒントのボタンを出さない")
+
+	screen.editor.text = "height = 15\nprint(heigth)\n"
+	screen.run_code()
+	await screen.run_finished
+	var shown := screen.error_view.get_parsed_text()
+	_check("名前が見つからない" in shown, "エラーの意味が表示される")
+	_check(not ("ヒント 1" in shown) and not ("原因：" in shown), "最初はヒントも原因も見せない")
+	_check(screen.hint_button.visible and not screen.hint_button.disabled, "「ヒントを見る」を押せる")
+	_check(screen.answer_button.disabled, "ヒントを見る前は原因と直し方を見られない")
+	screen.show_answer()
+	_check(not screen.answer_shown, "ヒントを飛ばして原因は見られない")
+
+	screen.show_next_hint()
+	_check("ヒント 1" in screen.error_view.get_parsed_text() and not ("ヒント 2" in screen.error_view.get_parsed_text()),
+		"ヒントは1つずつ出る")
+	screen.show_next_hint()
+	screen.show_next_hint()
+	_check(screen.hints_shown == 3 and screen.hint_button.disabled, "ヒントは3つまで")
+	_check(screen.can_show_answer() and not screen.answer_button.disabled, "ヒントをすべて見たら原因と直し方を見られる")
+	screen.show_answer()
+	shown = screen.error_view.get_parsed_text()
+	_check("原因：" in shown and "heigth" in shown and "関連する知識" in shown, "原因・直し方・関連する知識が出る")
+
+	screen.run_code()
+	await screen.run_finished
+	_check(screen.hints_shown == 3, "同じエラーが続くときは、見たヒントを残す")
+
+	screen.editor.text = "height = 15\nprint(height)\n"
+	screen.run_code()
+	await screen.run_finished
+	_check(screen.practice_button.visible and "類似問題" in screen.error_view.get_parsed_text(), "直したら類似問題に挑戦できる")
+	_check(not screen.hint_button.visible, "エラーがなければヒントのボタンは消える")
+
+	screen.open_practice()
+	var panel := screen.practice_panel
+	_check(panel != null and not screen.practice_button.visible, "類似問題が開く")
+	var fix_line := panel.fix_line()
+	_check(not panel.choose_line(fix_line % panel.code_view.get_line_count() + 1) or panel.code_view.get_line_count() == 1,
+		"違う行を選ぶと進まない")
+	_check(panel.choose_line(fix_line) and panel.step == 2, "正しい行を選ぶと直し方に進む")
+	var answer := int(panel.item.answer)
+	_check(not panel.choose_fix((answer + 1) % panel.choice_buttons.size()), "違う直し方は不正解")
+	_check(panel.choose_fix(answer) and panel.step == 3, "正しい直し方で正解")
+	_check(not panel.solved_first_try, "間違えたら「1回で正解」にはならない")
+	panel.closed.emit()
+	await process_frame
+	_check(screen.practice_panel == null, "閉じられる")
+
+	screen.editor.text = "print(1 / 0)\n"
+	screen.run_code()
+	await screen.run_finished
+	_check(screen.hints_shown == 0 and not screen.answer_shown, "別のエラーになったらヒントは最初から")
+	_check("0 で割った" in screen.error_view.get_parsed_text(), "別のエラーの解説が出る")
+
+	screen.editor.text = "while True:\n    pass\n"
+	screen.config["timeout"] = 1
+	screen.run_code()
+	await screen.run_finished
+	_check("このゲームの制限です" in screen.error_view.get_parsed_text(), "ゲームの制限であることを示す")
 	screen.queue_free()
 	await process_frame
 	_remove_dir(TEST_PROJECTS)

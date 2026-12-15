@@ -161,3 +161,75 @@ class BrokenContentTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BrokenErrorCatalogTest(unittest.TestCase):
+    """エラー解説（errors.json）の誤りを見つけられるか。速くするため NameError だけにしぼる。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.path = Path(self.tmp.name) / "languages" / "python" / "errors.json"
+        self.path.parent.mkdir(parents=True)
+        catalog = json.loads((ROOT / "content/languages/python/errors.json").read_text(encoding="utf-8"))
+        catalog["errors"] = [e for e in catalog["errors"] if e["name"] == "NameError"]
+        self.catalog = catalog
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def errors(self) -> list:
+        self.path.write_text(json.dumps(self.catalog, ensure_ascii=False), encoding="utf-8")
+        report = validate_content.Report()
+        validate_content.check_error_catalog(self.path, report)
+        return report.errors
+
+    def entry(self) -> dict:
+        return self.catalog["errors"][0]
+
+    def assertFinds(self, fragment: str):
+        errors = self.errors()
+        self.assertTrue(any(fragment in e for e in errors), f"「{fragment}」が見つかりません: {errors}")
+
+    def test_unbroken_is_valid(self):
+        self.assertEqual(self.errors(), [])
+
+    def test_pattern_that_does_not_match_real_message(self):
+        self.entry()["patterns"][0]["match"] = r"^name (?P<name>\w+) is undefined$"
+        self.assertFinds("当たるパターンが違います")
+
+    def test_example_with_wrong_line(self):
+        self.entry()["examples"][0]["line"] = 1
+        self.assertFinds("行が違います")
+
+    def test_example_with_wrong_error(self):
+        self.entry()["examples"][0]["code"] = "print(1 / 0)\n"
+        self.assertFinds("NameError のはずが ZeroDivisionError")
+
+    def test_placeholder_without_group(self):
+        self.entry()["patterns"][0]["cause"] = "{variable} が見つかりません"
+        self.assertFinds("{variable} に入る値がありません")
+
+    def test_placeholder_in_generic_text(self):
+        self.entry()["cause"] = "{name} が見つかりません"
+        self.assertFinds("{name} に入る値がありません")
+
+    def test_practice_with_two_correct_choices(self):
+        practice = self.entry()["practice"][0]
+        practice["choices"][1] = "print(40)"
+        self.assertFinds("間違いのはずの選択肢")
+
+    def test_practice_with_wrong_answer(self):
+        self.entry()["practice"][0]["answer"] = 1
+        self.assertFinds("正解の選択肢")
+
+    def test_practice_that_is_not_this_error(self):
+        self.entry()["practice"][0]["code"] = "width = 20\nprint(width / 0)\n"
+        self.assertFinds("直す前のコードが NameError ではなく ZeroDivisionError")
+
+    def test_missing_practice(self):
+        self.entry()["practice"] = []
+        self.assertFinds("practice")
+
+    def test_untested_pattern(self):
+        self.entry()["patterns"].append({"id": "extra", "match": "^never$", "cause": "x", "fix": "y"})
+        self.assertFinds("パターン extra を確かめる例がありません")

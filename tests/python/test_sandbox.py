@@ -101,6 +101,20 @@ class LimitTest(unittest.TestCase):
         self.assertFalse(result["ok"], result)
         self.assertEqual(result["error"]["name"], "OutputLimit", result)
 
+    def test_endless_print_loop_is_output_limit(self):
+        result = run("i = 0\nwhile True:\n    print('x' * 100)\n", timeout=20)
+        self.assertFalse(result["ok"], result)
+        self.assertEqual(result["error"]["kind"], "limit")
+        self.assertEqual(result["error"]["name"], "OutputLimit")
+        self.assertEqual(result["error"]["line"], 3)
+        self.assertTrue(result["truncated"])
+        self.assertEqual(len(result["stdout"]), 100_000)
+
+    def test_output_limit_cannot_be_caught_with_except_exception(self):
+        code = "try:\n    while True:\n        print('x' * 100)\nexcept Exception:\n    pass\nprint('after')\n"
+        result = run(code, timeout=20)
+        self.assertEqual(result["error"]["name"], "OutputLimit")
+
     def test_timeout_with_sleep(self):
         result = run("import time\ntime.sleep(10)", timeout=1)
         self.assertEqual(result["error"]["name"], "Timeout")

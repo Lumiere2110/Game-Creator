@@ -25,7 +25,8 @@ import sys
 import traceback
 
 FILENAME = "main.py"
-MAX_OUTPUT_CHARS = 100_000
+MAX_OUTPUT_CHARS = 100_000  # 結果として返す文字数
+HARD_OUTPUT_CHARS = 1_000_000  # これを超えて出力したら実行を止める（終わらない print のループ対策）
 
 # プレイヤーが import できるモジュール（標準ライブラリのうち、外の世界に触れないもの）。
 ALLOWED_MODULES = frozenset({
@@ -49,6 +50,46 @@ DENIED_EVENT_PREFIXES = (
 )
 
 _WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_TRUNC
+
+
+class OutputLimitExceeded(BaseException):
+    """出力が多すぎる。except Exception で受け止められないよう BaseException から作る。"""
+
+
+class CappedOutput(io.TextIOBase):
+    """print() の出力を受け取る。先頭の keep 文字だけ覚え、hard 文字を超えたら止める。
+
+    io.StringIO にため続けると、終わらない print のループでメモリを使い切ってしまうため。
+    """
+
+    def __init__(self, keep: int = MAX_OUTPUT_CHARS, hard: int = HARD_OUTPUT_CHARS):
+        super().__init__()
+        self._parts: list = []
+        self._kept = 0
+        self.total = 0
+        self.keep, self.hard = keep, hard
+
+    def writable(self) -> bool:
+        return True
+
+    def write(self, text) -> int:
+        if not isinstance(text, str):
+            raise TypeError(f"write() argument must be str, not {type(text).__name__}")
+        self.total += len(text)
+        if self._kept < self.keep:
+            piece = text[: self.keep - self._kept]
+            self._parts.append(piece)
+            self._kept += len(piece)
+        if self.total > self.hard:
+            raise OutputLimitExceeded()
+        return len(text)
+
+    def getvalue(self) -> str:
+        return "".join(self._parts)
+
+    @property
+    def truncated(self) -> bool:
+        return self.total > self._kept
 
 
 class SandboxViolation(PermissionError):
@@ -132,6 +173,10 @@ def describe_error(exc: BaseException) -> dict:
     if isinstance(exc, (SandboxViolation, BlockedImport)):
         info["kind"] = "sandbox"
         info["name"] = "SandboxError"
+    elif isinstance(exc, OutputLimitExceeded):
+        info["kind"] = "limit"
+        info["name"] = "OutputLimit"
+        info["message"] = "出力が多すぎるため実行を止めました。print() が終わらないループの中にないか確認してください。"
     elif isinstance(exc, MemoryError):
         info["kind"] = "limit"
         info["name"] = "MemoryLimit"
@@ -182,7 +227,7 @@ def run_checks(namespace: dict, checks: list) -> list:
                               "message": f"関数 {check['call']} が見つかりません。名前とつづりを確認してください。",
                               "file": FILENAME, "line": None, "column": None, "traceback": []}
             continue
-        out = io.StringIO()
+        out = CappedOutput()
         try:
             with contextlib.redirect_stdout(out):
                 actual = function(*args)
@@ -191,7 +236,7 @@ def run_checks(namespace: dict, checks: list) -> list:
         else:
             entry["actual"] = repr(actual)[:2000]
             entry["passed"] = type(actual) is type(expected) and actual == expected
-        entry["stdout"] = out.getvalue()[:MAX_OUTPUT_CHARS]
+        entry["stdout"] = out.getvalue()
     return results
 
 
@@ -199,7 +244,7 @@ def run(source: str, checks: list | None = None, grading: bool = False) -> dict:
     result = {"ok": True, "stdout": "", "stderr": "", "truncated": False, "error": None, "exit_code": None}
     if checks:
         result["checks"] = []
-    out, err = io.StringIO(), io.StringIO()
+    out, err = CappedOutput(), CappedOutput()
     try:
         code = compile(source, FILENAME, "exec")
     except SyntaxError as exc:
@@ -220,8 +265,7 @@ def run(source: str, checks: list | None = None, grading: bool = False) -> dict:
 
     for key, buffer in (("stdout", out), ("stderr", err)):
         text = buffer.getvalue()
-        if len(text) > MAX_OUTPUT_CHARS:
-            text = text[:MAX_OUTPUT_CHARS]
+        if buffer.truncated:
             result["truncated"] = True
         result[key] = text
     return result
