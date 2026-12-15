@@ -1,0 +1,180 @@
+# Windows 版を書き出して、GitHub の Releases に置く。
+#
+# - どのブランチに push しても「書き出し → 同梱した Python で動作確認」までは行う。
+# - main に push したとき（と手動実行したとき）だけ、Releases の「latest」を新しいものに置き換える。
+#
+# 配布する zip の中身：
+#   GameCreator.exe   ゲーム本体（Godot。教材以外のデータは exe の中）
+#   runners/          コードの実行ランナー
+#   content/          教材データ
+#   python/           Windows 用の embeddable Python（プレイヤーの PC に Python がなくても動く）
+
+name: Release
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  GODOT_VERSION: 4.8-stable
+  PYTHON_SERIES: "3.13"
+  ZIP_NAME: GameCreator-Windows.zip
+
+jobs:
+  export:
+    name: Godot で Windows 版を書き出す
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Godot とエクスポートテンプレートを用意する
+        run: |
+          base="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}"
+          curl -fsSL -o godot.zip "$base/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          unzip -q godot.zip
+          mv "Godot_v${GODOT_VERSION}_linux.x86_64" "$RUNNER_TEMP/godot"
+          chmod +x "$RUNNER_TEMP/godot"
+          # テンプレートは Windows 用の2つだけ取り出す
+          curl -fsSL -o templates.tpz "$base/Godot_v${GODOT_VERSION}_export_templates.tpz"
+          tdir="$HOME/.local/share/godot/export_templates/${GODOT_VERSION/-/.}"
+          mkdir -p "$tdir"
+          unzip -q -j templates.tpz "templates/version.txt" "templates/windows_*_x86_64.exe" -d "$tdir"
+          rm templates.tpz
+          ls -la "$tdir"
+
+      - name: プロジェクトを読み込む
+        run: |
+          "$RUNNER_TEMP/godot" --headless --path client --import 2>&1 | tee import.log
+          if grep -qE "SCRIPT ERROR|Parse Error" import.log; then
+            echo "::error::Godot reported errors while importing"; exit 1
+          fi
+
+      - name: 書き出す
+        run: |
+          mkdir -p build
+          "$RUNNER_TEMP/godot" --headless --path client --export-release "Windows Desktop" ../build/GameCreator.exe 2>&1 | tee export.log
+          test -f build/GameCreator.exe || { echo "::error::GameCreator.exe was not created"; exit 1; }
+          ls -la build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: godot-export
+          path: build/GameCreator.exe
+          if-no-files-found: error
+
+  package:
+    name: Python を同梱して動作確認
+    needs: export
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        id: py
+        with:
+          python-version: ${{ env.PYTHON_SERIES }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: godot-export
+          path: build
+
+      - name: 配布フォルダを組み立てる
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ver = "${{ steps.py.outputs.python-version }}"
+          Write-Host "Python $ver (embeddable) を同梱します"
+          $dist = "dist/GameCreator"
+          New-Item -ItemType Directory -Force $dist | Out-Null
+          Copy-Item build/GameCreator.exe $dist/
+          Copy-Item -Recurse runners $dist/runners
+          Copy-Item -Recurse content $dist/content
+          Get-ChildItem $dist -Recurse -Directory -Filter __pycache__ | Remove-Item -Recurse -Force
+          $url = "https://www.python.org/ftp/python/$ver/python-$ver-embed-amd64.zip"
+          Invoke-WebRequest -Uri $url -OutFile python-embed.zip
+          Expand-Archive python-embed.zip -DestinationPath $dist/python
+          if (-not (Test-Path "$dist/python/python.exe")) { throw "python.exe がありません" }
+          Get-ChildItem $dist
+
+      - name: 同梱した Python でランナーを動かす
+        working-directory: dist/GameCreator
+        run: |
+          $ErrorActionPreference = "Stop"
+          $req = @{ protocol = 1; code = "import random`nname = input()`nprint('こんにちは', name, sum(range(5)))"; stdin = "テスト`n"; timeout = 10 } | ConvertTo-Json -Compress
+          [IO.File]::WriteAllText("$env:RUNNER_TEMP/req.json", $req, [Text.UTF8Encoding]::new($false))
+          & python/python.exe -I -X utf8 runners/python/runner.py --request-file "$env:RUNNER_TEMP/req.json" --response-file "$env:RUNNER_TEMP/res.json"
+          $res = Get-Content -Raw -Encoding utf8 "$env:RUNNER_TEMP/res.json" | ConvertFrom-Json
+          $res | ConvertTo-Json -Depth 5
+          if (-not $res.ok) { throw "ランナーが失敗しました" }
+          if ($res.stdout -notmatch "こんにちは テスト 10") { throw "出力が想定と違います" }
+
+          # 制限が効くこと（ファイルを開けない）
+          $req2 = @{ protocol = 1; code = "open('x.txt', 'w')"; timeout = 10 } | ConvertTo-Json -Compress
+          [IO.File]::WriteAllText("$env:RUNNER_TEMP/req2.json", $req2, [Text.UTF8Encoding]::new($false))
+          & python/python.exe -I -X utf8 runners/python/runner.py --request-file "$env:RUNNER_TEMP/req2.json" --response-file "$env:RUNNER_TEMP/res2.json"
+          $res2 = Get-Content -Raw -Encoding utf8 "$env:RUNNER_TEMP/res2.json" | ConvertFrom-Json
+          $res2 | ConvertTo-Json -Depth 5
+          if ($res2.ok -or $res2.error.kind -ne "sandbox") { throw "ファイルの制限が効いていません" }
+
+      - name: 同梱した Python でランナーと教材のテストを通す
+        run: |
+          & dist/GameCreator/python/python.exe -X utf8 -m unittest discover -s tests/python -t . -v
+          if ($LASTEXITCODE -ne 0) { throw "テストが失敗しました" }
+
+      - name: ゲームが起動してエラーを出さないこと
+        working-directory: dist/GameCreator
+        run: |
+          $log = "$env:RUNNER_TEMP/godot.log"
+          $p = Start-Process -FilePath ./GameCreator.exe -ArgumentList "--headless", "--quit-after", "120", "--log-file", $log -PassThru -Wait
+          Get-Content $log
+          if ($p.ExitCode -ne 0) { throw "終了コード $($p.ExitCode)" }
+          if (Select-String -Path $log -Pattern "SCRIPT ERROR|Parse Error" -Quiet) { throw "スクリプトのエラーがあります" }
+          if (Select-String -Path $log -Pattern "content フォルダが見つかりません|RunnerNotFound" -Quiet) { throw "教材かランナーが見つかりません" }
+
+      - name: zip にまとめる
+        run: |
+          Compress-Archive -Path dist/GameCreator -DestinationPath "dist/$env:ZIP_NAME"
+          Get-Item "dist/$env:ZIP_NAME"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-zip
+          path: dist/${{ env.ZIP_NAME }}
+          if-no-files-found: error
+
+  release:
+    name: Releases に置く
+    needs: package
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-zip
+          path: dist
+
+      - name: latest を置き換える
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          short="${GITHUB_SHA::7}"
+          date="$(TZ=Asia/Tokyo date '+%Y-%m-%d %H:%M')"
+          notes=$'Windows 版（開発中）\n\n'
+          notes+=$'1. 下の **'"$ZIP_NAME"$'** をダウンロードして、好きな場所に展開します。\n'
+          notes+=$'2. 展開したフォルダの **GameCreator.exe** をダブルクリックすると始まります。\n\n'
+          notes+=$'Python は同梱しているので、別に入れる必要はありません。\n'
+          notes+=$'初めて起動したときに Windows の警告（SmartScreen）が出たら「詳細情報」→「実行」を押してください。\n\n'
+          notes+="ビルド：${date}（${short}）"
+          gh release delete latest --cleanup-tag --yes || true
+          gh release create latest "dist/$ZIP_NAME" \
+            --target "$GITHUB_SHA" \
+            --title "Game Creator（Windows・開発中）" \
+            --notes "$notes" \
+            --latest
