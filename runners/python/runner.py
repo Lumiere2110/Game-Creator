@@ -29,6 +29,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from limits import ProcessLimiter  # noqa: E402
+import grader  # noqa: E402
 
 PROTOCOL = 1
 WORKER = Path(__file__).resolve().with_name("worker.py")
@@ -89,8 +90,12 @@ class _CappedReader(threading.Thread):
 
 
 def run_code(source: str, timeout: float = DEFAULT_TIMEOUT, memory_bytes: int = MEMORY_LIMIT_BYTES,
-             stdin: str = "") -> dict:
-    """source を実行する。stdin は input() が1行ずつ読む文字。"""
+             stdin: str = "", checks: list | None = None, grading: bool = False) -> dict:
+    """source を実行する。stdin は input() が1行ずつ読む文字。
+
+    checks を渡すと、実行の後でプレイヤーの関数を呼んで結果を比べる（grader.py が使う）。
+    grading が True のときは、input() のメッセージと入力した文字を出力に書かない。
+    """
     timeout = max(0.1, min(float(timeout), MAX_TIMEOUT))
     command = [sys.executable, "-I", "-B", "-X", "utf8", str(WORKER)]
     # CPU 時間の上限は予備の安全策。先に壁時計のタイムアウトが効くよう、少し長くする。
@@ -109,7 +114,8 @@ def run_code(source: str, timeout: float = DEFAULT_TIMEOUT, memory_bytes: int = 
             for reader in readers:
                 reader.start()
             try:
-                payload = json.dumps({"code": source, "stdin": stdin}, ensure_ascii=False)
+                payload = json.dumps({"code": source, "stdin": stdin, "checks": checks or [],
+                                      "grading": grading}, ensure_ascii=False)
                 proc.stdin.write(payload.encode("utf-8"))
                 proc.stdin.close()
             except (BrokenPipeError, OSError):
@@ -159,6 +165,11 @@ def handle_request(request: object) -> dict:
     timeout = request.get("timeout", DEFAULT_TIMEOUT)
     if isinstance(timeout, bool) or not isinstance(timeout, (int, float)):
         return _failure(_error("crash", "BadRequest", "timeout は数値にしてください"))
+    if "cases" in request:
+        problems = grader.check_cases(request["cases"])
+        if problems:
+            return _failure(_error("crash", "BadRequest", "採点のテストが正しくありません: " + " / ".join(problems)))
+        return grader.grade(request["code"], request["cases"], timeout, run_code)
     return run_code(request["code"], timeout, stdin=stdin)
 
 

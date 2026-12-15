@@ -18,6 +18,9 @@ func _run() -> void:
 	_test_runner_client()
 	await _test_main_scene()
 	await _test_editor_screen()
+	_test_course_content()
+	await _test_course_screen()
+	await _test_lesson_grading()
 	print("%d 件中 %d 件失敗" % [_count, _failures])
 	if _failures == 0:
 		print("GC_TESTS_PASSED")
@@ -81,8 +84,9 @@ func _test_main_scene() -> void:
 	var screen: EditorScreen = main._screen_root.get_child(0) if main._screen_root.get_child_count() > 0 else null
 	_check(screen != null, "エディタ画面が表示される")
 	if screen != null:
+		_check(not screen.has_lesson(), "「自由に書く」はレッスンなしで開く")
 		screen.back_requested.emit()
-		_check(main.current_screen == "genre_select", "エディタの「戻る」でジャンル選択に戻る")
+		_check(main.current_screen == "course", "エディタの「戻る」でコース画面に戻る")
 
 	main.queue_free()
 	await process_frame
@@ -114,6 +118,12 @@ func _test_project_store() -> void:
 	_check(store.save_code("x = 2\n") and store.load_code() == "x = 2\n", "上書き保存できる")
 	_check(not ProjectStore.new(TEST_PROJECTS, "..", "snake", "main.py").save_code("x"), "フォルダをまたぐ名前は保存しない")
 	_check(not ProjectStore.is_safe_name("a/b") and ProjectStore.is_safe_name("snake"), "名前の検査")
+	var lesson_store := ProjectStore.new(TEST_PROJECTS, "python", "snake", "main.py")
+	lesson_store.slot = "l01-print"
+	_check(lesson_store.save_code("print(1)\n") and lesson_store.load_code() == "print(1)\n", "レッスンごとに保存できる")
+	_check(store.load_code() == "x = 2\n", "レッスンの保存は自由に書くコードと別の場所")
+	lesson_store.slot = "../x"
+	_check(not lesson_store.save_code("x"), "フォルダをまたぐレッスン名は保存しない")
 	_remove_dir(TEST_PROJECTS)
 
 
@@ -240,5 +250,103 @@ func _test_editor_screen() -> void:
 	await process_frame
 	_check(reopened.editor.text == "print('reopen')\n", "開き直すと保存したコードが出る")
 	reopened.queue_free()
+	await process_frame
+	_remove_dir(TEST_PROJECTS)
+
+
+func _read_lesson_file(lesson_id: String, file_name: String) -> String:
+	var path := ContentDB.find_content_dir().path_join("curriculum/python/snake/lessons").path_join(lesson_id).path_join(file_name)
+	return FileAccess.get_file_as_string(path)
+
+
+func _test_course_content() -> void:
+	print("[ContentDB course]")
+	var db := ContentDB.new()
+	db.load_catalog()
+	var course := db.get_course("python", "snake")
+	_check(course.get("title", "") != "", "コースを読み込める: " + db.last_error)
+	var lesson_ids: Array = course.get("units", [{}])[0].get("lessons", [])
+	_check(lesson_ids.size() >= 5, "入門レッスンが5本以上ある")
+	var lesson := db.get_lesson("python", "snake", "l01-print")
+	_check(lesson.get("id") == "l01-print", "レッスンを読み込める")
+	_check(lesson.get("starter_code") == _read_lesson_file("l01-print", "starter.py"), "最初のコードがファイルから入る")
+	_check(lesson.get("task", {}).get("tests", []).size() >= 1, "課題のテストがある")
+	_check(db.get_lesson("python", "snake", "no-such-lesson").is_empty(), "ないレッスンは空")
+	_check(db.get_lesson("python", "snake", "../l01-print").is_empty(), "フォルダをまたぐ id は読まない")
+	_check(db.get_course("python", "website").is_empty(), "コースのないジャンルは空")
+
+
+func _test_course_screen() -> void:
+	print("[Course screen]")
+	var scene: PackedScene = load("res://scenes/main.tscn")
+	var main: Node = scene.instantiate()
+	main.project_root = TEST_PROJECTS
+	root.add_child(main)
+	await process_frame
+	main.show_genre_select(main.content.get_languages()[0])
+	main.show_course(main.content.get_genres_for("python")[0])
+	_check(main.current_screen == "course", "コース画面に移れる")
+	var buttons: Array = main._screen_root.find_children("*", "Button", true, false)
+	var texts: Array = buttons.map(func(b: Button) -> String: return b.text)
+	_check("1. 画面に文字を出す" in texts, "レッスンが番号つきで並ぶ: " + str(texts))
+	_check("自由に書く" in texts, "「自由に書く」がある")
+	main.show_lesson("l02-variables")
+	await process_frame
+	_check(main.current_screen == "editor", "レッスンを開ける")
+	var screen: EditorScreen = main._screen_root.get_child(0)
+	_check(screen.has_lesson() and screen.grade_button != null, "レッスンでは「採点」ボタンが出る")
+	_check("変数と計算" in screen.lesson_view.get_parsed_text(), "解説が表示される")
+	_check("■ 課題" in screen.lesson_view.get_parsed_text(), "課題が表示される")
+	_check("まだ人の確認を受けていません" in screen.lesson_view.get_parsed_text(), "レビュー前の解説には注意書きが出る")
+	_check(screen.editor.text == _read_lesson_file("l02-variables", "starter.py"), "レッスンの最初のコードが入る")
+	screen.back_requested.emit()
+	_check(main.current_screen == "course", "レッスンから戻るとコース画面")
+	main.queue_free()
+	await process_frame
+	_remove_dir(TEST_PROJECTS)
+
+
+func _test_lesson_grading() -> void:
+	print("[Lesson grading]")
+	_remove_dir(TEST_PROJECTS)
+	var content := ContentDB.new()
+	content.load_catalog()
+	var lesson := content.get_lesson("python", "snake", "l05-functions")
+	var screen := EditorScreen.new()
+	screen.setup(content, content.get_languages()[0], content.get_genres_for("python")[0], TEST_PROJECTS, lesson)
+	root.add_child(screen)
+	await process_frame
+
+	screen.grade_code()
+	var result: Dictionary = await screen.run_finished
+	_check(result.get("mode") == "grade" and result.get("passed") == false, "最初のコードは合格しない")
+	_check("採点：0 / 5 件合格" in screen.test_view.get_parsed_text(), "合格数が表示される")
+	_check("期待した値：(5, 4)" in screen.test_view.get_parsed_text(), "期待した値が表示される")
+	_check("返した値：None" in screen.test_view.get_parsed_text(), "返した値が表示される")
+
+	screen.editor.text = _read_lesson_file("l05-functions", "wrong_swapped.py")
+	screen.grade_code()
+	result = await screen.run_finished
+	_check(int(result.get("passed_count", 0)) == 3, "間違えたところだけ不合格になる")
+	_check("✗ 上に進む" in screen.test_view.get_parsed_text(), "不合格のテスト名が表示される")
+
+	screen.editor.text = "def next_position(x, y, direction):\n    return (x, y) + direction\n"
+	screen.grade_code()
+	result = await screen.run_finished
+	_check("TypeError" in screen.error_view.get_parsed_text() and screen.error_line == 1, "関数の中のエラーの行に色が付く")
+
+	screen.editor.text = _read_lesson_file("l05-functions", "solution.py")
+	screen.grade_code()
+	result = await screen.run_finished
+	_check(result.get("passed") == true, "正解コードは合格する: " + str(result.get("cases")))
+	_check("課題クリア" in screen.test_view.get_parsed_text(), "合格が表示される")
+	_check(screen.store.load_code() == screen.editor.text, "採点の前に保存される")
+	_check("lessons" in screen.store.get_path(), "レッスンのコードはレッスンの場所に保存される")
+
+	var lines := EditorScreen.describe_case({"kind": "stdout", "passed": false, "expected": "IN\n", "actual": "OUT\n"})
+	_check(lines[0] == "期待した出力：IN" and lines[1] == "実際の出力：OUT", "出力のテストの説明")
+	lines = EditorScreen.describe_case({"kind": "stdout", "passed": false, "hidden": true, "expected": null, "actual": "x"})
+	_check("非公開" in lines[0], "非公開のテストは答えを見せない")
+	screen.queue_free()
 	await process_frame
 	_remove_dir(TEST_PROJECTS)

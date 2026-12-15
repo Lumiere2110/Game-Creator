@@ -9,6 +9,8 @@ var root: String
 var language_id: String
 var genre_id: String
 var file_name: String
+## レッスンごとに分ける保存先（レッスンの id）。空なら自由に書くコード。
+var slot: String = ""
 var last_error: String = ""
 
 
@@ -30,11 +32,15 @@ static func is_safe_name(value: String) -> bool:
 
 
 func is_valid() -> bool:
-	return is_safe_name(language_id) and is_safe_name(genre_id) and is_safe_name(file_name)
+	return (is_safe_name(language_id) and is_safe_name(genre_id) and is_safe_name(file_name)
+		and (slot == "" or is_safe_name(slot)))
 
 
 func get_path() -> String:
-	return ProjectSettings.globalize_path(root).path_join(language_id).path_join(genre_id).path_join(file_name)
+	var dir := ProjectSettings.globalize_path(root).path_join(language_id).path_join(genre_id)
+	if slot != "":
+		dir = dir.path_join("lessons").path_join(slot)
+	return dir.path_join(file_name)
 
 
 func exists() -> bool:

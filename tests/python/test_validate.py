@@ -1,0 +1,163 @@
+"""教材の検証ツールのテスト。
+
+本物の教材が検証に通ることと、わざと壊した教材の誤りを見つけられることを確かめる。
+"""
+
+import json
+import shutil
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools" / "validate"))
+
+import validate_content  # noqa: E402
+
+LESSON = Path("curriculum/python/snake/lessons/l01-print")  # 動かす数が少ないレッスン
+
+
+class BrokenContent:
+    """content/ の写しを作り、1か所だけ壊して検証する。"""
+
+    def __init__(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name) / "content"
+        shutil.copytree(ROOT / "content", self.dir)
+        # 速くするため、検証するコースのレッスンを1本にしぼる
+        course_path = self.dir / "curriculum/python/snake/course.json"
+        course = json.loads(course_path.read_text(encoding="utf-8"))
+        course["units"] = [{"id": "u", "title": "t", "lessons": [LESSON.name]}]
+        course_path.write_text(json.dumps(course, ensure_ascii=False), encoding="utf-8")
+        for other in (self.dir / LESSON.parent).iterdir():
+            if other.name != LESSON.name:
+                shutil.rmtree(other)
+
+    def lesson(self) -> dict:
+        return json.loads((self.dir / LESSON / "lesson.json").read_text(encoding="utf-8"))
+
+    def save(self, lesson: dict) -> None:
+        (self.dir / LESSON / "lesson.json").write_text(json.dumps(lesson, ensure_ascii=False), encoding="utf-8")
+
+    def write(self, name: str, text: str) -> None:
+        (self.dir / LESSON / name).write_text(text, encoding="utf-8")
+
+    def errors(self) -> list:
+        return validate_content.validate(self.dir).errors
+
+    def close(self) -> None:
+        self.tmp.cleanup()
+
+
+class RealContentTest(unittest.TestCase):
+    def test_real_content_is_valid(self):
+        report = validate_content.validate(ROOT / "content")
+        self.assertEqual(report.errors, [])
+        self.assertGreater(report.verified, 0)
+
+
+class BrokenContentTest(unittest.TestCase):
+    def setUp(self):
+        self.content = BrokenContent()
+
+    def tearDown(self):
+        self.content.close()
+
+    def assertFinds(self, fragment: str):
+        errors = self.content.errors()
+        self.assertTrue(any(fragment in e for e in errors), f"「{fragment}」が見つかりません: {errors}")
+
+    def test_unbroken_copy_is_valid(self):
+        self.assertEqual(self.content.errors(), [])
+
+    def test_wrong_example_output(self):
+        lesson = self.content.lesson()
+        lesson["sections"][1]["output"] = "GAME OVER\n"
+        self.content.save(lesson)
+        self.assertFinds("出力が違います")
+
+    def test_wrong_example_error_name(self):
+        lesson = self.content.lesson()
+        lesson["sections"][7]["error"] = "SyntaxError"
+        self.content.save(lesson)
+        self.assertFinds("エラー SyntaxError のはずが NameError")
+
+    def test_wrong_example_error_line(self):
+        lesson = self.content.lesson()
+        lesson["sections"][7]["error_line"] = 2
+        self.content.save(lesson)
+        self.assertFinds("エラーの行が違います")
+
+    def test_solution_that_fails(self):
+        self.content.write("solution.py", "print('GAME START')\n")
+        self.assertFinds("正解コード")
+
+    def test_starter_that_already_passes(self):
+        lesson = self.content.lesson()
+        lesson["task"]["starter"] = "solution.py"
+        self.content.save(lesson)
+        self.assertFinds("何も書かなくても全テストに通ってしまいます")
+
+    def test_wrong_solution_that_passes(self):
+        self.content.write("wrong_one_line.py", (self.content.dir / LESSON / "solution.py").read_text(encoding="utf-8"))
+        self.assertFinds("wrong_one_line.py が落ちるテストが違います")
+
+    def test_wrong_solution_fails_different_tests(self):
+        lesson = self.content.lesson()
+        # 2つ目のテストを足すと、wrong_one_line.py は両方に落ちるが、書いてあるのは1つだけ
+        lesson["task"]["tests"].append({"name": "もう一度", "stdout": "GAME START\nSCORE: 0\n"})
+        self.content.save(lesson)
+        self.assertFinds("落ちるテストが違います")
+
+    def test_missing_wrong_solutions(self):
+        lesson = self.content.lesson()
+        del lesson["task"]["wrong_solutions"]
+        self.content.save(lesson)
+        self.assertFinds("wrong_solutions")
+
+    def test_wrong_quiz_answer(self):
+        lesson = self.content.lesson()
+        lesson["quiz"][0]["answer"] = "B\n"
+        self.content.save(lesson)
+        self.assertFinds("答えが違います")
+
+    def test_wrong_choice_answer(self):
+        lesson = self.content.lesson()
+        lesson["quiz"][1]["answer"] = 0
+        self.content.save(lesson)
+        self.assertFinds("正解の選択肢")
+
+    def test_missing_quiz(self):
+        lesson = self.content.lesson()
+        lesson["quiz"] = []
+        self.content.save(lesson)
+        self.assertFinds("quiz")
+
+    def test_reviewed_without_reviewer(self):
+        lesson = self.content.lesson()
+        lesson["review"] = {"status": "reviewed"}
+        self.content.save(lesson)
+        self.assertFinds("reviewer")
+
+    def test_typo_in_key(self):
+        lesson = self.content.lesson()
+        lesson["sections"][0]["bdy"] = lesson["sections"][0].pop("body")
+        self.content.save(lesson)
+        self.assertFinds("知らない項目")
+
+    def test_bad_test_case(self):
+        lesson = self.content.lesson()
+        lesson["task"]["tests"][0]["stdout"] = 5
+        self.content.save(lesson)
+        self.assertFinds("stdout が文字列ではありません")
+
+    def test_file_outside_lesson_folder(self):
+        lesson = self.content.lesson()
+        lesson["task"]["solution"] = "../l01-print/solution.py"
+        self.content.save(lesson)
+        self.assertFinds("レッスンのフォルダの直下")
+
+
+if __name__ == "__main__":
+    unittest.main()

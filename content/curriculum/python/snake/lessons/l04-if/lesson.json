@@ -1,0 +1,55 @@
+{
+  "id": "l04-if",
+  "title": "盤面の中か外かを判定する",
+  "concepts": ["比較演算子", "真偽値（bool）", "if / elif / else", "インデント", "and / or"],
+  "review": {"status": "unreviewed"},
+  "sections": [
+    {"type": "text", "body": "盤面の座標は、左上のマスを (0, 0) とし、x は右へ、y は下へ増えるものとします。幅 20・高さ 15 の盤面なら、x は 0〜19、y は 0〜14 です。"},
+    {"type": "text", "body": "< > <= >= == != で2つの値を比べると、結果は True（正しい）か False（正しくない）になります。この2つの値を真偽値（bool）といいます。「等しい」は = ではなく == です。"},
+    {"type": "code", "code": "print(3 < 5)\nprint(3 == 4)\nprint(3 != 4)\n", "output": "True\nFalse\nTrue\n"},
+    {"type": "text", "body": "if の後の条件が True のときだけ、その下の字下げ（インデント）した行を実行します。条件が False のときは elif の条件を上から順に調べ、どれも False なら else の中を実行します。行の終わりの : を忘れないようにしましょう。"},
+    {"type": "code", "code": "x = 25\nif x < 0:\n    print(\"左の外\")\nelif x >= 20:\n    print(\"右の外\")\nelse:\n    print(\"中\")\n", "output": "右の外\n"},
+    {"type": "text", "body": "and は「両方とも True」、or は「どちらか一方でも True」のときに True になります。Python では 0 <= x < 20 のように比較をつなげて書くこともでき、これは 0 <= x and x < 20 と同じ意味です。"},
+    {"type": "code", "code": "x = 5\nprint(0 <= x < 20)\nprint(x < 0 or x >= 20)\n", "output": "True\nFalse\n"},
+    {"type": "text", "body": "if の次の行を字下げしないと IndentationError になります。Python は字下げで「どこまでが if の中か」を決めるからです。"},
+    {"type": "code", "code": "x = 5\nif x > 0:\nprint(\"プラス\")\n", "error": "IndentationError", "error_line": 3},
+    {"type": "text", "body": "条件の中で == の代わりに = を書くと SyntaxError になります。"},
+    {"type": "code", "code": "x = 5\nif x = 5:\n    print(\"5です\")\n", "error": "SyntaxError", "error_line": 2}
+  ],
+  "task": {
+    "prompt": "x、y、盤面の幅、高さの4つが、この順に1行ずつ入力されます。マス (x, y) が盤面の中なら IN、外なら OUT と出力しよう。\n\n盤面の中とは、x が 0 以上かつ幅より小さく、y が 0 以上かつ高さより小さいことです。端のマスに気をつけよう。",
+    "starter": "starter.py",
+    "solution": "solution.py",
+    "tests": [
+      {"name": "真ん中", "stdin": "3\n4\n20\n15\n", "stdout": "IN\n"},
+      {"name": "左上の角", "stdin": "0\n0\n20\n15\n", "stdout": "IN\n"},
+      {"name": "右下の角", "stdin": "19\n14\n20\n15\n", "stdout": "IN\n"},
+      {"name": "右の端の外", "stdin": "20\n5\n20\n15\n", "stdout": "OUT\n"},
+      {"name": "下の端の外", "stdin": "5\n15\n20\n15\n", "stdout": "OUT\n"},
+      {"name": "左の外", "stdin": "-1\n3\n20\n15\n", "stdout": "OUT\n"},
+      {"name": "上の外", "stdin": "3\n-1\n20\n15\n", "stdout": "OUT\n"}
+    ],
+    "wrong_solutions": [
+      {"file": "wrong_off_by_one.py", "why": "<= にすると、幅や高さと同じ値（盤面のすぐ外）まで中だと判定してしまう", "fails": ["右の端の外", "下の端の外"]},
+      {"file": "wrong_no_negative.py", "why": "0 より小さい場合を調べていない", "fails": ["左の外", "上の外"]},
+      {"file": "wrong_or.py", "why": "and の代わりに or を使うと、x と y のどちらかが中なら IN になってしまう", "fails": ["右の端の外", "下の端の外", "左の外", "上の外"]}
+    ]
+  },
+  "quiz": [
+    {
+      "type": "predict_output",
+      "question": "このプログラムの実行結果は？",
+      "code": "x = 7\nif x > 5:\n    print(\"A\")\nelif x > 3:\n    print(\"B\")\nelse:\n    print(\"C\")\n",
+      "answer": "A\n",
+      "explanation": "条件は上から順に調べ、最初に True になったところだけを実行します。x > 3 も True ですが、その前の x > 5 が True なので B は出ません。"
+    },
+    {
+      "type": "choice",
+      "question": "次の4つの x のうち、0 <= x < 10 が True になるのはどれ？",
+      "choices": ["10", "-1", "0", "11"],
+      "answer": 2,
+      "verify_code": "for x in [10, -1, 0, 11]:\n    if 0 <= x < 10:\n        print(x)\n",
+      "explanation": "0 <= x なので 0 は含み、x < 10 なので 10 は含みません。"
+    }
+  ]
+}

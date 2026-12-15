@@ -12,7 +12,7 @@
 | 0 | 土台（Godot プロジェクト、ランナーの雛形、CI） | 完了 |
 | 1 | 実行ランナーの制限（メモリ・ファイル・ネットワーク） | 完了 |
 | 2 | コードエディタ画面 | 完了 |
-| 3 | 教材フォーマットと検証ツール、入門レッスン | |
+| 3 | 教材フォーマットと検証ツール、入門レッスン | 完了 |
 | 4 | エラー学習システム | |
 | 5 | スネーク系ゲームの組み込み | |
 | 6 | 理解度判定・復習・進捗保存 | |
@@ -22,6 +22,7 @@
 ## テスト
 
 ```
+python tools/validate/validate_content.py
 python -m unittest discover -s tests/python -v
 godot --headless --path client --import
 godot --headless --path client --script res://tests/run_tests.gd

@@ -2,7 +2,8 @@ class_name EditorScreen
 extends Control
 ## 学習画面のコードエディタ。コードを書く・実行する・結果とエラーを見る・保存する。
 ## 言語ごとの違い（キーワード・インデント・初期コードなど）は content/languages/<id>/editor.json から読む。
-## 課題文や解説は段階3で、エラーの詳しい解説とヒントは段階4で横に並べる。
+## レッスンを渡すと、左に解説と課題を並べ、「採点」で課題のテストを実行する（段階3）。
+## エラーの詳しい解説とヒントは段階4で足す。
 ##
 ## 操作：F5 または Ctrl+Enter で実行、Ctrl+S で保存、Ctrl+Space で補完。
 
@@ -15,6 +16,8 @@ const MIN_COMPLETION_CHARS := 2
 
 var language: Dictionary = {}
 var genre: Dictionary = {}
+## 開いているレッスン（ContentDB.get_lesson の結果）。空なら自由に書く。
+var lesson: Dictionary = {}
 var config: Dictionary = {}
 var store: ProjectStore
 var runner := RunnerClient.new()
@@ -27,6 +30,9 @@ var status_label: Label
 var save_label: Label
 var caret_label: Label
 var run_button: Button
+var grade_button: Button
+var lesson_view: RichTextLabel
+var test_view: RichTextLabel
 
 var is_running := false
 var is_dirty := false
@@ -41,18 +47,26 @@ var _identifier := RegEx.create_from_string("[A-Za-z_][A-Za-z0-9_]*")
 
 ## add_child の前に呼ぶ。
 func setup(content: ContentDB, p_language: Dictionary, p_genre: Dictionary,
-		project_root: String = ProjectStore.DEFAULT_ROOT) -> void:
+		project_root: String = ProjectStore.DEFAULT_ROOT, p_lesson: Dictionary = {}) -> void:
 	language = p_language
 	genre = p_genre
+	lesson = p_lesson
 	config = content.get_editor_config(str(language.get("id", "")))
 	store = ProjectStore.new(project_root, str(language.get("id", "")), str(genre.get("id", "")),
 		str(config.get("file_name", "main.txt")))
+	if not lesson.is_empty():
+		store.slot = str(lesson.get("id", ""))
+
+
+func has_lesson() -> bool:
+	return not lesson.is_empty()
 
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_build_ui()
-	var code := store.load_code() if store.exists() else str(config.get("starter_code", ""))
+	var starter := str(lesson.get("starter_code", "")) if has_lesson() else str(config.get("starter_code", ""))
+	var code := store.load_code() if store.exists() else starter
 	editor.text = code
 	editor.clear_undo_history()
 	_saved_text = code  # 最初のコードも「変更なし」から始める
@@ -88,20 +102,37 @@ func _shortcut_input(event: InputEvent) -> void:
 # --- 実行 -------------------------------------------------------------------
 
 func run_code() -> void:
+	_start({
+		"code": editor.text,
+		"stdin": input_box.text,
+		"timeout": config.get("timeout", 5),
+	}, "実行中…")
+
+
+## レッスンの課題のテストを実行する。結果は run_finished で受け取れる（mode が "grade"）。
+func grade_code() -> void:
+	if not has_lesson():
+		return
+	_start({
+		"code": editor.text,
+		"cases": lesson.get("task", {}).get("tests", []),
+		"timeout": config.get("timeout", 5),
+	}, "採点中…")
+
+
+func _start(request: Dictionary, message: String) -> void:
 	if is_running:
 		return
+	request["code"] = editor.text
 	save_code()
 	clear_error_line()
 	is_running = true
 	run_button.disabled = true
-	status_label.text = "実行中…"
+	if grade_button != null:
+		grade_button.disabled = true
+	status_label.text = message
 	output_box.text = ""
 	error_view.clear()
-	var request := {
-		"code": editor.text,
-		"stdin": input_box.text,
-		"timeout": config.get("timeout", 5),
-	}
 	_thread = Thread.new()
 	_thread.start(_run_in_thread.bind(request))
 
@@ -117,7 +148,12 @@ func _finish_run(result: Dictionary) -> void:
 		_thread = null
 	is_running = false
 	run_button.disabled = false
-	show_result(result)
+	if grade_button != null:
+		grade_button.disabled = false
+	if result.get("mode") == "grade":
+		show_grade_result(result)
+	else:
+		show_result(result)
 	run_finished.emit(result)
 
 
@@ -149,6 +185,82 @@ func show_result(result: Dictionary) -> void:
 			status_label.text = "実行が終わりました（終了コード %s）" % str(exit_code)
 		else:
 			status_label.text = "実行が終わりました"
+
+
+func show_grade_result(result: Dictionary) -> void:
+	last_result = result
+	test_view.clear()
+	var error: Variant = result.get("error")
+	if error is Dictionary:  # 教材のテストの書き方の誤りなど
+		show_result(result)
+		return
+	var cases: Array = result.get("cases", [])
+	var passed := bool(result.get("passed", false))
+	test_view.push_font_size(18)
+	test_view.push_color(SFTheme.SUCCESS if passed else SFTheme.WARN)
+	test_view.add_text("採点：%d / %d 件合格" % [int(result.get("passed_count", 0)), int(result.get("total", 0))])
+	test_view.pop()
+	test_view.pop()
+	if passed:
+		test_view.add_text("\n課題クリア：コードがすべてのテストに通りました。")
+	var first_failure: Dictionary = {}
+	for case in cases:
+		test_view.add_text("\n\n")
+		test_view.push_color(SFTheme.SUCCESS if case.get("passed") else SFTheme.ERROR)
+		test_view.add_text(("✓ " if case.get("passed") else "✗ ") + str(case.get("name", "")))
+		test_view.pop()
+		if case.get("passed"):
+			continue
+		if first_failure.is_empty():
+			first_failure = case
+		for line in describe_case(case):
+			test_view.add_text("\n    " + line)
+	error_view.clear()
+	if first_failure.is_empty():
+		error_view.push_color(SFTheme.MUTED)
+		error_view.add_text("エラーはありません。")
+		error_view.pop()
+		status_label.text = "採点が終わりました：合格"
+		return
+	output_box.text = str(first_failure.get("stdout", ""))
+	var case_error: Variant = first_failure.get("error")
+	if case_error is Dictionary:
+		var lines := RunnerClient.describe_error(case_error)
+		error_view.push_color(SFTheme.ERROR)
+		error_view.add_text(lines[0])
+		error_view.pop()
+		for i in range(1, lines.size()):
+			error_view.add_text("\n" + lines[i])
+		if case_error.get("line") != null:
+			mark_error_line(int(case_error.get("line")))
+	else:
+		error_view.push_color(SFTheme.MUTED)
+		error_view.add_text("エラーは出ていませんが、結果がテストと違います。")
+		error_view.pop()
+	status_label.text = "採点が終わりました：まだ合格していないテストがあります"
+
+
+## 合格しなかったテストの説明（期待した結果と実際の結果）。
+static func describe_case(case: Dictionary) -> PackedStringArray:
+	var lines := PackedStringArray()
+	if case.get("kind") == "call":
+		lines.append("呼び出し：" + str(case.get("call", "")))
+	var error: Variant = case.get("error")
+	if error is Dictionary:
+		lines.append("エラー：%s %s" % [str(error.get("name", "")), str(error.get("message", ""))])
+		return lines
+	if case.get("hidden"):
+		lines.append("（このテストの答えは非公開です）")
+		return lines
+	var expected := str(case.get("expected", ""))
+	var actual := str(case.get("actual", ""))
+	if case.get("kind") == "call":
+		lines.append("期待した値：" + expected)
+		lines.append("返した値：" + actual)
+	else:
+		lines.append("期待した出力：" + (expected.strip_edges(false, true).replace("\n", " ⏎ ") if expected != "" else "（なし）"))
+		lines.append("実際の出力：" + (actual.strip_edges(false, true).replace("\n", " ⏎ ") if actual != "" else "（なし）"))
+	return lines
 
 
 ## 1 から数えた行番号の行に色を付けて、カーソルを移す。
@@ -271,12 +383,24 @@ func _build_ui() -> void:
 	bar.add_child(title)
 	run_button = _button("実行（F5）", run_code)
 	bar.add_child(run_button)
+	if has_lesson():
+		grade_button = _button("採点", grade_code)
+		bar.add_child(grade_button)
 	bar.add_child(_button("保存（Ctrl+S）", func() -> void: save_code()))
 	bar.add_child(_button("戻る", _on_back_pressed))
 
 	var split := HSplitContainer.new()
 	split.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	root.add_child(split)
+	if has_lesson():
+		var outer := HSplitContainer.new()
+		outer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		root.add_child(outer)
+		outer.add_child(_build_lesson_panel())
+		split.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		split.size_flags_stretch_ratio = 2.2
+		outer.add_child(split)
+	else:
+		root.add_child(split)
 
 	editor = _build_editor()
 	editor.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -318,6 +442,88 @@ func _build_ui() -> void:
 	status_bar.add_child(save_label)
 	caret_label = _caption("")
 	status_bar.add_child(caret_label)
+
+
+func _build_lesson_panel() -> Control:
+	var panel := VBoxContainer.new()
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.add_theme_constant_override("separation", 6)
+	lesson_view = RichTextLabel.new()
+	lesson_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	lesson_view.size_flags_stretch_ratio = 2.0
+	lesson_view.selection_enabled = true
+	lesson_view.add_theme_stylebox_override("normal", SFTheme.box(Color(SFTheme.BG, 0.92), SFTheme.ACCENT_DIM))
+	panel.add_child(lesson_view)
+	panel.add_child(_caption("採点結果"))
+	test_view = RichTextLabel.new()
+	test_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	test_view.selection_enabled = true
+	test_view.add_theme_stylebox_override("normal", SFTheme.box(Color(SFTheme.BG, 0.92), SFTheme.ACCENT_DIM))
+	test_view.add_text("「採点」を押すと、課題のテストを実行します。")
+	panel.add_child(test_view)
+	render_lesson(lesson_view, lesson)
+	return panel
+
+
+## レッスンの解説と課題を表示する。教材の文字は BBCode として解釈しない（push_* で組み立てる）。
+static func render_lesson(view: RichTextLabel, data: Dictionary) -> void:
+	view.clear()
+	var code_font := SFTheme.code_font()
+	view.push_font_size(22)
+	view.push_color(SFTheme.ACCENT)
+	view.add_text(str(data.get("title", "")))
+	view.pop()
+	view.pop()
+	var concepts: Array = data.get("concepts", [])
+	if not concepts.is_empty():
+		view.push_color(SFTheme.MUTED)
+		view.add_text("\n学ぶこと：" + "、".join(PackedStringArray(concepts)))
+		view.pop()
+	if data.get("review", {}).get("status") != "reviewed":
+		view.push_color(SFTheme.WARN)
+		view.add_text("\n※ この解説はまだ人の確認を受けていません。コード例の結果は実際に動かして確かめてあります。")
+		view.pop()
+	for section in data.get("sections", []):
+		view.add_text("\n\n")
+		if section.get("type") == "text":
+			view.add_text(str(section.get("body", "")))
+			continue
+		_add_code_block(view, code_font, str(section.get("code", "")).strip_edges(false, true), SFTheme.TEXT)
+		if section.has("stdin"):
+			view.push_color(SFTheme.MUTED)
+			view.add_text("\n▶ 入力")
+			view.pop()
+			_add_code_block(view, code_font, str(section.stdin).strip_edges(false, true), SFTheme.MUTED)
+		if section.has("output"):
+			view.push_color(SFTheme.MUTED)
+			view.add_text("\n▶ 実行結果")
+			view.pop()
+			_add_code_block(view, code_font, str(section.output).strip_edges(false, true), SFTheme.CODE_STRING)
+		elif section.has("error"):
+			view.push_color(SFTheme.ERROR)
+			var where := "（%d 行目）" % int(section.error_line) if section.has("error_line") else ""
+			view.add_text("\n▶ エラー：%s%s" % [str(section.error), where])
+			view.pop()
+	var task: Dictionary = data.get("task", {})
+	if not task.is_empty():
+		view.add_text("\n\n")
+		view.push_font_size(20)
+		view.push_color(SFTheme.ACCENT)
+		view.add_text("■ 課題")
+		view.pop()
+		view.pop()
+		view.add_text("\n" + str(task.get("prompt", "")))
+
+
+static func _add_code_block(view: RichTextLabel, font: Font, text: String, color: Color) -> void:
+	view.add_text("\n")
+	view.push_font(font)
+	view.push_bgcolor(Color(SFTheme.PANEL, 0.95))
+	view.push_color(color)
+	view.add_text(text)
+	view.pop()
+	view.pop()
+	view.pop()
 
 
 func _build_editor() -> CodeEdit:

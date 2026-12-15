@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "language": "python",
+  "genre": "snake",
+  "title": "Python でスネークゲームを作る",
+  "description": "マス目の盤面と座標から始めて、自分のコードで動くスネークゲームを完成させる。",
+  "python_version": "3.13",
+  "units": [
+    {
+      "id": "u01-board",
+      "title": "基礎：盤面と座標",
+      "lessons": ["l01-print", "l02-variables", "l03-input", "l04-if", "l05-functions"]
+    }
+  ]
+}

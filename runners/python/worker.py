@@ -15,6 +15,8 @@ runner.py から別プロセスとして起動される。プログラムは標�
 -I で起動されるため、このファイルは他のファイルを import できない。すべてここに書く。
 """
 
+import ast
+import builtins
 import contextlib
 import io
 import json
@@ -142,8 +144,61 @@ def describe_error(exc: BaseException) -> dict:
     return info
 
 
-def run(source: str) -> dict:
+def _grading_input(prompt: object = "") -> str:
+    """採点用の input()。メッセージも入力した文字も出力に書かない（出力の比較に混ぜないため）。
+
+    1行読んで末尾の改行を取る。入力が尽きたら本物の input() と同じ EOFError を出す。
+    """
+    line = sys.stdin.readline()
+    if not line:
+        raise EOFError("EOF when reading a line")
+    return line[:-1] if line.endswith("\n") else line
+
+
+def literal(text: str, what: str) -> object:
+    """教材に書かれた Python のリテラル（数・文字列・タプル・リストなど）を値にする。"""
+    try:
+        return ast.literal_eval(text)
+    except (ValueError, SyntaxError, TypeError, MemoryError, RecursionError) as exc:
+        raise ValueError(f"教材の {what} を読めません: {text!r}") from exc
+
+
+def run_checks(namespace: dict, checks: list) -> list:
+    """プレイヤーの関数を呼んで、返した値を期待した値と比べる。
+
+    check: {"call": 関数名, "args": "1, 2", "expect": "(1, 2)"}
+    一致の条件：型が同じで、== が True。3 と 3.0、(1, 2) と [1, 2] は別物として扱う。
+    """
+    results = []
+    for check in checks:
+        entry = {"call": check["call"], "passed": False, "actual": None, "stdout": "", "error": None}
+        results.append(entry)
+        args_text = check.get("args", "").strip()
+        args = literal(f"({args_text},)", "args") if args_text else ()
+        expected = literal(check["expect"], "expect")
+        function = namespace.get(check["call"])
+        if not callable(function):
+            entry["error"] = {"kind": "grading", "name": "MissingFunction",
+                              "message": f"関数 {check['call']} が見つかりません。名前とつづりを確認してください。",
+                              "file": FILENAME, "line": None, "column": None, "traceback": []}
+            continue
+        out = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out):
+                actual = function(*args)
+        except BaseException as exc:  # プレイヤーの関数のエラーも採点の結果として返す
+            entry["error"] = describe_error(exc)
+        else:
+            entry["actual"] = repr(actual)[:2000]
+            entry["passed"] = type(actual) is type(expected) and actual == expected
+        entry["stdout"] = out.getvalue()[:MAX_OUTPUT_CHARS]
+    return results
+
+
+def run(source: str, checks: list | None = None, grading: bool = False) -> dict:
     result = {"ok": True, "stdout": "", "stderr": "", "truncated": False, "error": None, "exit_code": None}
+    if checks:
+        result["checks"] = []
     out, err = io.StringIO(), io.StringIO()
     try:
         code = compile(source, FILENAME, "exec")
@@ -151,7 +206,8 @@ def run(source: str) -> dict:
         result.update(ok=False, error=describe_error(exc))
         return result
 
-    namespace = {"__name__": "__main__", "__builtins__": __builtins__}
+    player_builtins = dict(vars(builtins), input=_grading_input) if grading else builtins
+    namespace = {"__name__": "__main__", "__builtins__": player_builtins}
     try:
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             exec(code, namespace)
@@ -159,6 +215,8 @@ def run(source: str) -> dict:
         result["exit_code"] = exc.code if isinstance(exc.code, (int, type(None))) else str(exc.code)
     except BaseException as exc:  # プレイヤーのコードのエラーはすべて結果として返す
         result.update(ok=False, error=describe_error(exc))
+    if checks and result["ok"]:
+        result["checks"] = run_checks(namespace, checks)
 
     for key, buffer in (("stdout", out), ("stderr", err)):
         text = buffer.getvalue()
@@ -186,7 +244,9 @@ class EchoInput(io.StringIO):
 def main() -> None:
     request = json.loads(sys.stdin.read())
     source = request["code"]
-    sys.stdin = EchoInput(request.get("stdin", "").replace("\r\n", "\n"))
+    grading = bool(request.get("grading", False))
+    stdin_text = request.get("stdin", "").replace("\r\n", "\n")
+    sys.stdin = io.StringIO(stdin_text) if grading else EchoInput(stdin_text)
 
     # 結果を書く出口を確保してから、標準出力（記述子1）を捨て先につなぎ替える。
     # プレイヤーのコードが sys.__stdout__ に直接書いても、結果の JSON は壊れない。
@@ -198,7 +258,7 @@ def main() -> None:
     channel = os.fdopen(result_fd, "w", encoding="utf-8")  # サンドボックスの後では開けないので先に開く
 
     install_sandbox()
-    result = run(source)
+    result = run(source, request.get("checks"), grading)
     with channel:
         channel.write(json.dumps(result, ensure_ascii=False))
 

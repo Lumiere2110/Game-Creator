@@ -11,6 +11,7 @@ const MUTED := Color("#6b8a99")
 const WARN := Color("#ff9f43")
 
 const ERROR := Color("#ff5c7a")
+const SUCCESS := Color("#50fa7b")
 
 # コードの色（シンタックスハイライト）
 const CODE_KEYWORD := Color("#ff79c6")

@@ -1,0 +1,45 @@
+{
+  "id": "l01-print",
+  "title": "画面に文字を出す",
+  "concepts": ["print()", "文字列"],
+  "review": {"status": "unreviewed"},
+  "sections": [
+    {"type": "text", "body": "print() は、かっこの中に書いたものを実行結果に出す関数です。文字の並び（文字列）は、\" か ' で囲んで書きます。"},
+    {"type": "code", "code": "print(\"GAME START\")\n", "output": "GAME START\n"},
+    {"type": "text", "body": "print() を1回呼ぶごとに、最後に改行が入ります。2回呼べば2行になります。"},
+    {"type": "code", "code": "print(\"A\")\nprint(\"B\")\n", "output": "A\nB\n"},
+    {"type": "text", "body": "カンマで区切って複数のものを渡すと、間に空白を1つ入れて1行に並べます。数はそのまま書けます。"},
+    {"type": "code", "code": "print(\"SCORE:\", 0)\n", "output": "SCORE: 0\n"},
+    {"type": "text", "body": "文字列を引用符で囲み忘れると、Python はそれを変数の名前だと考えます。そんな名前の変数はないので NameError になります。"},
+    {"type": "code", "code": "print(Hello)\n", "error": "NameError", "error_line": 1}
+  ],
+  "task": {
+    "prompt": "ゲームの最初に出す2行を出力しよう。\n\nGAME START\nSCORE: 0",
+    "starter": "starter.py",
+    "solution": "solution.py",
+    "tests": [
+      {"name": "2行を出力する", "stdout": "GAME START\nSCORE: 0\n"}
+    ],
+    "wrong_solutions": [
+      {"file": "wrong_one_line.py", "why": "1回の print() にまとめると1行になってしまう", "fails": ["2行を出力する"]},
+      {"file": "wrong_no_space.py", "why": "「SCORE:」と「0」の間の空白がない", "fails": ["2行を出力する"]}
+    ]
+  },
+  "quiz": [
+    {
+      "type": "predict_output",
+      "question": "このプログラムの実行結果は？",
+      "code": "print(\"HP\", 3)\nprint(\"END\")\n",
+      "answer": "HP 3\nEND\n",
+      "explanation": "カンマで区切ったものは空白1つをはさんで並び、print() ごとに改行が入ります。"
+    },
+    {
+      "type": "choice",
+      "question": "print(\"A\", \"B\") の実行結果は？",
+      "choices": ["AB", "A B", "A,B", "\"A\" \"B\""],
+      "answer": 1,
+      "verify_code": "print(\"A\", \"B\")\n",
+      "explanation": "カンマで区切ると、間に空白が1つ入ります。引用符は出力されません。"
+    }
+  ]
+}
