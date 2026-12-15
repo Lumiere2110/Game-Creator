@@ -239,7 +239,7 @@ func show_grade_result(result: Dictionary) -> void:
 
 ## エラーを表示する。ヒントは0個から始め、「ヒントを見る」で1つずつ増やす。
 func show_error(error: Dictionary) -> void:
-	var same := current_error.get("name") == error.get("name") and current_error.get("message") == error.get("message")
+	var same: bool = current_error.get("name") == error.get("name") and current_error.get("message") == error.get("message")
 	current_error = error
 	current_help = error_help.resolve(error)
 	if not same:  # 同じエラーが続くときは、見たヒントをそのまま残す

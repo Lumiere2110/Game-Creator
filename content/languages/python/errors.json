@@ -1034,17 +1034,17 @@
       ],
       "practice": [
         {
-          "code": "i = 0\nwhile i < 3:\n    print(i)\n",
-          "fix_line": 3,
+          "code": "count = 0\nn = 10\nwhile n > 0:\n    count = count + 1\nprint(count)\n",
+          "fix_line": 4,
           "choices": [
-            "    print(i)\n    i = i + 1",
-            "    print(i + 1)",
-            "    i = 0",
-            "    print(i, i)"
+            "    count = count + 1\n    n = n - 1",
+            "    count = count + 1",
+            "    n = n + 1",
+            "    count = n"
           ],
           "answer": 0,
-          "expect_output": "0\n1\n2\n",
-          "explanation": "i を増やさないと、i < 3 がずっと True のままです。",
+          "expect_output": "10\n",
+          "explanation": "n を減らさないと、n > 0 がずっと True のままで、ループが終わりません。",
           "timeout": 1
         }
       ]
