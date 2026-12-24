@@ -17,13 +17,11 @@ runner.py から別プロセスとして起動される。プログラムは標�
 
 import ast
 import builtins
-import contextlib
 import io
-import json
+import math
 import os
 import sys
 import time
-import traceback
 import types
 
 FILENAME = "main.py"
@@ -31,6 +29,9 @@ MAX_OUTPUT_CHARS = 100_000  # 結果として返す文字数
 HARD_OUTPUT_CHARS = 1_000_000  # これを超えて出力したら実行を止める（終わらない print のループ対策）
 SESSION_OUTPUT_CHARS = 4_000  # 常駐モードで 1 ティックに返す文字数
 SESSION_HARD_OUTPUT_CHARS = 50_000  # 常駐モードで 1 ティックにこれを超えたら強制停止
+MAX_ERROR_MESSAGE_CHARS = 4_000  # エラーメッセージの最大文字数（長大な __str__ 対策）
+MAX_ERROR_NAME_CHARS = 200  # 例外名・関数名の最大文字数
+MAX_TRACEBACK_FRAMES = 500  # 呼び出し履歴の最大フレーム数
 SESSION_DEFAULT_ACTIONS = ("up", "down", "left", "right")
 
 # プレイヤーが import できるモジュール（標準ライブラリのうち、外の世界に触れないもの）。
@@ -62,80 +63,636 @@ class OutputLimitExceeded(BaseException):
     """出力が多すぎる。except Exception で受け止められないよう BaseException から作る。"""
 
 
-def make_capped_output(keep: int = MAX_OUTPUT_CHARS, hard: int = HARD_OUTPUT_CHARS):
-    """print() の出力を受け取るストリームと、結果を読む関数を返す。
+def _make_capped_output_factory():
+    """print() の出力を受け取るストリームを作る関数を返す。
 
     io.StringIO にため続けると、終わらない print のループでメモリを使い切ってしまうため。
-    状態（parts / kept / total / keep / hard）をクロージャに閉じ込め、
-    属性の書き換えで上限を回避できないようにする。
+    状態（parts / kept / total / keep / hard）と参照する型・関数・例外をクロージャに閉じ込め、
+    呼び出しごとに __slots__ = () の新しいクラスを type() で生成することで、
+    属性書き換え・builtins 書き換え・前ティックでの型メソッド書き換えによる回避を防ぐ。
     """
-    parts: list = []
-    kept = 0
-    total = 0
     limit_exc = OutputLimitExceeded
     _isinstance = isinstance
     _str = str
+    _str_str = str.__str__
     _type = type
+    _type_name_get = type.__name__.__get__
     _len = len
+    _property = property
+    _TypeError = TypeError
+    _AttributeError = AttributeError
+    _list_append = list.append
+    _str_join = str.join
 
-    class CappedOutput:
-        __slots__ = ()
+    def _get_encoding(self):
+        return "utf-8"
 
-        @property
-        def encoding(self) -> str:
-            return "utf-8"
+    def _get_errors(self):
+        return "strict"
 
-        @property
-        def errors(self) -> str:
-            return "strict"
+    def _get_closed(self):
+        return False
 
-        @property
-        def closed(self) -> bool:
-            return False
+    def _ret_false(self):
+        return False
 
-        def isatty(self) -> bool:
-            return False
+    def _ret_true(self):
+        return True
 
-        def readable(self) -> bool:
-            return False
+    def _flush(self):
+        pass
 
-        def seekable(self) -> bool:
-            return False
+    def _readonly_set(self, name, value):
+        raise _AttributeError(f"'{_type_name_get(_type(self))}' object attribute '{name}' is read-only")
 
-        def writable(self) -> bool:
-            return True
+    def _readonly_del(self, name):
+        raise _AttributeError(f"'{_type_name_get(_type(self))}' object attribute '{name}' is read-only")
 
-        def flush(self) -> None:
-            pass
+    _prop_encoding = _property(_get_encoding)
+    _prop_errors = _property(_get_errors)
+    _prop_closed = _property(_get_closed)
 
-        def write(self, text) -> int:
+    def create(keep: int = MAX_OUTPUT_CHARS, hard: int = HARD_OUTPUT_CHARS):
+        parts = []
+        kept = 0
+        total = 0
+
+        def write(self, text):
             nonlocal kept, total
             if not _isinstance(text, _str):
-                raise TypeError(f"write() argument must be str, not {_type(text).__name__}")
-            n = _len(text)
+                raise _TypeError(f"write() argument must be str, not {_type_name_get(_type(text))}")
+            s = text if _type(text) is _str else _str_str(text)
+            n = _len(s)
             total += n
             if kept < keep:
-                piece = text[: keep - kept]
-                parts.append(piece)
+                piece = s[: keep - kept]
+                _list_append(parts, piece)
                 kept += _len(piece)
             if total > hard:
                 raise limit_exc()
             return n
 
-        def writelines(self, lines) -> None:
+        def writelines(self, lines):
             for line in lines:
-                self.write(line)
+                write(self, line)
 
-        def __setattr__(self, name: str, value) -> None:
-            raise AttributeError(f"'{_type(self).__name__}' object attribute '{name}' is read-only")
+        stream_cls = _type("CappedOutput", (), {
+            "__slots__": (),
+            "encoding": _prop_encoding,
+            "errors": _prop_errors,
+            "closed": _prop_closed,
+            "isatty": _ret_false,
+            "readable": _ret_false,
+            "seekable": _ret_false,
+            "writable": _ret_true,
+            "flush": _flush,
+            "write": write,
+            "writelines": writelines,
+            "__setattr__": _readonly_set,
+            "__delattr__": _readonly_del,
+        })
 
-        def __delattr__(self, name: str) -> None:
-            raise AttributeError(f"'{_type(self).__name__}' object attribute '{name}' is read-only")
+        def read() -> tuple[str, bool]:
+            return _str_join("", parts), total > kept
 
-    def read() -> tuple[str, bool]:
-        return "".join(parts), total > kept
+        return stream_cls(), read
 
-    return CappedOutput(), read
+    return create
+
+
+make_capped_output = _make_capped_output_factory()
+
+
+def _make_json_encoder(ensure_ascii: bool = True, allow_nan: bool = False):
+    """json モジュールに頼らず、クロージャに束縛した組み込み型だけで JSON 文字列へ符号化する関数を返す。
+
+    プレイヤーによる json.JSONEncoder.iterencode や builtins 書き換えの影響を受けない。
+    日本語・制御文字・サロゲート（非 BMP のサロゲートペアと孤立サロゲート）・NaN/Infinity・
+    大きな整数・深い入れ子（反復処理）を安全に扱う。
+    """
+    _type = type
+    _isinstance = isinstance
+    _id = id
+    _ord = ord
+    _divmod = divmod
+    _bool = bool
+    _int = int
+    _float = float
+    _str = str
+    _list = list
+    _tuple = tuple
+    _dict = dict
+    _set = set
+    _ValueError = ValueError
+    _TypeError = TypeError
+    _UnicodeEncodeError = UnicodeEncodeError
+
+    _type_name_get = type.__name__.__get__
+    _int_str = int.__str__
+    _int_add = int.__add__
+    _float_repr = float.__repr__
+    _float_gt = float.__gt__
+    _str_str = str.__str__
+    _str_isascii = str.isascii
+    _str_translate = str.translate
+    _str_encode = str.encode
+    _str_join = str.join
+    _str_zfill = str.zfill
+    _dict_items = dict.items
+    _dict_get = dict.get
+    _list_append = list.append
+    _list_pop = list.pop
+    _list_reverse = list.reverse
+    _list_len = list.__len__
+    _list_getitem = list.__getitem__
+    _tuple_len = tuple.__len__
+    _tuple_getitem = tuple.__getitem__
+    _set_add = set.add
+    _set_remove = set.remove
+    _isnan = math.isnan
+    _isinf = math.isinf
+
+    _ascii_code_table = {c: f"\\u{c:04x}" for c in range(0x20)}
+    _ascii_code_table.update({
+        0x08: "\\b",
+        0x09: "\\t",
+        0x0A: "\\n",
+        0x0C: "\\f",
+        0x0D: "\\r",
+        0x22: '\\"',
+        0x5C: "\\\\",
+    })
+    _ascii_char_table = {chr(k): v for k, v in _ascii_code_table.items()}
+    _hex4_fmt = "\\u%04x"
+    _surrogate_fmt = "\\u%04x\\u%04x"
+    _big_int_base = 10 ** 300
+    _VAL = 0
+    _RAW = 1
+    _EXIT = 2
+
+    def int_to_str(value: int) -> str:
+        n = value if _type(value) is _int else _int_add(value, 0)
+        try:
+            return _int_str(n)
+        except _ValueError:
+            # sys.int_max_str_digits を超える巨大整数でも 300 桁（最小上限 640 未満）ずつ安全に文字列化する
+            neg = n < 0
+            if neg:
+                n = -n
+            chunks = []
+            while n >= _big_int_base:
+                n, rem = _divmod(n, _big_int_base)
+                _list_append(chunks, _str_zfill(_int_str(rem), 300))
+            _list_append(chunks, _int_str(n))
+            _list_reverse(chunks)
+            text = _str_join("", chunks)
+            return "-" + text if neg else text
+
+    def float_to_str(value: float) -> str:
+        if _isnan(value):
+            if allow_nan:
+                return "NaN"
+            raise _ValueError("Out of range float values are not JSON compliant: nan")
+        if _isinf(value):
+            if allow_nan:
+                return "Infinity" if _float_gt(value, 0.0) else "-Infinity"
+            raise _ValueError("Out of range float values are not JSON compliant: inf")
+        return _float_repr(value)
+
+    def encode_str(value: str) -> str:
+        s = value if _type(value) is _str else _str_str(value)
+        if _str_isascii(s):
+            return '"' + _str_translate(s, _ascii_code_table) + '"'
+        if not ensure_ascii:
+            try:
+                _str_encode(s, "utf-8")
+            except _UnicodeEncodeError:
+                out = ['"']
+                for ch in s:
+                    cp = _ord(ch)
+                    if cp < 0x80:
+                        esc = _dict_get(_ascii_char_table, ch)
+                        _list_append(out, esc if esc is not None else ch)
+                    elif 0xD800 <= cp <= 0xDFFF:
+                        _list_append(out, _hex4_fmt % cp)
+                    else:
+                        _list_append(out, ch)
+                _list_append(out, '"')
+                return _str_join("", out)
+            return '"' + _str_translate(s, _ascii_code_table) + '"'
+        out = ['"']
+        for ch in s:
+            cp = _ord(ch)
+            if cp < 0x80:
+                esc = _dict_get(_ascii_char_table, ch)
+                _list_append(out, esc if esc is not None else ch)
+            elif cp <= 0xFFFF:
+                _list_append(out, _hex4_fmt % cp)
+            else:
+                u = cp - 0x10000
+                _list_append(out, _surrogate_fmt % (0xD800 | (u >> 10), 0xDC00 | (u & 0x3FF)))
+        _list_append(out, '"')
+        return _str_join("", out)
+
+    def encode_key(key: object) -> str:
+        kt = _type(key)
+        if kt is _str:
+            return encode_str(key)
+        if key is None:
+            return '"null"'
+        if kt is _bool:
+            return '"true"' if key else '"false"'
+        if kt is _int or _isinstance(key, _int):
+            return '"' + int_to_str(key) + '"'
+        if kt is _float or _isinstance(key, _float):
+            return '"' + float_to_str(key) + '"'
+        if _isinstance(key, _str):
+            return encode_str(key)
+        raise _TypeError(f"keys must be str, int, float, bool or None, not {_type_name_get(kt)}")
+
+    def encode(obj: object) -> str:
+        out = []
+        active = _set()
+        stack = [(_VAL, obj)]
+        while stack:
+            op, val = _list_pop(stack)
+            if op == _RAW:
+                _list_append(out, val)
+                continue
+            if op == _EXIT:
+                _set_remove(active, val)
+                continue
+            vt = _type(val)
+            if val is None:
+                _list_append(out, "null")
+            elif vt is _bool:
+                _list_append(out, "true" if val else "false")
+            elif vt is _str:
+                _list_append(out, encode_str(val))
+            elif vt is _int:
+                _list_append(out, int_to_str(val))
+            elif vt is _float:
+                _list_append(out, float_to_str(val))
+            elif vt is _list or _isinstance(val, _list):
+                n = _list_len(val)
+                if n == 0:
+                    _list_append(out, "[]")
+                    continue
+                cid = _id(val)
+                if cid in active:
+                    raise _ValueError("Circular reference detected")
+                _set_add(active, cid)
+                _list_append(out, "[")
+                _list_append(stack, (_EXIT, cid))
+                _list_append(stack, (_RAW, "]"))
+                i = n - 1
+                while i >= 0:
+                    _list_append(stack, (_VAL, _list_getitem(val, i)))
+                    if i > 0:
+                        _list_append(stack, (_RAW, ","))
+                    i -= 1
+            elif vt is _tuple or _isinstance(val, _tuple):
+                n = _tuple_len(val)
+                if n == 0:
+                    _list_append(out, "[]")
+                    continue
+                cid = _id(val)
+                if cid in active:
+                    raise _ValueError("Circular reference detected")
+                _set_add(active, cid)
+                _list_append(out, "[")
+                _list_append(stack, (_EXIT, cid))
+                _list_append(stack, (_RAW, "]"))
+                i = n - 1
+                while i >= 0:
+                    _list_append(stack, (_VAL, _tuple_getitem(val, i)))
+                    if i > 0:
+                        _list_append(stack, (_RAW, ","))
+                    i -= 1
+            elif vt is _dict or _isinstance(val, _dict):
+                items = _list(_dict_items(val))
+                n = _list_len(items)
+                if n == 0:
+                    _list_append(out, "{}")
+                    continue
+                cid = _id(val)
+                if cid in active:
+                    raise _ValueError("Circular reference detected")
+                _set_add(active, cid)
+                _list_append(out, "{")
+                _list_append(stack, (_EXIT, cid))
+                _list_append(stack, (_RAW, "}"))
+                i = n - 1
+                while i >= 0:
+                    k, v = _list_getitem(items, i)
+                    encoded_k = encode_key(k)
+                    _list_append(stack, (_VAL, v))
+                    _list_append(stack, (_RAW, ":"))
+                    _list_append(stack, (_RAW, encoded_k))
+                    if i > 0:
+                        _list_append(stack, (_RAW, ","))
+                    i -= 1
+            elif _isinstance(val, _str):
+                _list_append(out, encode_str(val))
+            elif _isinstance(val, _int):
+                _list_append(out, int_to_str(val))
+            elif _isinstance(val, _float):
+                _list_append(out, float_to_str(val))
+            else:
+                raise _TypeError(f"Object of type {_type_name_get(vt)} is not JSON serializable")
+        return _str_join("", out)
+
+    return encode
+
+
+def _make_json_decoder(allow_nan: bool = True):
+    """json モジュールに頼らず、クロージャに束縛した組み込み型だけで JSON 文字列を復号する関数を返す。
+
+    プレイヤーによる json.JSONDecoder.raw_decode や builtins 書き換えの影響を受けない。
+    深い入れ子でも RecursionError にならないよう反復処理で復号する。
+    """
+    _type = type
+    _isinstance = isinstance
+    _int = int
+    _float = float
+    _str = str
+    _chr = chr
+    _ord = ord
+    _len = len
+    _min = min
+    _ValueError = ValueError
+    _TypeError = TypeError
+
+    _str_str = str.__str__
+    _str_find = str.find
+    _str_join = str.join
+    _list_append = list.append
+    _list_pop = list.pop
+
+    _ws_chars = frozenset(" \t\n\r")
+    _hex_digits = frozenset("0123456789abcdefABCDEF")
+    _digits = frozenset("0123456789")
+    _simple_escapes = {
+        '"': '"',
+        "\\": "\\",
+        "/": "/",
+        "b": "\b",
+        "f": "\f",
+        "n": "\n",
+        "r": "\r",
+        "t": "\t",
+    }
+    _nan = float("nan")
+    _inf = float("inf")
+    _neg_inf = float("-inf")
+    _big_int_chunk = 300
+    _big_int_base = 10 ** 300
+    _IN_LIST = 0
+    _IN_DICT = 1
+
+    def parse_hex4(s: str, pos: int, end: int) -> int:
+        if pos + 4 > end:
+            raise _ValueError("Invalid \\uXXXX escape")
+        h0 = s[pos]
+        h1 = s[pos + 1]
+        h2 = s[pos + 2]
+        h3 = s[pos + 3]
+        if (h0 not in _hex_digits or h1 not in _hex_digits
+                or h2 not in _hex_digits or h3 not in _hex_digits):
+            raise _ValueError("Invalid \\uXXXX escape")
+        return _int(s[pos : pos + 4], 16)
+
+    def parse_string(s: str, pos: int, end: int) -> tuple[str, int]:
+        parts = None
+        while True:
+            q = _str_find(s, '"', pos)
+            if q == -1:
+                raise _ValueError("Unterminated string")
+            b = _str_find(s, "\\", pos, q)
+            if b == -1:
+                chunk = s[pos:q]
+                if chunk and _ord(_min(chunk)) < 0x20:
+                    raise _ValueError("Invalid control character in string")
+                if parts is None:
+                    return chunk, q + 1
+                if chunk:
+                    _list_append(parts, chunk)
+                return _str_join("", parts), q + 1
+            if parts is None:
+                parts = []
+            if b > pos:
+                chunk = s[pos:b]
+                if _ord(_min(chunk)) < 0x20:
+                    raise _ValueError("Invalid control character in string")
+                _list_append(parts, chunk)
+            pos = b + 1
+            if pos >= end:
+                raise _ValueError("Unterminated string")
+            esc = s[pos]
+            pos += 1
+            if esc in _simple_escapes:
+                _list_append(parts, _simple_escapes[esc])
+            elif esc == "u":
+                code = parse_hex4(s, pos, end)
+                pos += 4
+                if 0xD800 <= code <= 0xDBFF and pos + 6 <= end and s[pos] == "\\" and s[pos + 1] == "u":
+                    h0 = s[pos + 2]
+                    h1 = s[pos + 3]
+                    h2 = s[pos + 4]
+                    h3 = s[pos + 5]
+                    if (h0 in _hex_digits and h1 in _hex_digits
+                            and h2 in _hex_digits and h3 in _hex_digits):
+                        lo = _int(s[pos + 2 : pos + 6], 16)
+                        if 0xDC00 <= lo <= 0xDFFF:
+                            code = 0x10000 + ((code - 0xD800) << 10) + (lo - 0xDC00)
+                            pos += 6
+                _list_append(parts, _chr(code))
+            else:
+                raise _ValueError(f"Invalid \\escape: {esc!r}")
+
+    def parse_int_token(token: str) -> int:
+        try:
+            return _int(token)
+        except _ValueError:
+            # sys.int_max_str_digits を超える巨大整数でも 300 桁ずつ安全に復号する
+            neg = token[0] == "-"
+            digits = token[1:] if neg else token
+            n = _len(digits)
+            acc = 0
+            idx = 0
+            while idx < n:
+                nxt = idx + _big_int_chunk
+                if nxt > n:
+                    nxt = n
+                piece = digits[idx:nxt]
+                if nxt - idx == _big_int_chunk:
+                    acc = acc * _big_int_base + _int(piece)
+                else:
+                    acc = acc * (10 ** (nxt - idx)) + _int(piece)
+                idx = nxt
+            return -acc if neg else acc
+
+    def parse_number(s: str, pos: int, end: int) -> tuple[int | float, int]:
+        start = pos
+        if s[pos] == "-":
+            pos += 1
+            if pos >= end:
+                raise _ValueError("Invalid number")
+        ch = s[pos]
+        if ch == "0":
+            pos += 1
+            if pos < end and s[pos] in _digits:
+                raise _ValueError("Invalid number with leading zero")
+        elif ch in _digits:
+            pos += 1
+            while pos < end and s[pos] in _digits:
+                pos += 1
+        else:
+            raise _ValueError("Invalid number")
+        is_float = False
+        if pos < end and s[pos] == ".":
+            is_float = True
+            pos += 1
+            if pos >= end or s[pos] not in _digits:
+                raise _ValueError("Invalid fractional number")
+            while pos < end and s[pos] in _digits:
+                pos += 1
+        if pos < end and (s[pos] == "e" or s[pos] == "E"):
+            is_float = True
+            pos += 1
+            if pos < end and (s[pos] == "+" or s[pos] == "-"):
+                pos += 1
+            if pos >= end or s[pos] not in _digits:
+                raise _ValueError("Invalid exponent in number")
+            while pos < end and s[pos] in _digits:
+                pos += 1
+        token = s[start:pos]
+        if is_float:
+            return _float(token), pos
+        return parse_int_token(token), pos
+
+    def decode(text: str) -> object:
+        if _type(text) is _str:
+            s = text
+        elif _isinstance(text, _str):
+            s = _str_str(text)
+        else:
+            raise _TypeError("JSON input must be str")
+        end = _len(s)
+        pos = 0
+        stack = []
+
+        while True:
+            while pos < end and s[pos] in _ws_chars:
+                pos += 1
+            if pos >= end:
+                raise _ValueError("Unexpected end of JSON")
+            ch = s[pos]
+            if ch == "[":
+                pos += 1
+                while pos < end and s[pos] in _ws_chars:
+                    pos += 1
+                if pos < end and s[pos] == "]":
+                    pos += 1
+                    val = []
+                else:
+                    _list_append(stack, (_IN_LIST, []))
+                    continue
+            elif ch == "{":
+                pos += 1
+                while pos < end and s[pos] in _ws_chars:
+                    pos += 1
+                if pos < end and s[pos] == "}":
+                    pos += 1
+                    val = {}
+                else:
+                    if pos >= end or s[pos] != '"':
+                        raise _ValueError("Expecting property name enclosed in double quotes")
+                    key, pos = parse_string(s, pos + 1, end)
+                    while pos < end and s[pos] in _ws_chars:
+                        pos += 1
+                    if pos >= end or s[pos] != ":":
+                        raise _ValueError("Expecting ':' delimiter")
+                    pos += 1
+                    _list_append(stack, (_IN_DICT, {}, key))
+                    continue
+            elif ch == '"':
+                val, pos = parse_string(s, pos + 1, end)
+            elif ch == "t" and s[pos : pos + 4] == "true":
+                val = True
+                pos += 4
+            elif ch == "f" and s[pos : pos + 5] == "false":
+                val = False
+                pos += 5
+            elif ch == "n" and s[pos : pos + 4] == "null":
+                val = None
+                pos += 4
+            elif allow_nan and ch == "N" and s[pos : pos + 3] == "NaN":
+                val = _nan
+                pos += 3
+            elif allow_nan and ch == "I" and s[pos : pos + 8] == "Infinity":
+                val = _inf
+                pos += 8
+            elif allow_nan and ch == "-" and s[pos : pos + 9] == "-Infinity":
+                val = _neg_inf
+                pos += 9
+            elif ch == "-" or ch in _digits:
+                val, pos = parse_number(s, pos, end)
+            else:
+                raise _ValueError(f"Unexpected character at position {pos}")
+
+            while True:
+                if not stack:
+                    while pos < end and s[pos] in _ws_chars:
+                        pos += 1
+                    if pos != end:
+                        raise _ValueError("Extra data")
+                    return val
+                top = stack[-1]
+                if top[0] == _IN_LIST:
+                    _list_append(top[1], val)
+                    while pos < end and s[pos] in _ws_chars:
+                        pos += 1
+                    if pos >= end:
+                        raise _ValueError("Unterminated array")
+                    ch = s[pos]
+                    if ch == ",":
+                        pos += 1
+                        break
+                    if ch == "]":
+                        pos += 1
+                        val = _list_pop(stack)[1]
+                        continue
+                    raise _ValueError("Expecting ',' or ']' delimiter")
+                else:
+                    dct = top[1]
+                    dct[top[2]] = val
+                    while pos < end and s[pos] in _ws_chars:
+                        pos += 1
+                    if pos >= end:
+                        raise _ValueError("Unterminated object")
+                    ch = s[pos]
+                    if ch == ",":
+                        pos += 1
+                        while pos < end and s[pos] in _ws_chars:
+                            pos += 1
+                        if pos >= end or s[pos] != '"':
+                            raise _ValueError("Expecting property name enclosed in double quotes")
+                        key, pos = parse_string(s, pos + 1, end)
+                        while pos < end and s[pos] in _ws_chars:
+                            pos += 1
+                        if pos >= end or s[pos] != ":":
+                            raise _ValueError("Expecting ':' delimiter")
+                        pos += 1
+                        stack[-1] = (_IN_DICT, dct, key)
+                        break
+                    if ch == "}":
+                        pos += 1
+                        val = _list_pop(stack)[1]
+                        continue
+                    raise _ValueError("Expecting ',' or '}' delimiter")
+
+    return decode
 
 
 class SandboxViolation(PermissionError):
@@ -257,42 +814,147 @@ def install_sandbox() -> None:
     sys.addaudithook(hook)
 
 
-def describe_error(exc: BaseException) -> dict:
-    """例外を、画面に出しやすい形の辞書にする。"""
-    info = {
-        "kind": "runtime",
-        "name": type(exc).__name__,
-        "message": str(exc),
-        "file": FILENAME,
-        "line": None,
-        "column": None,
-        "traceback": [],
-    }
-    if isinstance(exc, SyntaxError):  # IndentationError と TabError も含む
-        info["kind"] = "syntax"
-        info["message"] = exc.msg
-        if exc.filename == FILENAME:
-            info["line"] = exc.lineno
-            info["column"] = exc.offset
+def _make_describe_error(max_message_chars: int = MAX_ERROR_MESSAGE_CHARS):
+    """例外を画面に出しやすい形の辞書にする関数を返す。
+
+    組み込み関数・型・例外クラス・sys をクロージャに束縛し、
+    traceback モジュールに依存せず C 属性からフレームをたどる。
+    壊れた __str__ や長大なメッセージでも worker.py が落ちたり通信上限を超えたりしないよう保護する。
+    """
+    _type = type
+    _isinstance = isinstance
+    _str = str
+    _str_str = str.__str__
+    _int = int
+    _int_add = int.__add__
+    _bool = bool
+    _len = len
+    _sys = sys
+    _BaseException = BaseException
+    _SyntaxError = SyntaxError
+    _MemoryError = MemoryError
+    _OutputLimitExceeded = OutputLimitExceeded
+    _sandbox_types = (SandboxViolation, BlockedImport, _BlockedFrame)
+    _tb_type = types.TracebackType
+    _exc_tb_get = BaseException.__traceback__.__get__
+    _type_name_get = type.__name__.__get__
+    _filename = FILENAME
+    _list_append = list.append
+    _max_msg = max_message_chars
+    _max_name = MAX_ERROR_NAME_CHARS
+    _max_frames = MAX_TRACEBACK_FRAMES
+    _make_cap = _make_capped_output_factory()
+    _sink_hard = SESSION_HARD_OUTPUT_CHARS
+
+    def safe_text(value: object, fallback: str) -> str:
+        sink, _ = _make_cap(0, _sink_hard)
+        prev_out, prev_err = _sys.stdout, _sys.stderr
+        _sys.stdout = sink
+        _sys.stderr = sink
+        try:
+            raw = value if _type(value) is _str else _str(value)
+            text = raw if _type(raw) is _str else (_str_str(raw) if _isinstance(raw, _str) else fallback)
+        except _BaseException:
+            return fallback
+        finally:
+            _sys.stdout = prev_out
+            _sys.stderr = prev_err
+        if _len(text) > _max_msg:
+            return text[:_max_msg] + "…（長すぎるため省略しました）"
+        return text
+
+    def safe_int_or_none(value: object) -> int | None:
+        if value is None:
+            return None
+        if _type(value) is _int:
+            return value
+        if _isinstance(value, _int) and not _isinstance(value, _bool):
+            return _int_add(value, 0)
+        return None
+
+    def describe_error_bound(exc: BaseException) -> dict:
+        try:
+            raw_name = _type_name_get(_type(exc))
+            name = (raw_name if _type(raw_name) is _str
+                    else (_str_str(raw_name) if _isinstance(raw_name, _str) else "Error"))
+        except _BaseException:
+            name = "Error"
+        if _len(name) > _max_name:
+            name = name[:_max_name]
+
+        info = {
+            "kind": "runtime",
+            "name": name,
+            "message": "",
+            "file": _filename,
+            "line": None,
+            "column": None,
+            "traceback": [],
+        }
+        if _isinstance(exc, _SyntaxError):  # IndentationError と TabError も含む
+            info["kind"] = "syntax"
+            try:
+                msg_val = exc.msg
+            except _BaseException:
+                msg_val = None
+            if msg_val is None:
+                info["message"] = ""
+            else:
+                info["message"] = safe_text(msg_val, f"<{name}（メッセージを表示できません）>")
+            try:
+                exc_file = exc.filename
+            except _BaseException:
+                exc_file = None
+            if _type(exc_file) is _str and exc_file == _filename:
+                try:
+                    info["line"] = safe_int_or_none(exc.lineno)
+                except _BaseException:
+                    info["line"] = None
+                try:
+                    info["column"] = safe_int_or_none(exc.offset)
+                except _BaseException:
+                    info["column"] = None
+            return info
+
+        if _isinstance(exc, _sandbox_types):
+            info["kind"] = "sandbox"
+            info["name"] = "SandboxError"
+            info["message"] = safe_text(exc, "このゲームでは使えない操作です。")
+        elif _isinstance(exc, _OutputLimitExceeded):
+            info["kind"] = "limit"
+            info["name"] = "OutputLimit"
+            info["message"] = "出力が多すぎるため実行を止めました。print() が終わらないループの中にないか確認してください。"
+        elif _isinstance(exc, _MemoryError):
+            info["kind"] = "limit"
+            info["name"] = "MemoryLimit"
+            info["message"] = "使えるメモリの上限を超えました。とても大きなリストや文字列を作っていないか確認してください。"
+        else:
+            info["message"] = safe_text(exc, f"<{name}（メッセージを表示できません）>")
+
+        frames = []
+        try:
+            tb = _exc_tb_get(exc)
+        except _BaseException:
+            tb = None
+        while tb is not None and _type(tb) is _tb_type:
+            code_obj = tb.tb_frame.f_code
+            if code_obj.co_filename == _filename:
+                func_name = code_obj.co_name
+                if _len(func_name) > _max_name:
+                    func_name = func_name[:_max_name]
+                _list_append(frames, {"line": tb.tb_lineno, "function": func_name})
+            tb = tb.tb_next
+        if _len(frames) > _max_frames:
+            frames = frames[-_max_frames:]
+        info["traceback"] = frames
+        if frames:
+            info["line"] = frames[-1]["line"]
         return info
 
-    if isinstance(exc, (SandboxViolation, BlockedImport, _BlockedFrame)):
-        info["kind"] = "sandbox"
-        info["name"] = "SandboxError"
-    elif isinstance(exc, OutputLimitExceeded):
-        info["kind"] = "limit"
-        info["name"] = "OutputLimit"
-        info["message"] = "出力が多すぎるため実行を止めました。print() が終わらないループの中にないか確認してください。"
-    elif isinstance(exc, MemoryError):
-        info["kind"] = "limit"
-        info["name"] = "MemoryLimit"
-        info["message"] = "使えるメモリの上限を超えました。とても大きなリストや文字列を作っていないか確認してください。"
+    return describe_error_bound
 
-    frames = [f for f in traceback.extract_tb(exc.__traceback__) if f.filename == FILENAME]
-    info["traceback"] = [{"line": f.lineno, "function": f.name} for f in frames]
-    if frames:
-        info["line"] = frames[-1].lineno
-    return info
+
+describe_error = _make_describe_error()
 
 
 def _grading_input(prompt: object = "") -> str:
@@ -416,16 +1078,37 @@ def _make_safe_repr():
     """返り値を表示用文字列にする関数を返す（深い入れ子や壊れた __repr__ でも落ちない）。"""
     _repr = repr
     _type = type
+    _isinstance = isinstance
+    _str = str
+    _str_str = str.__str__
+    _sys = sys
+    _type_name_get = type.__name__.__get__
     _RecursionError = RecursionError
-    _Exception = Exception
+    _BaseException = BaseException
+    _make_cap = _make_capped_output_factory()
+    _sink_hard = SESSION_HARD_OUTPUT_CHARS
 
     def safe_repr(value: object) -> str:
         try:
-            return _repr(value)[:2000]
+            raw_name = _type_name_get(_type(value))
+            type_name = raw_name if _type(raw_name) is _str else "object"
+        except _BaseException:
+            type_name = "object"
+        sink, _ = _make_cap(0, _sink_hard)
+        prev_out, prev_err = _sys.stdout, _sys.stderr
+        _sys.stdout = sink
+        _sys.stderr = sink
+        try:
+            raw = _repr(value)
+            text = raw if _type(raw) is _str else (_str_str(raw) if _isinstance(raw, _str) else "")
+            return text[:2000]
         except _RecursionError:
-            return f"<{_type(value).__name__}（入れ子が深すぎるため省略）>"
-        except _Exception:
-            return f"<{_type(value).__name__}（表示できません）>"
+            return f"<{type_name}（入れ子が深すぎるため省略）>"
+        except _BaseException:
+            return f"<{type_name}（表示できません）>"
+        finally:
+            _sys.stdout = prev_out
+            _sys.stderr = prev_err
 
     return safe_repr
 
@@ -435,19 +1118,19 @@ def _make_check_runner(checks: list):
 
     args / expect の literal_eval と出力ストリームの作成はプレイヤーのコードを実行する前に済ませ、
     比較に使う組み込み関数・型・メソッドもすべてクロージャに束縛することで、
-    プレイヤーによる builtins や ast の書き換えで採点が壊れないようにする。
+    プレイヤーによる builtins や ast・contextlib の書き換えで採点が壊れないようにする。
     """
+    make_cap = _make_capped_output_factory()
     parsed = []
     for check in checks:
         args_text = check.get("args", "").strip()
         args = literal(f"({args_text},)", "args") if args_text else ()
         expected = literal(check["expect"], "expect")
-        parsed.append((check["call"], args, expected, make_capped_output(), make_capped_output()))
+        parsed.append((check["call"], args, expected, make_cap(), make_cap()))
 
     _callable = callable
-    _redirect_stdout = contextlib.redirect_stdout
-    _redirect_stderr = contextlib.redirect_stderr
-    _describe_error = describe_error
+    _sys = sys
+    _describe_error = _make_describe_error()
     _values_equal = make_values_equal()
     _safe_repr = _make_safe_repr()
     _filename = FILENAME
@@ -467,13 +1150,18 @@ def _make_check_runner(checks: list):
                                   "message": f"関数 {call_name} が見つかりません。名前とつづりを確認してください。",
                                   "file": _filename, "line": None, "column": None, "traceback": []}
                 continue
+            prev_out, prev_err = _sys.stdout, _sys.stderr
+            _sys.stdout = out
+            _sys.stderr = err
             try:
-                with _redirect_stdout(out), _redirect_stderr(err):
-                    actual = function(*args)
-                    entry["actual"] = _safe_repr(actual)
-                    entry["passed"] = _values_equal(actual, expected)
+                actual = function(*args)
+                entry["actual"] = _safe_repr(actual)
+                entry["passed"] = _values_equal(actual, expected)
             except _BaseException as exc:  # プレイヤーの関数のエラーも採点の結果として返す
                 entry["error"] = _describe_error(exc)
+            finally:
+                _sys.stdout = prev_out
+                _sys.stderr = prev_err
             entry["stdout"], out_truncated = read_out()
             entry["stderr"], err_truncated = read_err()
             entry["truncated"] = out_truncated or err_truncated
@@ -497,23 +1185,56 @@ def run(source: str, checks: list | None = None, grading: bool = False,
     result = {"ok": True, "stdout": "", "stderr": "", "truncated": False, "error": None, "exit_code": None}
     if checks:
         result["checks"] = []
-    out, read_out = make_capped_output()
-    err, read_err = make_capped_output()
+    _make_cap = _make_capped_output_factory()
+    _describe_error = _make_describe_error()
+    out, read_out = _make_cap()
+    err, read_err = _make_cap()
     try:
         code = compile(source, FILENAME, "exec")
     except SyntaxError as exc:
-        result.update(ok=False, error=describe_error(exc))
+        result["ok"] = False
+        result["error"] = _describe_error(exc)
         return result
 
     check_runner = _make_check_runner(checks) if checks else None
     _any = any
     _isinstance = isinstance
-    _exit_code_types = (int, type(None))
+    _type = type
+    _int = int
+    _int_add = int.__add__
+    _bool = bool
     _str = str
+    _str_str = str.__str__
+    _len = len
+    _sys = sys
     _SystemExit = SystemExit
     _BaseException = BaseException
-    _describe_error = describe_error
     _dict_get = dict.get
+    _max_msg = MAX_ERROR_MESSAGE_CHARS
+    _sink_hard = SESSION_HARD_OUTPUT_CHARS
+
+    def safe_exit_code(code_val: object):
+        if code_val is None:
+            return None
+        if _type(code_val) is _int:
+            return code_val
+        if _isinstance(code_val, _int) and not _isinstance(code_val, _bool):
+            return _int_add(code_val, 0)
+        sink, _ = _make_cap(0, _sink_hard)
+        prev_out, prev_err = _sys.stdout, _sys.stderr
+        _sys.stdout = sink
+        _sys.stderr = sink
+        try:
+            raw = code_val if _type(code_val) is _str else _str(code_val)
+            text = raw if _type(raw) is _str else (_str_str(raw) if _isinstance(raw, _str) else "")
+        except _BaseException:
+            return "<SystemExit（終了コードを表示できません）>"
+        finally:
+            _sys.stdout = prev_out
+            _sys.stderr = prev_err
+        if _len(text) > _max_msg:
+            return text[:_max_msg] + "…（長すぎるため省略しました）"
+        return text
 
     player_builtins = dict(vars(builtins))
     player_builtins["__import__"] = _make_safe_import()
@@ -523,13 +1244,19 @@ def run(source: str, checks: list | None = None, grading: bool = False,
         namespace = {}
     namespace["__name__"] = "__main__"
     namespace["__builtins__"] = player_builtins
+    prev_out, prev_err = _sys.stdout, _sys.stderr
+    _sys.stdout = out
+    _sys.stderr = err
     try:
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            exec(code, namespace)
+        exec(code, namespace)
     except _SystemExit as exc:
-        result["exit_code"] = exc.code if _isinstance(exc.code, _exit_code_types) else _str(exc.code)
+        result["exit_code"] = safe_exit_code(exc.code)
     except _BaseException as exc:  # プレイヤーのコードのエラーはすべて結果として返す
-        result.update(ok=False, error=_describe_error(exc))
+        result["ok"] = False
+        result["error"] = _describe_error(exc)
+    finally:
+        _sys.stdout = prev_out
+        _sys.stderr = prev_err
     if check_runner is not None and result["ok"]:
         result["checks"] = check_runner(namespace)
         if _any(_dict_get(check, "truncated") for check in result["checks"]):
@@ -558,7 +1285,12 @@ class EchoInput(io.StringIO):
 
 
 def main() -> None:
-    request = json.loads(sys.stdin.read())
+    _json_decode = _make_json_decoder(allow_nan=True)
+    _json_encode = _make_json_encoder(ensure_ascii=False, allow_nan=False)
+    _str_encode = str.encode
+    _OSError = OSError
+
+    request = _json_decode(sys.stdin.read())
     source = request["code"]
     checks = request.get("checks")
     grading = bool(request.get("grading", False))
@@ -574,7 +1306,10 @@ def main() -> None:
     os.dup2(devnull, 1)
     os.close(devnull)
     sys.__stdout__.flush()
-    channel = os.fdopen(result_fd, "w", encoding="utf-8")  # サンドボックスの後では開けないので先に開く
+    channel = os.fdopen(result_fd, "wb")  # サンドボックスの後では開けないので先に開く
+    _write_bytes = channel.write
+    _flush_out = channel.flush
+    _close_out = channel.close
 
     install_sandbox()
     # sys.modules["__main__"] をプレイヤー用の空モジュールに差し替え、worker.py への到達を防ぐ。
@@ -583,8 +1318,15 @@ def main() -> None:
     sys.modules["__main__"] = player_main
     result = run(source, checks, grading, namespace=player_main.__dict__)
     payload = {"token": token, "result": result} if token is not None else result
-    with channel:
-        channel.write(json.dumps(payload, ensure_ascii=False))
+    raw = _str_encode(_json_encode(payload), "utf-8")
+    try:
+        _write_bytes(raw)
+        _flush_out()
+    finally:
+        try:
+            _close_out()
+        except _OSError:
+            pass
 
 
 def _make_state_converter():
@@ -641,8 +1383,8 @@ def run_session_main() -> None:
     sys.modules["__main__"] = player_main
 
     # プレイヤーコード実行前に必要な関数・型・メソッドをすべてローカルに束縛する。
-    _json_encode = json.JSONEncoder(ensure_ascii=True).encode
-    _json_decode = json.JSONDecoder().decode
+    _json_encode = _make_json_encoder(ensure_ascii=True, allow_nan=False)
+    _json_decode = _make_json_decoder(allow_nan=True)
     _read_line = proto_in.readline
     _write_bytes = proto_out.write
     _flush_out = proto_out.flush
@@ -666,12 +1408,10 @@ def run_session_main() -> None:
     _SyntaxError = SyntaxError
     _BaseException = BaseException
     _OSError = OSError
-    _redirect_stdout = contextlib.redirect_stdout
-    _redirect_stderr = contextlib.redirect_stderr
     _StringIO = io.StringIO
     _sys = sys
-    _describe_error = describe_error
-    _make_capped_output = make_capped_output
+    _describe_error = _make_describe_error()
+    _make_capped_output = _make_capped_output_factory()
     _safe_repr = _make_safe_repr()
     _convert_state = _make_state_converter()
     _filename = FILENAME
@@ -745,12 +1485,17 @@ def run_session_main() -> None:
 
         if init_result["ok"]:
             _sys.stdin = _StringIO("")
+            prev_out, prev_err = _sys.stdout, _sys.stderr
+            _sys.stdout = init_out
+            _sys.stderr = init_err
             try:
-                with _redirect_stdout(init_out), _redirect_stderr(init_err):
-                    _exec(compiled, namespace)
+                _exec(compiled, namespace)
             except _BaseException as exc:
                 init_result["ok"] = False
                 init_result["error"] = _describe_error(exc)
+            finally:
+                _sys.stdout = prev_out
+                _sys.stderr = prev_err
 
         entry_fn = None
         if init_result["ok"]:
@@ -830,9 +1575,11 @@ def run_session_main() -> None:
             }
 
             _sys.stdin = _StringIO("")
+            prev_out, prev_err = _sys.stdout, _sys.stderr
+            _sys.stdout = tick_out
+            _sys.stderr = tick_err
             try:
-                with _redirect_stdout(tick_out), _redirect_stderr(tick_err):
-                    action = entry_fn(py_state)
+                action = entry_fn(py_state)
             except _BaseException as exc:
                 tick_result["ok"] = False
                 tick_result["error"] = _describe_error(exc)
@@ -851,6 +1598,9 @@ def run_session_main() -> None:
                         "column": None,
                         "traceback": [],
                     }
+            finally:
+                _sys.stdout = prev_out
+                _sys.stderr = prev_err
 
             out_text, out_trunc = read_tick_out()
             err_text, err_trunc = read_tick_err()
