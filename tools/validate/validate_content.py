@@ -18,6 +18,7 @@
 """
 
 import argparse
+import itertools
 import json
 import random
 import re
@@ -31,11 +32,21 @@ import grader  # noqa: E402
 import runner  # noqa: E402
 
 EXAMPLE_TIMEOUT = 5
+REORDER_PERM_TIMEOUT = 2
 LESSON_KEYS = {"id", "title", "concepts", "review", "sections", "task", "quiz"}
 TEXT_SECTION_KEYS = {"type", "body"}
 CODE_SECTION_KEYS = {"type", "code", "stdin", "output", "error", "error_line"}
 TASK_KEYS = {"prompt", "starter", "solution", "tests", "wrong_solutions"}
-QUIZ_KEYS = {"type", "question", "code", "stdin", "answer", "choices", "explanation", "verify_code"}
+QUIZ_PREDICT_KEYS = {"id", "type", "question", "code", "stdin", "answer", "explanation"}
+QUIZ_CHOICE_KEYS = {"id", "type", "question", "code", "stdin", "choices", "answer", "verify_code", "explanation"}
+QUIZ_FILL_BLANK_KEYS = {"id", "type", "question", "code", "blank", "stdin", "choices", "answer",
+                        "expect_output", "check", "explanation"}
+QUIZ_ERROR_CAUSE_KEYS = {"id", "type", "question", "code", "stdin", "expected_error", "expected_line",
+                         "show_error_name", "choices", "answer", "verify_fix", "expect_output",
+                         "check", "explanation"}
+QUIZ_REORDER_KEYS = {"id", "type", "question", "lines", "prefix", "suffix", "initial_order",
+                     "stdin", "expect_output", "check", "explanation"}
+QUIZ_TYPES = ("predict_output", "choice", "fill_blank", "error_cause", "reorder")
 REVIEW_STATUSES = {"unreviewed", "reviewed"}
 ERROR_KEYS = {"name", "kind", "python_error", "title", "meaning", "concepts", "hints", "cause", "fix",
               "patterns", "examples", "practice"}
@@ -43,8 +54,9 @@ ERROR_KINDS = {"syntax", "runtime", "limit", "sandbox", "grading", "game"}
 PATTERN_KEYS = {"id", "match", "cause", "fix", "hints"}
 EXAMPLE_KEYS = {"code", "line", "pattern", "stdin", "timeout", "mode", "kind", "entry",
                 "init_timeout", "tick_timeout", "session_timeout"}
-PRACTICE_KEYS = {"code", "fix_line", "choices", "answer", "expect_output", "explanation",
+PRACTICE_KEYS = {"id", "code", "fix_line", "choices", "answer", "expect_output", "explanation",
                  "error_line", "stdin", "timeout", "check"}
+ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
 GENRE_CONFIG_KEYS = {"version", "id", "entry_function", "actions", "board", "rules", "timing",
                      "default_seed", "templates"}
 GENRE_BOARD_KEYS = {"width", "height", "initial_head", "initial_direction", "initial_length"}
@@ -104,6 +116,10 @@ def is_int(value) -> bool:
 
 def is_number(value) -> bool:
     return not isinstance(value, bool) and isinstance(value, (int, float))
+
+
+def is_valid_id(value) -> bool:
+    return isinstance(value, str) and bool(ID_PATTERN.match(value))
 
 
 # --- 解説のコード例 -----------------------------------------------------------
@@ -233,18 +249,116 @@ def check_task(task: dict, lesson_dir: Path, report: Report, where: str) -> None
 
 # --- 理解度クイズ -----------------------------------------------------------------
 
-def check_quiz(item: dict, report: Report, where: str) -> None:
+def _validate_check_spec(check: object, report: Report, where: str) -> bool:
+    if not isinstance(check, dict):
+        report.error(where, "check は辞書にしてください")
+        return False
+    forbidden = sorted(set(check) & {"stdout", "name", "hidden"})
+    if forbidden:
+        report.error(
+            where,
+            f"check には {', '.join(forbidden)} を書けません（関数採点の call / args / expect を書いてください）",
+        )
+        return False
+    if "call" not in check:
+        report.error(where, "check には関数採点の call が必要です")
+        return False
+    problems = grader.check_cases([dict(check, name="check")])
+    if problems:
+        for problem in problems:
+            report.error(where, f"check が正しくありません: {problem}")
+        return False
+    return True
+
+
+def _validate_expect_spec(item: dict, report: Report, where: str) -> bool:
+    has_out = "expect_output" in item
+    has_check = "check" in item
+    if has_out == has_check:
+        report.error(where, "expect_output か check のどちらか一方を書いてください")
+        return False
+    if has_out:
+        if not isinstance(item["expect_output"], str):
+            report.error(where, "expect_output は文字列にしてください")
+            return False
+        return True
+    return _validate_check_spec(item["check"], report, where)
+
+
+def _run_expect_code(code: str, item: dict, report: Report, timeout: float = EXAMPLE_TIMEOUT) -> tuple:
+    stdin = item.get("stdin", "")
+    if "check" in item:
+        result = runner.run_code(code, timeout, stdin=stdin, checks=[item["check"]], grading=True)
+        report.verified += 1
+        check_res = (result.get("checks") or [{}])[0]
+        works = result.get("error") is None and check_res.get("error") is None and bool(check_res.get("passed"))
+        detail = ((result.get("error") or check_res.get("error") or {}).get("name")
+                  or f"結果 {check_res.get('actual')!r}")
+        return works, detail
+    result = runner.run_code(code, timeout, stdin=stdin)
+    report.verified += 1
+    works = result.get("error") is None and result.get("stdout") == item["expect_output"]
+    detail = (result.get("error") or {}).get("name") or f"出力 {result.get('stdout')!r}"
+    return works, detail
+
+
+def _assemble_reorder_code(perm_lines: list, prefix: str = "", suffix: str = "") -> str:
+    parts = []
+    if prefix:
+        parts.append(prefix.rstrip("\r\n"))
+    parts.extend(perm_lines)
+    if suffix:
+        parts.append(suffix.rstrip("\r\n"))
+    return "\n".join(parts) + "\n"
+
+
+def _validate_choices(item: dict, min_count: int, report: Report, where: str):
+    choices = item.get("choices")
+    if not isinstance(choices, list) or len(choices) < min_count or not all(is_text(c) for c in choices):
+        report.error(where, f"choices は{min_count}つ以上の文字列にしてください")
+        return None
+    if len(set(choices)) != len(choices):
+        report.error(where, "同じ選択肢があります")
+        return None
+    answer = item.get("answer")
+    if not is_int(answer) or not 0 <= answer < len(choices):
+        report.error(where, f"answer は 0〜{len(choices) - 1} の番号にしてください")
+        return None
+    return choices, answer
+
+
+def check_quiz(item: dict, report: Report, where: str, seen_ids: set = None) -> None:
     if not isinstance(item, dict):
         report.error(where, "辞書ではありません")
         return
-    warn_unknown(item, QUIZ_KEYS, report, where)
+    if not require(item, ["id", "type"], report, where):
+        return
+    quiz_id = item["id"]
+    if not is_valid_id(quiz_id):
+        report.error(where, f"id は英数字・ハイフン・アンダースコアで書いてください（{quiz_id!r}）")
+    elif seen_ids is not None:
+        if quiz_id in seen_ids:
+            report.error(where, f"クイズの id が重複しています: {quiz_id}")
+        seen_ids.add(quiz_id)
+
     kind = item.get("type")
     if not is_text(item.get("question")):
         report.error(where, "question（問題文）がありません")
     if not is_text(item.get("explanation")):
         report.error(where, "explanation（答えの解説）がありません")
+    if "stdin" in item and not isinstance(item["stdin"], str):
+        report.error(where, "stdin は文字列にしてください")
+        return
+
     if kind == "predict_output":
+        warn_unknown(item, QUIZ_PREDICT_KEYS, report, where)
         if not require(item, ["code", "answer"], report, where):
+            return
+        if not is_text(item["code"]):
+            report.error(where, "code が空です")
+            return
+        if not isinstance(item["answer"], str):
+            report.error(where, "answer は文字列にしてください")
             return
         result = runner.run_code(item["code"], EXAMPLE_TIMEOUT, stdin=item.get("stdin", ""))
         report.verified += 1
@@ -253,18 +367,15 @@ def check_quiz(item: dict, report: Report, where: str) -> None:
         elif result["stdout"] != item["answer"]:
             report.error(where, f"答えが違います。書いてある答え {item['answer']!r} / 実際の出力 {result['stdout']!r}")
     elif kind == "choice":
+        warn_unknown(item, QUIZ_CHOICE_KEYS, report, where)
         if not require(item, ["choices", "answer"], report, where):
             return
-        choices = item["choices"]
-        if not isinstance(choices, list) or len(choices) < 2 or not all(is_text(c) for c in choices):
-            report.error(where, "choices は2つ以上の文字列にしてください")
+        if "code" in item and not is_text(item["code"]):
+            report.error(where, "code が空です")
+        checked = _validate_choices(item, 2, report, where)
+        if checked is None:
             return
-        if len(set(choices)) != len(choices):
-            report.error(where, "同じ選択肢があります")
-        answer = item["answer"]
-        if isinstance(answer, bool) or not isinstance(answer, int) or not 0 <= answer < len(choices):
-            report.error(where, f"answer は 0〜{len(choices) - 1} の番号にしてください")
-            return
+        choices, answer = checked
         if "verify_code" not in item:
             report.warn(where, "選択問題の答えをコードで確かめていません（verify_code がない）。人の目で確認してください")
             return
@@ -276,8 +387,133 @@ def check_quiz(item: dict, report: Report, where: str) -> None:
             report.error(where, f"verify_code がエラーになります: {result['error'].get('name')}")
         elif matches != [answer]:
             report.error(where, f"verify_code の出力 {output!r} が正解の選択肢 {choices[answer]!r} だけと一致しません")
+    elif kind == "fill_blank":
+        warn_unknown(item, QUIZ_FILL_BLANK_KEYS, report, where)
+        if not require(item, ["code", "choices", "answer"], report, where):
+            return
+        if not is_text(item["code"]):
+            report.error(where, "code が空です")
+            return
+        blank = item.get("blank", "___")
+        if not is_text(blank):
+            report.error(where, "blank が空です")
+            return
+        if item["code"].count(blank) != 1:
+            report.error(where, f"code の中に空欄 {blank!r} がちょうど1回入るようにしてください")
+            return
+        checked = _validate_choices(item, 3, report, where)
+        if checked is None:
+            return
+        choices, answer = checked
+        if not _validate_expect_spec(item, report, where):
+            return
+        for i, choice in enumerate(choices):
+            filled = item["code"].replace(blank, choice, 1)
+            works, detail = _run_expect_code(filled, item, report)
+            if i == answer and not works:
+                report.error(where, f"正解の選択肢 {choice!r} で期待どおりになりません（{detail}）")
+            elif i != answer and works:
+                report.error(where, f"間違いのはずの選択肢 {choice!r} でも期待どおりになってしまいます")
+    elif kind == "error_cause":
+        warn_unknown(item, QUIZ_ERROR_CAUSE_KEYS, report, where)
+        if not require(item, ["code", "expected_error", "choices", "answer", "verify_fix"], report, where):
+            return
+        if not is_text(item["code"]):
+            report.error(where, "code が空です")
+            return
+        if not is_text(item["expected_error"]):
+            report.error(where, "expected_error が空です")
+            return
+        if not is_text(item["verify_fix"]):
+            report.error(where, "verify_fix が空です")
+            return
+        if "show_error_name" in item and not isinstance(item["show_error_name"], bool):
+            report.error(where, "show_error_name は true か false にしてください")
+            return
+        visible_lines = item["code"].rstrip("\r\n").split("\n")
+        if "expected_line" in item:
+            exp_line = item["expected_line"]
+            if not is_int(exp_line) or not 1 <= exp_line <= len(visible_lines):
+                report.error(where, f"expected_line は 1〜{len(visible_lines)} の行番号にしてください")
+                return
+        checked = _validate_choices(item, 2, report, where)
+        if checked is None:
+            return
+        choices, answer = checked
+        if not _validate_expect_spec(item, report, where):
+            return
+        if "check" in item:
+            original = runner.run_code(
+                item["code"], EXAMPLE_TIMEOUT,
+                stdin=item.get("stdin", ""), checks=[item["check"]], grading=True,
+            )
+            report.verified += 1
+            check_res = (original.get("checks") or [{}])[0]
+            err = original.get("error") or check_res.get("error") or {}
+        else:
+            original = runner.run_code(item["code"], EXAMPLE_TIMEOUT, stdin=item.get("stdin", ""))
+            report.verified += 1
+            err = original.get("error") or {}
+        if err.get("name") != item["expected_error"]:
+            report.error(where, f"code が {item['expected_error']} ではなく {err.get('name') or 'エラーなし'} になります")
+        elif "expected_line" in item and err.get("line") != item["expected_line"]:
+            report.error(where, f"エラーの行が違います。書いてある行 {item['expected_line']} / 実際 {err.get('line')}")
+        works, detail = _run_expect_code(item["verify_fix"], item, report)
+        if not works:
+            report.error(where, f"verify_fix で期待どおりになりません（{detail}）")
+        if item["expected_error"] in choices and choices[answer] != item["expected_error"]:
+            report.error(where, f"expected_error ({item['expected_error']}) と正解の選択肢 {choices[answer]!r} が一致しません")
+    elif kind == "reorder":
+        warn_unknown(item, QUIZ_REORDER_KEYS, report, where)
+        if not require(item, ["lines"], report, where):
+            return
+        lines = item["lines"]
+        if (not isinstance(lines, list) or not 3 <= len(lines) <= 5
+                or not all(is_text(line) and "\n" not in line and "\r" not in line for line in lines)):
+            report.error(where, "lines は 3〜5 行の改行を含まない文字列リストにしてください")
+            return
+        if len(set(lines)) != len(lines):
+            report.error(where, "lines に同じ行があります")
+            return
+        prefix = item.get("prefix", "")
+        suffix = item.get("suffix", "")
+        if not isinstance(prefix, str) or not isinstance(suffix, str):
+            report.error(where, "prefix / suffix は文字列にしてください")
+            return
+        n = len(lines)
+        identity = list(range(n))
+        if "initial_order" in item:
+            init_order = item["initial_order"]
+            if (not isinstance(init_order, list) or len(init_order) != n
+                    or not all(is_int(idx) for idx in init_order)
+                    or sorted(init_order) != identity):
+                report.error(where, f"initial_order は 0〜{n - 1} の並べ替えにしてください")
+                return
+            if init_order == identity:
+                report.error(where, "initial_order が正解の順と同じです")
+                return
+        if not _validate_expect_spec(item, report, where):
+            return
+        correct_code = _assemble_reorder_code(lines, prefix, suffix)
+        works, detail = _run_expect_code(correct_code, item, report)
+        if not works:
+            report.error(where, f"正解の順で期待どおりになりません（{detail}）")
+            return
+        identity_tuple = tuple(identity)
+        for perm in itertools.permutations(identity):
+            if perm == identity_tuple:
+                continue
+            perm_code = _assemble_reorder_code([lines[idx] for idx in perm], prefix, suffix)
+            try:
+                compile(perm_code, "<reorder>", "exec")
+            except (SyntaxError, ValueError):
+                continue
+            perm_works, _ = _run_expect_code(perm_code, item, report, timeout=REORDER_PERM_TIMEOUT)
+            if perm_works:
+                report.error(where, f"別の並べ順 {list(perm)} でも期待どおりになってしまいます（答えが一意ではありません）")
+                break
     else:
-        report.error(where, f"type は predict_output か choice にしてください（{kind!r}）")
+        report.error(where, f"type は {', '.join(QUIZ_TYPES)} のどれかにしてください（{kind!r}）")
 
 
 # --- レッスンとコース -------------------------------------------------------------
@@ -318,8 +554,9 @@ def check_lesson(lesson_dir: Path, lesson_id: str, report: Report, where: str) -
     if not isinstance(quiz, list) or not quiz:
         report.error(where, "quiz（理解度の確認）を1つ以上書いてください。動いたことと分かったことは別に確かめます")
     else:
+        quiz_ids = set()
         for i, item in enumerate(quiz):
-            check_quiz(item, report, f"{where} クイズ{i + 1}")
+            check_quiz(item, report, f"{where} クイズ{i + 1}", seen_ids=quiz_ids)
 
 
 def check_course(course_path: Path, catalog: dict, report: Report) -> None:
@@ -408,13 +645,21 @@ def run_for_error(code: str, item: dict):
     return runner.run_code(code, item.get("timeout", EXAMPLE_TIMEOUT), stdin=item.get("stdin", ""))
 
 
-def check_practice(item: dict, entry: dict, report: Report, where: str) -> None:
+def check_practice(item: dict, entry: dict, report: Report, where: str, seen_ids: set = None) -> None:
     if not isinstance(item, dict):
         report.error(where, "辞書ではありません")
         return
     warn_unknown(item, PRACTICE_KEYS, report, where)
-    if not require(item, ["code", "fix_line", "choices", "answer", "expect_output", "explanation"], report, where):
+    if not require(item, ["id", "code", "fix_line", "choices", "answer", "expect_output", "explanation"], report, where):
         return
+    practice_id = item["id"]
+    if not is_valid_id(practice_id):
+        report.error(where, f"id は英数字・ハイフン・アンダースコアで書いてください（{practice_id!r}）")
+        return
+    if seen_ids is not None:
+        if practice_id in seen_ids:
+            report.error(where, f"類似問題の id が重複しています: {practice_id}")
+        seen_ids.add(practice_id)
     if not is_text(item["code"]):
         report.error(where, "code が空です")
         return
@@ -424,13 +669,7 @@ def check_practice(item: dict, entry: dict, report: Report, where: str) -> None:
         report.error(where, "expect_output は文字列にしてください")
         return
     if "check" in item:
-        if not isinstance(item["check"], dict):
-            report.error(where, "check は辞書にしてください")
-            return
-        problems = grader.check_cases([dict(item["check"], name="practice")])
-        if problems:
-            for problem in problems:
-                report.error(where, f"check が正しくありません: {problem}")
+        if not _validate_check_spec(item["check"], report, where):
             return
     lines = item["code"].split("\n")
     visible_lines = item["code"].rstrip("\r\n").split("\n")
@@ -563,8 +802,9 @@ def check_error_entry(entry: dict, report: Report, where: str) -> None:
     practice = entry.get("practice", [])
     if entry["python_error"] and not practice:
         report.error(where, "practice（類似問題）を1つ以上書いてください")
+    practice_ids = set()
     for i, item in enumerate(practice):
-        check_practice(item, entry, report, f"{where} 類似問題{i + 1}")
+        check_practice(item, entry, report, f"{where} 類似問題{i + 1}", seen_ids=practice_ids)
 
 
 def check_error_catalog(path: Path, report: Report) -> None:

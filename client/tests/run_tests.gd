@@ -27,6 +27,10 @@ func _run() -> void:
 	_test_genre_content()
 	await _test_game_runner_session()
 	await _test_game_editor_screen()
+	var progress_core_script: GDScript = load("res://tests/test_progress_core.gd")
+	progress_core_script.run_all(_check)
+	var progress_ui_script: GDScript = load("res://tests/test_progress_ui.gd")
+	await progress_ui_script.run_all(self, _check)
 	print("%d 件中 %d 件失敗" % [_count, _failures])
 	if _failures == 0:
 		print("GC_TESTS_PASSED")
@@ -73,11 +77,14 @@ func _test_content_db() -> void:
 
 func _test_main_scene() -> void:
 	print("[Main scene]")
+	_remove_dir(TEST_PROJECTS)
+	_remove_dir(TEST_PROGRESS_DIR)
 	var scene: PackedScene = load("res://scenes/main.tscn")
 	_check(scene != null, "main.tscn を読み込める")
 	if scene == null:
 		return
 	var main: Node = scene.instantiate()
+	main.progress_path = TEST_PROGRESS_FILE
 	root.add_child(main)
 	await process_frame
 	_check(main.current_screen == "title", "起動するとタイトル画面になる")
@@ -104,9 +111,13 @@ func _test_main_scene() -> void:
 
 	main.queue_free()
 	await process_frame
+	_remove_dir(TEST_PROJECTS)
+	_remove_dir(TEST_PROGRESS_DIR)
 
 
 const TEST_PROJECTS := "user://test_projects"
+const TEST_PROGRESS_DIR := "user://test_progress_main"
+const TEST_PROGRESS_FILE := "user://test_progress_main/progress.json"
 
 
 func _remove_dir(path: String) -> void:
@@ -296,9 +307,12 @@ func _test_course_content() -> void:
 
 func _test_course_screen() -> void:
 	print("[Course screen]")
+	_remove_dir(TEST_PROJECTS)
+	_remove_dir(TEST_PROGRESS_DIR)
 	var scene: PackedScene = load("res://scenes/main.tscn")
 	var main: Node = scene.instantiate()
 	main.project_root = TEST_PROJECTS
+	main.progress_path = TEST_PROGRESS_FILE
 	root.add_child(main)
 	await process_frame
 	main.show_genre_select(main.content.get_languages()[0])
@@ -322,6 +336,7 @@ func _test_course_screen() -> void:
 	main.queue_free()
 	await process_frame
 	_remove_dir(TEST_PROJECTS)
+	_remove_dir(TEST_PROGRESS_DIR)
 
 
 func _test_lesson_grading() -> void:
@@ -1246,9 +1261,11 @@ func _test_game_runner_session() -> void:
 func _test_game_editor_screen() -> void:
 	print("[Game EditorScreen]")
 	_remove_dir(TEST_PROJECTS)
+	_remove_dir(TEST_PROGRESS_DIR)
 	var scene: PackedScene = load("res://scenes/main.tscn")
 	var main: Node = scene.instantiate()
 	main.project_root = TEST_PROJECTS
+	main.progress_path = TEST_PROGRESS_FILE
 	root.add_child(main)
 	await process_frame
 
@@ -1270,6 +1287,7 @@ func _test_game_editor_screen() -> void:
 		main.queue_free()
 		await process_frame
 		_remove_dir(TEST_PROJECTS)
+		_remove_dir(TEST_PROGRESS_DIR)
 		return
 
 	_check("def update(" in screen.editor.text, "ゲームモードの初期コード（starter.py）が入る")
@@ -1392,3 +1410,4 @@ func _test_game_editor_screen() -> void:
 	main.queue_free()
 	await process_frame
 	_remove_dir(TEST_PROJECTS)
+	_remove_dir(TEST_PROGRESS_DIR)

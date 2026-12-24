@@ -11,6 +11,11 @@ extends Control
 signal back_requested
 signal run_finished(result: Dictionary)
 signal practice_finished(result: Dictionary)
+signal lesson_task_passed(lesson_id: String)
+signal quiz_session_completed(result: Dictionary)
+signal quiz_finished(result: Dictionary)
+signal error_occurred(error_name: String)
+signal error_resolved(error_name: String)
 signal game_started(response: Dictionary)
 signal game_tick_processed(response: Dictionary)
 signal game_stopped(reason: String)
@@ -53,13 +58,24 @@ var save_label: Label
 var caret_label: Label
 var run_button: Button
 var grade_button: Button
+var quiz_button: Button = null
+var quiz_panel: QuizPanel = null
 var lesson_view: RichTextLabel
 var test_view: RichTextLabel
+var lesson_progress_box: PanelContainer = null
+var task_status_label: Label = null
+var quiz_status_label: Label = null
+var clear_status_label: Label = null
+var progress_notice_label: Label = null
 
 var is_running := false
 var is_dirty := false
 var last_result: Dictionary = {}
 var error_line := -1  # 色を付けている行（0 から数える）。なければ -1
+var lesson_progress: Dictionary = {}
+var last_quiz_result: Dictionary = {}
+var _last_quiz_already_recorded: bool = false
+var _pending_progress_notice: String = ""
 
 var error_help := ErrorHelp.new()
 ## 今表示しているエラー（RunnerClient の error）と、その解説（ErrorHelp.resolve の結果）。
@@ -75,6 +91,12 @@ var last_practice_result: Dictionary = {}
 var _practice_counts: Dictionary = {}
 
 var _content_db: ContentDB = null
+var _content_root: Control = null
+var _bg_locked: bool = false
+var _saved_focus_controls: Array[Control] = []
+var _saved_focus_modes: Array[Control.FocusMode] = []
+var _saved_buttons: Array[BaseButton] = []
+var _saved_button_disabled: Array[bool] = []
 var _saved_text := ""
 var _thread: Thread
 var _word_before_caret := RegEx.create_from_string("[A-Za-z_][A-Za-z0-9_]*$")
@@ -115,6 +137,29 @@ func setup(content: ContentDB, p_language: Dictionary, p_genre: Dictionary,
 
 func has_lesson() -> bool:
 	return not lesson.is_empty()
+
+
+## レッスンの進捗状態（ProgressStore.get_lesson_status の結果）を画面に反映する。
+func set_lesson_progress(status: Dictionary) -> void:
+	lesson_progress = status.duplicate(true)
+	_refresh_lesson_progress_ui()
+
+
+## 進捗の保存失敗や読み取り専用の注意を画面に表示する（空文字で消す）。
+func show_progress_notice(message: String) -> void:
+	_pending_progress_notice = message
+	if progress_notice_label == null:
+		return
+	progress_notice_label.text = message
+	progress_notice_label.visible = message != ""
+
+
+func _has_quiz_items() -> bool:
+	var quiz_var: Variant = lesson.get("quiz", [])
+	if quiz_var is Array:
+		var quiz_arr: Array = quiz_var
+		return not quiz_arr.is_empty()
+	return false
 
 
 func _ready() -> void:
@@ -177,7 +222,7 @@ func _process(delta: float) -> void:
 
 
 func _shortcut_input(event: InputEvent) -> void:
-	if practice_panel != null:
+	if practice_panel != null or quiz_panel != null:
 		return
 	var key := event as InputEventKey
 	if key == null or not key.pressed or key.echo:
@@ -195,7 +240,7 @@ func _shortcut_input(event: InputEvent) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not game_mode or not is_running or practice_panel != null or game == null:
+	if not game_mode or not is_running or practice_panel != null or quiz_panel != null or game == null:
 		return
 	if editor != null and editor.has_focus():
 		return
@@ -233,7 +278,7 @@ func grade_code() -> void:
 
 
 func _start(request: Dictionary, message: String) -> void:
-	if is_running or practice_panel != null:
+	if is_running or practice_panel != null or quiz_panel != null:
 		return
 	request["code"] = editor.text
 	save_code()
@@ -242,6 +287,8 @@ func _start(request: Dictionary, message: String) -> void:
 	run_button.disabled = true
 	if grade_button != null:
 		grade_button.disabled = true
+	if quiz_button != null:
+		quiz_button.disabled = true
 	hint_button.disabled = true
 	answer_button.disabled = true
 	practice_button.disabled = true
@@ -265,6 +312,8 @@ func _finish_run(result: Dictionary) -> void:
 	run_button.disabled = false
 	if grade_button != null:
 		grade_button.disabled = false
+	if quiz_button != null:
+		quiz_button.disabled = not _has_quiz_items()
 	if result.get("mode") == "grade":
 		show_grade_result(result)
 	else:
@@ -323,6 +372,17 @@ func show_grade_result(result: Dictionary) -> void:
 	if first_failure.is_empty():
 		show_no_error()
 		status_label.text = "採点が終わりました：合格"
+		if passed and has_lesson():
+			if lesson_task_passed.get_connections().is_empty():
+				var local_status: Dictionary = lesson_progress.duplicate(true)
+				local_status["task_passed"] = true
+				local_status["cleared"] = bool(local_status.get("task_passed", false)) and bool(local_status.get("quiz_passed", false))
+				set_lesson_progress(local_status)
+			lesson_task_passed.emit(str(lesson.get("id", "")))
+			if bool(lesson_progress.get("cleared", false)):
+				test_view.add_text("\n★ レッスンクリア！課題と理解度クイズの両方に合格しました。")
+			elif not bool(lesson_progress.get("quiz_passed", false)):
+				test_view.add_text("\n次は「理解度クイズ」で分かったか確かめよう。")
 		return
 	output_box.text = str(first_failure.get("stdout", ""))
 	var case_error: Variant = first_failure.get("error")
@@ -347,6 +407,9 @@ func show_error(error: Dictionary) -> void:
 	if error.get("line") != null:
 		mark_error_line(int(error.get("line")))
 	_render_error()
+	var err_name: String = str(error.get("name", ""))
+	if err_name != "":
+		error_occurred.emit(err_name)
 
 
 static func _same_error(a: Dictionary, b: Dictionary) -> bool:
@@ -365,6 +428,7 @@ static func _same_error(a: Dictionary, b: Dictionary) -> bool:
 
 ## エラーがないことを表示する。直前にエラーが出ていて類似問題があるなら、挑戦できるようにする。
 func show_no_error(message: String = "エラーはありません。") -> void:
+	var resolved_error_name: String = str(current_error.get("name", ""))
 	if not current_help.is_empty() and not current_help.get("practice", []).is_empty():
 		practice_offer = current_help
 	else:
@@ -384,6 +448,8 @@ func show_no_error(message: String = "エラーはありません。") -> void:
 			% [str(practice_offer.name), str(practice_offer.title)])
 		error_view.pop()
 	_update_help_buttons()
+	if resolved_error_name != "":
+		error_resolved.emit(resolved_error_name)
 
 
 func show_next_hint() -> void:
@@ -498,7 +564,7 @@ func _update_help_buttons() -> void:
 
 ## 類似問題を開く。同じエラーの問題を順番に出す。
 func open_practice() -> void:
-	if practice_offer.is_empty():
+	if practice_offer.is_empty() or quiz_panel != null:
 		return
 	if is_running:
 		if game_mode:
@@ -520,18 +586,96 @@ func open_practice() -> void:
 	add_child(practice_panel)
 	practice_offer = {}
 	_update_help_buttons()
+	_set_background_locked(true)
 
 
 func _on_practice_closed(result: Dictionary = {}) -> void:
-	var final_result: Dictionary = result
+	if practice_panel == null:
+		return
+	var final_result: Dictionary = result.duplicate(true)
 	if final_result.is_empty() and practice_panel != null:
 		final_result = practice_panel.get_result()
+	if str(final_result.get("practice_id", "")) == "" and practice_panel != null:
+		var pid: String = str(practice_panel.item.get("id", ""))
+		if pid != "":
+			final_result["practice_id"] = pid
 	last_practice_result = final_result
 	if practice_panel != null:
 		practice_panel.queue_free()
 		practice_panel = null
+	if quiz_panel == null:
+		_set_background_locked(false)
 	practice_finished.emit(final_result)
 	editor.grab_focus()
+
+
+## レッスンの理解度クイズを開く。
+func open_quiz(rng: RandomNumberGenerator = null) -> void:
+	if not has_lesson() or practice_panel != null or quiz_panel != null:
+		return
+	if is_running:
+		if game_mode:
+			stop_game(true, false)
+		else:
+			return
+	var task_ok: bool = bool(lesson_progress.get("task_passed", false))
+	var shuffle_q: bool = int(lesson_progress.get("quiz_attempts", 0)) > 0
+	quiz_panel = QuizPanel.new()
+	quiz_panel.setup(lesson, build_highlighter(config), task_ok, shuffle_q, rng)
+	quiz_panel.session_completed.connect(_on_quiz_session_completed)
+	quiz_panel.quiz_finished.connect(_on_quiz_closed)
+	add_child(quiz_panel)
+	_set_background_locked(true)
+
+
+## 直近の quiz_finished 発火対象が、すでに quiz_session_completed で記録通知済みか返す。
+func was_last_quiz_recorded() -> bool:
+	return _last_quiz_already_recorded
+
+
+func _on_quiz_session_completed(result: Dictionary) -> void:
+	var final_result: Dictionary = result.duplicate(true)
+	last_quiz_result = final_result
+	if (quiz_session_completed.get_connections().is_empty()
+			and quiz_finished.get_connections().is_empty()
+			and bool(final_result.get("completed", false))):
+		_apply_local_quiz_progress(final_result)
+	quiz_session_completed.emit(final_result)
+
+
+func _on_quiz_closed(result: Dictionary) -> void:
+	var final_result: Dictionary = result.duplicate(true)
+	var already_recorded: bool = quiz_panel != null and quiz_panel.is_session_recorded()
+	last_quiz_result = final_result
+	if quiz_panel != null:
+		quiz_panel.queue_free()
+		quiz_panel = null
+	if practice_panel == null:
+		_set_background_locked(false)
+	if (not already_recorded
+			and quiz_finished.get_connections().is_empty()
+			and bool(final_result.get("completed", false))):
+		_apply_local_quiz_progress(final_result)
+	_last_quiz_already_recorded = already_recorded
+	quiz_finished.emit(final_result)
+	_last_quiz_already_recorded = false
+	if bool(final_result.get("completed", false)):
+		if bool(final_result.get("passed", false)) and bool(lesson_progress.get("cleared", false)):
+			status_label.text = "レッスンクリア！課題と理解度クイズの両方に合格しました"
+		elif bool(final_result.get("passed", false)):
+			status_label.text = "理解度クイズに合格しました（あとは「採点」に合格するとレッスンクリアです）"
+		else:
+			status_label.text = "理解度クイズが終わりました（全問1回で正解すると合格です）"
+	editor.grab_focus()
+
+
+func _apply_local_quiz_progress(final_result: Dictionary) -> void:
+	var local_status: Dictionary = lesson_progress.duplicate(true)
+	local_status["quiz_attempts"] = int(local_status.get("quiz_attempts", 0)) + 1
+	if bool(final_result.get("passed", false)):
+		local_status["quiz_passed"] = true
+	local_status["cleared"] = bool(local_status.get("task_passed", false)) and bool(local_status.get("quiz_passed", false))
+	set_lesson_progress(local_status)
 
 
 ## 合格しなかったテストの説明（期待した結果と実際の結果）。
@@ -578,7 +722,7 @@ func clear_error_line() -> void:
 
 ## ゲームモードで常駐セッションを起動し、ゲームループを開始する。
 func start_game(start_paused: bool = false) -> void:
-	if not game_mode or practice_panel != null or game == null or game_session == null:
+	if not game_mode or practice_panel != null or quiz_panel != null or game == null or game_session == null:
 		return
 	if is_running or game_session.is_active():
 		stop_game(false, false)
@@ -640,7 +784,7 @@ func toggle_pause_game() -> void:
 
 ## 一時停止中に 1 ティックだけ進める。未起動なら一時停止状態で起動して 1 ティック進める。
 func step_game() -> void:
-	if not game_mode or practice_panel != null or game == null or game_session == null:
+	if not game_mode or practice_panel != null or quiz_panel != null or game == null or game_session == null:
 		return
 	if not is_running:
 		start_game(true)
@@ -682,7 +826,7 @@ func stop_game(update_ui: bool = true, force_kill: bool = false) -> void:
 
 ## 見本コード（sample）をエディタへ読み込む。
 func load_sample_code() -> void:
-	if not game_mode or _content_db == null or practice_panel != null:
+	if not game_mode or _content_db == null or practice_panel != null or quiz_panel != null:
 		return
 	var sample_code: String = _content_db.get_genre_template(
 		str(genre.get("id", "")), str(language.get("id", "")), "sample"
@@ -983,6 +1127,7 @@ func _update_caret_label() -> void:
 
 func _build_ui() -> void:
 	var margin := MarginContainer.new()
+	_content_root = margin
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	for edge in ["left", "right", "top", "bottom"]:
 		margin.add_theme_constant_override("margin_" + edge, 16)
@@ -1023,8 +1168,21 @@ func _build_ui() -> void:
 	if has_lesson():
 		grade_button = _button("採点", grade_code)
 		bar.add_child(grade_button)
+		quiz_button = _button("理解度クイズ", func() -> void: open_quiz())
+		quiz_button.disabled = not _has_quiz_items()
+		if quiz_button.disabled:
+			quiz_button.tooltip_text = "このレッスンにはまだ理解度クイズがありません"
+		bar.add_child(quiz_button)
 	bar.add_child(_button("保存（Ctrl+S）", func() -> void: save_code()))
 	bar.add_child(_button("戻る", _on_back_pressed))
+
+	progress_notice_label = Label.new()
+	progress_notice_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	progress_notice_label.add_theme_font_size_override("font_size", 15)
+	progress_notice_label.add_theme_color_override("font_color", SFTheme.WARN)
+	progress_notice_label.text = _pending_progress_notice
+	progress_notice_label.visible = _pending_progress_notice != ""
+	root.add_child(progress_notice_label)
 
 	var split := HSplitContainer.new()
 	split.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -1109,6 +1267,28 @@ func _build_lesson_panel() -> Control:
 	var panel := VBoxContainer.new()
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	panel.add_theme_constant_override("separation", 6)
+
+	lesson_progress_box = PanelContainer.new()
+	lesson_progress_box.add_theme_stylebox_override("panel", SFTheme.box(Color(SFTheme.PANEL, 0.92), SFTheme.ACCENT_DIM))
+	panel.add_child(lesson_progress_box)
+	var prog_col := VBoxContainer.new()
+	prog_col.add_theme_constant_override("separation", 4)
+	lesson_progress_box.add_child(prog_col)
+	var prog_row := HBoxContainer.new()
+	prog_row.add_theme_constant_override("separation", 16)
+	prog_col.add_child(prog_row)
+	task_status_label = Label.new()
+	task_status_label.add_theme_font_size_override("font_size", 15)
+	prog_row.add_child(task_status_label)
+	quiz_status_label = Label.new()
+	quiz_status_label.add_theme_font_size_override("font_size", 15)
+	prog_row.add_child(quiz_status_label)
+	clear_status_label = Label.new()
+	clear_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	clear_status_label.add_theme_font_size_override("font_size", 14)
+	prog_col.add_child(clear_status_label)
+	_refresh_lesson_progress_ui()
+
 	lesson_view = RichTextLabel.new()
 	lesson_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	lesson_view.size_flags_stretch_ratio = 2.0
@@ -1124,6 +1304,38 @@ func _build_lesson_panel() -> Control:
 	panel.add_child(test_view)
 	render_lesson(lesson_view, lesson)
 	return panel
+
+
+func _refresh_lesson_progress_ui() -> void:
+	if task_status_label == null or quiz_status_label == null or clear_status_label == null:
+		return
+	var task_ok: bool = bool(lesson_progress.get("task_passed", false))
+	var quiz_ok: bool = bool(lesson_progress.get("quiz_passed", false))
+	var cleared: bool = bool(lesson_progress.get("cleared", task_ok and quiz_ok))
+	task_status_label.text = "課題：合格" if task_ok else "課題：未"
+	task_status_label.add_theme_color_override("font_color", SFTheme.SUCCESS if task_ok else SFTheme.MUTED)
+	quiz_status_label.text = "理解度：合格" if quiz_ok else "理解度：未"
+	quiz_status_label.add_theme_color_override("font_color", SFTheme.SUCCESS if quiz_ok else SFTheme.MUTED)
+	if cleared:
+		clear_status_label.text = "★ レッスンクリア！（課題と理解度の両方に合格）"
+		clear_status_label.add_theme_color_override("font_color", SFTheme.SUCCESS)
+		if lesson_progress_box != null:
+			lesson_progress_box.add_theme_stylebox_override("panel", SFTheme.box(Color(SFTheme.PANEL, 0.92), SFTheme.SUCCESS))
+	elif task_ok:
+		clear_status_label.text = "課題クリア！次は「理解度クイズ」で分かったか確かめよう。"
+		clear_status_label.add_theme_color_override("font_color", SFTheme.WARN)
+		if lesson_progress_box != null:
+			lesson_progress_box.add_theme_stylebox_override("panel", SFTheme.box(Color(SFTheme.PANEL, 0.92), SFTheme.ACCENT_DIM))
+	elif quiz_ok:
+		clear_status_label.text = "理解度クリア！あとは「採点」に合格するとレッスンクリアです。"
+		clear_status_label.add_theme_color_override("font_color", SFTheme.WARN)
+		if lesson_progress_box != null:
+			lesson_progress_box.add_theme_stylebox_override("panel", SFTheme.box(Color(SFTheme.PANEL, 0.92), SFTheme.ACCENT_DIM))
+	else:
+		clear_status_label.text = "「採点」と「理解度クイズ」の両方に合格するとレッスンクリアです。"
+		clear_status_label.add_theme_color_override("font_color", SFTheme.MUTED)
+		if lesson_progress_box != null:
+			lesson_progress_box.add_theme_stylebox_override("panel", SFTheme.box(Color(SFTheme.PANEL, 0.92), SFTheme.ACCENT_DIM))
 
 
 ## レッスンの解説と課題を表示する。教材の文字は BBCode として解釈しない（push_* で組み立てる）。
@@ -1233,6 +1445,48 @@ static func build_highlighter(cfg: Dictionary) -> CodeHighlighter:
 		highlighter.add_color_region(str(region.start), str(region.end), SFTheme.CODE_STRING,
 			bool(region.get("line_only", false)))
 	return highlighter
+
+
+func _set_background_locked(locked: bool) -> void:
+	if _content_root == null:
+		return
+	if locked:
+		if _bg_locked:
+			return
+		_bg_locked = true
+		_saved_focus_controls.clear()
+		_saved_focus_modes.clear()
+		_saved_buttons.clear()
+		_saved_button_disabled.clear()
+		for node_var: Variant in _content_root.find_children("*", "Control", true, false):
+			var ctrl: Control = node_var as Control
+			if ctrl == null:
+				continue
+			if ctrl.focus_mode != Control.FOCUS_NONE:
+				_saved_focus_controls.append(ctrl)
+				_saved_focus_modes.append(ctrl.focus_mode)
+				ctrl.focus_mode = Control.FOCUS_NONE
+			if ctrl is BaseButton:
+				var btn: BaseButton = ctrl as BaseButton
+				_saved_buttons.append(btn)
+				_saved_button_disabled.append(btn.disabled)
+				btn.disabled = true
+	else:
+		if not _bg_locked:
+			return
+		_bg_locked = false
+		for i: int in range(_saved_focus_controls.size()):
+			var ctrl: Control = _saved_focus_controls[i]
+			if is_instance_valid(ctrl):
+				ctrl.focus_mode = _saved_focus_modes[i]
+		for i: int in range(_saved_buttons.size()):
+			var btn: BaseButton = _saved_buttons[i]
+			if is_instance_valid(btn):
+				btn.disabled = _saved_button_disabled[i]
+		_saved_focus_controls.clear()
+		_saved_focus_modes.clear()
+		_saved_buttons.clear()
+		_saved_button_disabled.clear()
 
 
 func _on_back_pressed() -> void:

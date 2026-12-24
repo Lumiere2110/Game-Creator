@@ -138,6 +138,48 @@ class PythonErrorCatalogSyncTest(unittest.TestCase):
         self.assertEqual(missing["error"]["kind"], "game")
         self.assertIn("MissingFunction", self.entries)
 
+    def test_all_practices_have_unique_ids(self):
+        for name, entry in self.entries.items():
+            ids = []
+            for item in entry.get("practice", []):
+                pid = item.get("id", "")
+                self.assertTrue(isinstance(pid, str) and pid != "", f"{name} の practice に id がありません")
+                ids.append(pid)
+            self.assertEqual(len(ids), len(set(ids)), f"{name} の practice.id が重複しています: {ids}")
+
+
+class CurriculumQuizTest(unittest.TestCase):
+    """全レッスンの理解度クイズの構成と安定 id の整合性。"""
+
+    def test_snake_lessons_quiz_structure(self):
+        course_dir = CONTENT / "curriculum" / "python" / "snake"
+        course = json.loads((course_dir / "course.json").read_text(encoding="utf-8"))
+        seen_types = set()
+        for unit in course["units"]:
+            for lesson_id in unit["lessons"]:
+                lesson = json.loads((course_dir / "lessons" / lesson_id / "lesson.json").read_text(encoding="utf-8"))
+                quizzes = lesson["quiz"]
+                self.assertGreaterEqual(len(quizzes), 3, f"{lesson_id} のクイズが3問未満です")
+                ids = [q.get("id") for q in quizzes]
+                self.assertTrue(all(isinstance(qid, str) and qid != "" for qid in ids),
+                                f"{lesson_id} に id のないクイズがあります")
+                self.assertEqual(len(ids), len(set(ids)), f"{lesson_id} のクイズ id が重複しています: {ids}")
+                types = {q["type"] for q in quizzes}
+                seen_types.update(types)
+                self.assertTrue(
+                    bool(types & {"predict_output", "reorder"}),
+                    f"{lesson_id} に生成系問題（predict_output / reorder）がありません",
+                )
+                for q in quizzes:
+                    if q["type"] == "reorder":
+                        self.assertIn(len(q["lines"]), (3, 4, 5),
+                                      f"{lesson_id}/{q['id']} の並べ替え行数は 3〜5 行にしてください")
+        self.assertEqual(
+            seen_types,
+            {"predict_output", "choice", "fill_blank", "error_cause", "reorder"},
+            f"コース全体で全5形式のクイズを使っていません: {seen_types}",
+        )
+
 
 class GenreConfigTest(unittest.TestCase):
     """ジャンル設定（content/genres/<id>/config.json）とテンプレートの整合性。"""
