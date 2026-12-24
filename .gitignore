@@ -11,3 +11,7 @@ __pycache__/
 # OS
 Thumbs.db
 .DS_Store
+
+# 書き出したゲーム
+/build/
+/dist/
