@@ -13,19 +13,29 @@ signal session_closed(reason: String)
 
 const PROTOCOL := 1
 const QUIT_GRACE_MSEC := 300
-const KILL_WAIT_MSEC := 100
-const INIT_WATCHDOG_EXTRA_SEC := 2.0
+const KILL_WAIT_MSEC := 1000
+const RUNNER_STARTUP_ALLOWANCE_SEC := 15.0  # runner.py の SESSION_WORKER_STARTUP_TIMEOUT に合わせる
+const INIT_WATCHDOG_EXTRA_SEC := 3.0  # runner.py 本体の起動・終了処理と通信の余裕
 const TICK_WATCHDOG_EXTRA_SEC := 1.5
+const MIN_INIT_TIMEOUT_SEC := 0.1
+const MAX_INIT_TIMEOUT_SEC := 5.0  # runner.py の SESSION_MAX_INIT_TIMEOUT に合わせる
+const MIN_TICK_TIMEOUT_SEC := 0.05
+const MAX_TICK_TIMEOUT_SEC := 1.0  # runner.py の SESSION_MAX_TICK_TIMEOUT に合わせる
+const MIN_SESSION_TIMEOUT_SEC := 0.1
+const MAX_SESSION_TIMEOUT_SEC := 300.0  # runner.py の SESSION_DEFAULT_TIMEOUT に合わせる
 const USE_BLOCKING_PIPE := false
 
 var python_path: String = ""
 var runner_dir: String = ""
+var startup_watchdog_sec: float = RUNNER_STARTUP_ALLOWANCE_SEC
+var init_watchdog_extra_sec: float = INIT_WATCHDOG_EXTRA_SEC
 
 var _mutex: Mutex = Mutex.new()
 var _thread: Thread = null
 var _transport: _PipeTransport = null
 var _generation: int = 0
 var _pid: int = -1
+var _process_exited: bool = false
 var _code_file_path: String = ""
 
 var _stop_requested: bool = false
@@ -53,7 +63,10 @@ class _PipeTransport extends RefCounted:
 
 	var _stdio: FileAccess = null
 	var _stderr: FileAccess = null
+	var _proc_mutex: Mutex = Mutex.new()
 	var _pid: int = -1
+	var _process_exited: bool = false
+	var _kill_sent: bool = false
 	var _read_buf: PackedByteArray = PackedByteArray()
 	var _stderr_buf: PackedByteArray = PackedByteArray()
 
@@ -65,19 +78,41 @@ class _PipeTransport extends RefCounted:
 		var stderr_var: Variant = pipe_info.get("stderr")
 		if not (stdio_var is FileAccess):
 			return false
+		var new_pid: int = int(pipe_info.get("pid", -1))
 		_stdio = stdio_var
 		_stderr = stderr_var if stderr_var is FileAccess else null
-		_pid = int(pipe_info.get("pid", -1))
-		if _pid <= 0:
+		_proc_mutex.lock()
+		_pid = new_pid
+		_process_exited = (new_pid <= 0)
+		_kill_sent = false
+		_proc_mutex.unlock()
+		if new_pid <= 0:
 			close_pipes()
 			return false
 		return true
 
 	func get_pid() -> int:
-		return _pid
+		_proc_mutex.lock()
+		var pid_copy: int = _pid
+		_proc_mutex.unlock()
+		return pid_copy
+
+	func has_exited() -> bool:
+		_proc_mutex.lock()
+		var exited: bool = _pid > 0 and _process_exited
+		_proc_mutex.unlock()
+		return exited
 
 	func is_alive() -> bool:
-		return _pid > 0 and OS.is_process_running(_pid)
+		_proc_mutex.lock()
+		if _pid <= 0 or _process_exited:
+			_proc_mutex.unlock()
+			return false
+		var running: bool = OS.is_process_running(_pid)
+		if not running:
+			_process_exited = true
+		_proc_mutex.unlock()
+		return running
 
 	func write_line(json_text: String) -> bool:
 		if _stdio == null or not _stdio.is_open():
@@ -158,9 +193,42 @@ class _PipeTransport extends RefCounted:
 			return READ_OVERFLOW
 		return READ_PENDING
 
-	func kill_process() -> void:
-		if _pid > 0 and OS.is_process_running(_pid):
-			OS.kill(_pid)
+	func kill_process(wait_msec: int = 0) -> bool:
+		_proc_mutex.lock()
+		if _pid <= 0 or _process_exited:
+			_proc_mutex.unlock()
+			return true
+		if not OS.is_process_running(_pid):
+			_process_exited = true
+			_proc_mutex.unlock()
+			return true
+		if not _kill_sent:
+			_kill_sent = true
+			var kill_err: Error = OS.kill(_pid)
+			if kill_err == OK and OS.get_name() != "Windows":
+				# Unix の OS.kill は SIGKILL 後に waitpid で回収するため、
+				# 以後 OS.is_process_running / OS.kill を呼ぶと ECHILD エラーや PID 使い回しの原因になる。
+				_process_exited = true
+				_proc_mutex.unlock()
+				return true
+		if wait_msec <= 0:
+			if not OS.is_process_running(_pid):
+				_process_exited = true
+			var exited_fast: bool = _process_exited
+			_proc_mutex.unlock()
+			return exited_fast
+		var deadline: int = Time.get_ticks_msec() + wait_msec
+		while Time.get_ticks_msec() < deadline:
+			if not OS.is_process_running(_pid):
+				_process_exited = true
+				_proc_mutex.unlock()
+				return true
+			OS.delay_msec(5)
+		if not OS.is_process_running(_pid):
+			_process_exited = true
+		var exited_now: bool = _process_exited
+		_proc_mutex.unlock()
+		return exited_now
 
 	## 必ず thread.wait_to_finish() の後にメインスレッドから呼ぶこと。
 	func close_pipes() -> void:
@@ -216,8 +284,41 @@ func get_pid() -> int:
 
 
 func is_process_alive() -> bool:
-	var pid_copy: int = get_pid()
-	return pid_copy > 0 and OS.is_process_running(pid_copy)
+	_mutex.lock()
+	var transport: _PipeTransport = _transport
+	var exited: bool = _process_exited
+	_mutex.unlock()
+	if exited or transport == null:
+		return false
+	return transport.is_alive()
+
+
+func has_process_exited() -> bool:
+	_mutex.lock()
+	var transport: _PipeTransport = _transport
+	var exited: bool = _process_exited
+	_mutex.unlock()
+	if exited:
+		return true
+	if transport != null:
+		return transport.has_exited()
+	return false
+
+
+## 初期化の見張り上限（ミリ秒）を計算する。
+## runner.py は worker.py の起動待ち（SESSION_WORKER_STARTUP_TIMEOUT=15 秒）を init_timeout から
+## 除いているため、クライアント側の見張りにもその起動待ち上限と通信・起動の余裕を含める。
+static func compute_init_watchdog_msec(
+		init_timeout: float,
+		session_timeout: float = MAX_SESSION_TIMEOUT_SEC,
+		startup_allowance_sec: float = RUNNER_STARTUP_ALLOWANCE_SEC,
+		extra_sec: float = INIT_WATCHDOG_EXTRA_SEC) -> int:
+	var eff_init: float = clampf(init_timeout, MIN_INIT_TIMEOUT_SEC, MAX_INIT_TIMEOUT_SEC)
+	var eff_session: float = clampf(session_timeout, MIN_SESSION_TIMEOUT_SEC, MAX_SESSION_TIMEOUT_SEC)
+	var wait_sec: float = minf(eff_init, eff_session)
+	var allowance: float = maxf(0.0, startup_allowance_sec)
+	var extra: float = maxf(0.1, extra_sec)
+	return maxi(200, int(ceilf((allowance + wait_sec + extra) * 1000.0)))
 
 
 ## 常駐セッションを開始し、init リクエストを送る。結果は session_started シグナルで返る。
@@ -273,9 +374,13 @@ func start(code: String, options: Dictionary = {}) -> bool:
 		"--session",
 	])
 
-	var init_watchdog_msec: int = maxi(1000, int((init_timeout + INIT_WATCHDOG_EXTRA_SEC) * 1000.0))
-	var tick_watchdog_msec: int = maxi(500, int((tick_timeout + TICK_WATCHDOG_EXTRA_SEC) * 1000.0))
+	var init_watchdog_msec: int = compute_init_watchdog_msec(
+		init_timeout, session_timeout, startup_watchdog_sec, init_watchdog_extra_sec
+	)
+	var eff_tick_timeout: float = clampf(tick_timeout, MIN_TICK_TIMEOUT_SEC, MAX_TICK_TIMEOUT_SEC)
+	var tick_watchdog_msec: int = maxi(500, int(ceilf((eff_tick_timeout + TICK_WATCHDOG_EXTRA_SEC) * 1000.0)))
 
+	var new_transport := _PipeTransport.new()
 	_mutex.lock()
 	_stop_requested = false
 	_force_kill_requested = false
@@ -285,17 +390,28 @@ func start(code: String, options: Dictionary = {}) -> bool:
 	_has_pending_request = false
 	_pending_request = {}
 	_pid = -1
+	_process_exited = false
+	_transport = new_transport
 	_mutex.unlock()
 
 	_code_file_path = code_path
-	_transport = _PipeTransport.new()
 	_thread = Thread.new()
 	var start_err: Error = _thread.start(
 		_io_thread_main.bind(gen, python_path, args, init_req, init_watchdog_msec, tick_watchdog_msec)
 	)
 	if start_err != OK:
 		_thread = null
-		_cleanup_resources()
+		_mutex.lock()
+		_is_active = false
+		_is_ready = false
+		_in_flight = false
+		_transport = null
+		_mutex.unlock()
+		new_transport.close_pipes()
+		if _code_file_path != "":
+			if FileAccess.file_exists(_code_file_path):
+				DirAccess.remove_absolute(_code_file_path)
+			_code_file_path = ""
 		var thread_err: Dictionary = _make_response("init", -1,
 			_make_error("crash", "RunnerCrash", "通信スレッドを開始できませんでした。"))
 		_emit_started.call_deferred(gen, thread_err)
@@ -328,11 +444,11 @@ func stop(force_kill: bool = false) -> void:
 	_stop_requested = true
 	if force_kill:
 		_force_kill_requested = true
-	var pid_copy: int = _pid
+	var transport: _PipeTransport = _transport
 	_mutex.unlock()
 
-	if force_kill and pid_copy > 0 and OS.is_process_running(pid_copy):
-		OS.kill(pid_copy)
+	if force_kill and transport != null:
+		transport.kill_process(0)
 
 	_generation += 1
 	_reap_thread_and_cleanup()
@@ -347,29 +463,31 @@ func _reap_thread_and_cleanup() -> void:
 		_thread = null
 
 	_mutex.lock()
-	var pid_copy: int = _pid
+	var transport_to_close: _PipeTransport = _transport
+	_mutex.unlock()
+
+	var exited_confirmed: bool = false
+	if transport_to_close != null and transport_to_close.get_pid() > 0:
+		if transport_to_close.has_exited():
+			exited_confirmed = true
+		else:
+			exited_confirmed = transport_to_close.kill_process(KILL_WAIT_MSEC)
+
+	_mutex.lock()
 	_is_active = false
 	_is_ready = false
 	_in_flight = false
 	_has_pending_request = false
 	_pending_request = {}
 	_pid = -1
+	if exited_confirmed:
+		_process_exited = true
+	_transport = null
 	_mutex.unlock()
 
-	if pid_copy > 0 and OS.is_process_running(pid_copy):
-		OS.kill(pid_copy)
-		var kill_deadline: int = Time.get_ticks_msec() + KILL_WAIT_MSEC
-		while OS.is_process_running(pid_copy) and Time.get_ticks_msec() < kill_deadline:
-			OS.delay_msec(5)
-
-	_cleanup_resources()
-
-
-func _cleanup_resources() -> void:
 	# パイプの close は必ず wait_to_finish() 完了後にここで行う。
-	if _transport != null:
-		_transport.close_pipes()
-		_transport = null
+	if transport_to_close != null:
+		transport_to_close.close_pipes()
 	if _code_file_path != "":
 		if FileAccess.file_exists(_code_file_path):
 			DirAccess.remove_absolute(_code_file_path)
@@ -394,9 +512,11 @@ func _is_force_kill_requested() -> bool:
 
 func _io_thread_main(gen: int, p_python: String, p_args: PackedStringArray,
 		init_req: Dictionary, init_watchdog_msec: int, tick_watchdog_msec: int) -> void:
+	_mutex.lock()
 	var transport: _PipeTransport = _transport
+	_mutex.unlock()
 	if transport == null or not transport.open(p_python, p_args, USE_BLOCKING_PIPE):
-		_set_inactive()
+		_set_not_ready()
 		var not_found: Dictionary = _make_response("init", -1,
 			_make_error("crash", "PythonNotFound",
 				"Python を起動できませんでした（%s）。Python が入っているか確認してください。" % p_python))
@@ -404,22 +524,24 @@ func _io_thread_main(gen: int, p_python: String, p_args: PackedStringArray,
 		_emit_closed.call_deferred(gen, "start_failed")
 		return
 
+	var opened_pid: int = transport.get_pid()
 	_mutex.lock()
-	_pid = transport.get_pid()
+	_pid = opened_pid
+	_process_exited = false
 	var early_stop: bool = _stop_requested
 	_mutex.unlock()
 
 	if early_stop:
-		transport.kill_process()
-		_set_inactive()
+		transport.kill_process(KILL_WAIT_MSEC)
+		_set_not_ready()
 		_emit_closed.call_deferred(gen, "stopped")
 		return
 
 	# 1. init リクエスト送受信
 	var init_json: String = JSON.stringify(init_req)
 	if not transport.write_line(init_json):
-		transport.kill_process()
-		_set_inactive()
+		transport.kill_process(KILL_WAIT_MSEC)
+		_set_not_ready()
 		var write_fail: Dictionary = _make_response("init", -1,
 			_make_error("crash", "RunnerCrash", "初期化の依頼を送信できませんでした。"),
 			transport.get_stderr_tail().strip_edges())
@@ -430,13 +552,13 @@ func _io_thread_main(gen: int, p_python: String, p_args: PackedStringArray,
 	var init_resp: Dictionary = _wait_for_response(transport, init_watchdog_msec, "init", -1)
 	if _is_stop_requested():
 		_shutdown_process(transport)
-		_set_inactive()
+		_set_not_ready()
 		_emit_closed.call_deferred(gen, "stopped")
 		return
 
 	if not bool(init_resp.get("ok", false)):
 		_shutdown_process(transport)
-		_set_inactive()
+		_set_not_ready()
 		_emit_started.call_deferred(gen, init_resp)
 		_emit_closed.call_deferred(gen, "init_failed")
 		return
@@ -460,14 +582,14 @@ func _io_thread_main(gen: int, p_python: String, p_args: PackedStringArray,
 
 		if should_stop:
 			_shutdown_process(transport)
-			_set_inactive()
+			_set_not_ready()
 			_emit_closed.call_deferred(gen, "stopped")
 			return
 
 		if not has_req:
 			transport.drain_stderr()
 			if not transport.is_alive():
-				_set_inactive()
+				_set_not_ready()
 				_emit_closed.call_deferred(gen, "exited")
 				return
 			OS.delay_msec(1)
@@ -476,8 +598,8 @@ func _io_thread_main(gen: int, p_python: String, p_args: PackedStringArray,
 		var seq: int = int(req.get("seq", 0))
 		var req_json: String = JSON.stringify(req)
 		if not transport.write_line(req_json):
-			transport.kill_process()
-			_set_inactive()
+			transport.kill_process(KILL_WAIT_MSEC)
+			_set_not_ready()
 			var tick_write_err: Dictionary = _make_response("tick", seq,
 				_make_error("crash", "RunnerCrash", "ティックの依頼を送信できませんでした。"),
 				transport.get_stderr_tail().strip_edges())
@@ -488,13 +610,13 @@ func _io_thread_main(gen: int, p_python: String, p_args: PackedStringArray,
 		var tick_resp: Dictionary = _wait_for_response(transport, tick_watchdog_msec, "tick", seq)
 		if _is_stop_requested():
 			_shutdown_process(transport)
-			_set_inactive()
+			_set_not_ready()
 			_emit_closed.call_deferred(gen, "stopped")
 			return
 
 		if not bool(tick_resp.get("ok", false)):
 			_shutdown_process(transport)
-			_set_inactive()
+			_set_not_ready()
 			_emit_tick.call_deferred(gen, tick_resp)
 			_emit_closed.call_deferred(gen, "error")
 			return
@@ -521,13 +643,13 @@ func _wait_for_response(transport: _PipeTransport, watchdog_msec: int, op_name: 
 			if parser.parse(raw_text) == OK and parser.data is Dictionary:
 				var parsed: Dictionary = parser.data
 				return parsed
-			transport.kill_process()
+			transport.kill_process(KILL_WAIT_MSEC)
 			return _make_response(op_name, seq,
 				_make_error("crash", "RunnerCrash", "ランナーから不正な応答を受け取りました。"),
 				transport.get_stderr_tail().strip_edges(), Time.get_ticks_msec() - start_msec)
 
 		if read_status == _PipeTransport.READ_OVERFLOW:
-			transport.kill_process()
+			transport.kill_process(KILL_WAIT_MSEC)
 			return _make_response(op_name, seq,
 				_make_error("limit", "OutputLimit", "出力が多すぎるため実行を止めました。"),
 				transport.get_stderr_tail().strip_edges(), Time.get_ticks_msec() - start_msec, true)
@@ -540,7 +662,7 @@ func _wait_for_response(transport: _PipeTransport, watchdog_msec: int, op_name: 
 				detail, Time.get_ticks_msec() - start_msec)
 
 		if Time.get_ticks_msec() >= deadline:
-			transport.kill_process()
+			transport.kill_process(KILL_WAIT_MSEC)
 			return _make_response(op_name, seq,
 				_make_error("crash", "RunnerCrash", "実行プロセスからの応答が途絶えたため停止しました。"),
 				transport.get_stderr_tail().strip_edges(), Time.get_ticks_msec() - start_msec)
@@ -553,7 +675,7 @@ func _shutdown_process(transport: _PipeTransport) -> void:
 	if not transport.is_alive():
 		return
 	if _is_force_kill_requested():
-		transport.kill_process()
+		transport.kill_process(KILL_WAIT_MSEC)
 		return
 	var quit_json: String = JSON.stringify({"protocol": PROTOCOL, "op": "quit"})
 	transport.write_line(quit_json)
@@ -563,16 +685,18 @@ func _shutdown_process(transport: _PipeTransport) -> void:
 		if _is_force_kill_requested():
 			break
 		var status_code: int = transport.poll_read_line(dummy_line)
-		if status_code == _PipeTransport.READ_LINE or status_code == _PipeTransport.READ_EOF:
+		if status_code == _PipeTransport.READ_EOF:
 			break
+		if status_code == _PipeTransport.READ_LINE:
+			# quit 応答の後もプロセス終了（EOF）まで少し待つ
+			continue
 		OS.delay_msec(1)
-	if transport.is_alive():
-		transport.kill_process()
+	if not transport.has_exited():
+		transport.kill_process(KILL_WAIT_MSEC)
 
 
-func _set_inactive() -> void:
+func _set_not_ready() -> void:
 	_mutex.lock()
-	_is_active = false
 	_is_ready = false
 	_in_flight = false
 	_mutex.unlock()
