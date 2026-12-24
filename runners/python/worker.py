@@ -222,6 +222,8 @@ def _make_json_encoder(ensure_ascii: bool = True, allow_nan: bool = False):
         0x22: '\\"',
         0x5C: "\\\\",
     })
+    if ensure_ascii:
+        _ascii_code_table[0x7F] = "\\u007f"  # 標準の json と同じく DEL も符号化する
     _ascii_char_table = {chr(k): v for k, v in _ascii_code_table.items()}
     _hex4_fmt = "\\u%04x"
     _surrogate_fmt = "\\u%04x\\u%04x"
