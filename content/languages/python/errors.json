@@ -659,7 +659,7 @@
         },
         {
           "id": "modulo",
-          "match": "^(?:integer modulo by zero|float modulo)$",
+          "match": "^(?:integer|float) modulo by zero$",
           "cause": "% で 0 で割ったあまりを求めようとしています。",
           "fix": "割る数が 0 のときは % を使わないようにします。"
         },

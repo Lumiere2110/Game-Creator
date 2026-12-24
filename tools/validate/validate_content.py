@@ -31,7 +31,8 @@ import runner  # noqa: E402
 
 EXAMPLE_TIMEOUT = 5
 LESSON_KEYS = {"id", "title", "concepts", "review", "sections", "task", "quiz"}
-SECTION_KEYS = {"type", "body", "code", "stdin", "output", "error", "error_line"}
+TEXT_SECTION_KEYS = {"type", "body"}
+CODE_SECTION_KEYS = {"type", "code", "stdin", "output", "error", "error_line"}
 TASK_KEYS = {"prompt", "starter", "solution", "tests", "wrong_solutions"}
 QUIZ_KEYS = {"type", "question", "code", "stdin", "answer", "choices", "explanation", "verify_code"}
 REVIEW_STATUSES = {"unreviewed", "reviewed"}
@@ -91,15 +92,16 @@ def check_section(section: dict, report: Report, where: str) -> None:
     if not isinstance(section, dict):
         report.error(where, "辞書ではありません")
         return
-    warn_unknown(section, SECTION_KEYS, report, where)
     kind = section.get("type")
     if kind == "text":
+        warn_unknown(section, TEXT_SECTION_KEYS, report, where)
         if not is_text(section.get("body")):
             report.error(where, "text には body（文章）が必要です")
         return
     if kind != "code":
         report.error(where, f"type は text か code にしてください（{kind!r}）")
         return
+    warn_unknown(section, CODE_SECTION_KEYS, report, where)
     if not is_text(section.get("code")):
         report.error(where, "code がありません")
         return
@@ -189,6 +191,8 @@ def check_task(task: dict, lesson_dir: Path, report: Report, where: str) -> None
         if not isinstance(wrong, dict) or not require(wrong, ["file", "why", "fails"], report, wwhere):
             continue
         warn_unknown(wrong, {"file", "why", "fails"}, report, wwhere)
+        if not is_text(wrong["why"]):
+            report.error(wwhere, "why（間違いの理由）が空です")
         expected = set(wrong["fails"]) if isinstance(wrong["fails"], list) else set()
         if not expected:
             report.error(wwhere, "fails（落ちるはずのテスト名）を1つ以上書いてください")
@@ -244,7 +248,7 @@ def check_quiz(item: dict, report: Report, where: str) -> None:
         if "verify_code" not in item:
             report.warn(where, "選択問題の答えをコードで確かめていません（verify_code がない）。人の目で確認してください")
             return
-        result = runner.run_code(item["verify_code"], EXAMPLE_TIMEOUT)
+        result = runner.run_code(item["verify_code"], EXAMPLE_TIMEOUT, stdin=item.get("stdin", ""))
         report.verified += 1
         output = grader.normalize_output(result.get("stdout", ""))
         matches = [i for i, choice in enumerate(choices) if grader.normalize_output(choice) == output]

@@ -310,40 +310,182 @@ def literal(text: str, what: str) -> object:
         raise ValueError(f"教材の {what} を読めません: {text!r}") from exc
 
 
+def make_values_equal():
+    """2つの値が、タプル・リスト・辞書・集合の中身も含めて型と値が同じかを比べる関数を返す。
+
+    循環参照や深い入れ子でも RecursionError で落ちないよう、明示的なスタックと訪問済みペアで反復比較する。
+    監査フックと同様に、参照する組み込み関数・型・メソッドはすべてクロージャに束縛し、
+    プレイヤーのコードによる builtins 等の書き換えで採点比較が無効化されないようにする。
+    """
+    _type = type
+    _len = len
+    _id = id
+    _list = list
+    _tuple = tuple
+    _dict = dict
+    _set = set
+    _frozenset = frozenset
+    _zip = zip
+    _bool = bool
+    _Exception = Exception
+    _missing = object()
+    _seq_types = (_list, _tuple)
+    _set_types = (_set, _frozenset)
+    _dict_items = dict.items
+    _dict_pop = dict.pop
+    _list_append = list.append
+    _list_extend = list.extend
+    _list_pop = list.pop
+    _set_add = set.add
+
+    def values_equal(actual: object, expected: object) -> bool:
+        stack = [(actual, expected)]
+        seen = _set()
+        while stack:
+            a, e = _list_pop(stack)
+            ta = _type(a)
+            if ta is not _type(e):
+                return False
+            if ta in _seq_types:
+                pair = (_id(a), _id(e))
+                if pair in seen:
+                    continue
+                _set_add(seen, pair)
+                if _len(a) != _len(e):
+                    return False
+                _list_extend(stack, _zip(a, e))
+            elif ta is _dict:
+                pair = (_id(a), _id(e))
+                if pair in seen:
+                    continue
+                _set_add(seen, pair)
+                if _len(a) != _len(e):
+                    return False
+                expected_key_types = {_type(ek) for ek in e}
+                expected_key_map = {ek: ek for ek in e}
+                for ak, av in _list(_dict_items(a)):
+                    if _type(ak) not in expected_key_types:
+                        return False
+                    try:
+                        ek = _dict_pop(expected_key_map, ak, _missing)
+                    except _Exception:
+                        return False
+                    if ek is _missing:
+                        return False
+                    _list_append(stack, (ak, ek))
+                    _list_append(stack, (av, e[ek]))
+            elif ta in _set_types:
+                pair = (_id(a), _id(e))
+                if pair in seen:
+                    continue
+                _set_add(seen, pair)
+                if _len(a) != _len(e):
+                    return False
+                expected_elem_types = {_type(ee) for ee in e}
+                expected_elem_map = {ee: ee for ee in e}
+                for ae in _list(a):
+                    if _type(ae) not in expected_elem_types:
+                        return False
+                    try:
+                        ee = _dict_pop(expected_elem_map, ae, _missing)
+                    except _Exception:
+                        return False
+                    if ee is _missing:
+                        return False
+                    _list_append(stack, (ae, ee))
+            else:
+                try:
+                    same = _bool(a == e)
+                except _Exception:
+                    return False
+                if not same:
+                    return False
+        return True
+
+    return values_equal
+
+
+values_equal = make_values_equal()
+
+
+def _make_safe_repr():
+    """返り値を表示用文字列にする関数を返す（深い入れ子や壊れた __repr__ でも落ちない）。"""
+    _repr = repr
+    _type = type
+    _RecursionError = RecursionError
+    _Exception = Exception
+
+    def safe_repr(value: object) -> str:
+        try:
+            return _repr(value)[:2000]
+        except _RecursionError:
+            return f"<{_type(value).__name__}（入れ子が深すぎるため省略）>"
+        except _Exception:
+            return f"<{_type(value).__name__}（表示できません）>"
+
+    return safe_repr
+
+
+def _make_check_runner(checks: list):
+    """採点用のチェックを事前解釈し、プレイヤーの関数を呼んで採点する関数を返す。
+
+    args / expect の literal_eval と出力ストリームの作成はプレイヤーのコードを実行する前に済ませ、
+    比較に使う組み込み関数・型・メソッドもすべてクロージャに束縛することで、
+    プレイヤーによる builtins や ast の書き換えで採点が壊れないようにする。
+    """
+    parsed = []
+    for check in checks:
+        args_text = check.get("args", "").strip()
+        args = literal(f"({args_text},)", "args") if args_text else ()
+        expected = literal(check["expect"], "expect")
+        parsed.append((check["call"], args, expected, make_capped_output(), make_capped_output()))
+
+    _callable = callable
+    _redirect_stdout = contextlib.redirect_stdout
+    _redirect_stderr = contextlib.redirect_stderr
+    _describe_error = describe_error
+    _values_equal = make_values_equal()
+    _safe_repr = _make_safe_repr()
+    _filename = FILENAME
+    _BaseException = BaseException
+    _dict_get = dict.get
+    _list_append = list.append
+
+    def run_checks_bound(namespace: dict) -> list:
+        results = []
+        for call_name, args, expected, (out, read_out), (err, read_err) in parsed:
+            entry = {"call": call_name, "passed": False, "actual": None,
+                     "stdout": "", "stderr": "", "truncated": False, "error": None}
+            _list_append(results, entry)
+            function = _dict_get(namespace, call_name)
+            if not _callable(function):
+                entry["error"] = {"kind": "grading", "name": "MissingFunction",
+                                  "message": f"関数 {call_name} が見つかりません。名前とつづりを確認してください。",
+                                  "file": _filename, "line": None, "column": None, "traceback": []}
+                continue
+            try:
+                with _redirect_stdout(out), _redirect_stderr(err):
+                    actual = function(*args)
+                    entry["actual"] = _safe_repr(actual)
+                    entry["passed"] = _values_equal(actual, expected)
+            except _BaseException as exc:  # プレイヤーの関数のエラーも採点の結果として返す
+                entry["error"] = _describe_error(exc)
+            entry["stdout"], out_truncated = read_out()
+            entry["stderr"], err_truncated = read_err()
+            entry["truncated"] = out_truncated or err_truncated
+        return results
+
+    return run_checks_bound
+
+
 def run_checks(namespace: dict, checks: list) -> list:
     """プレイヤーの関数を呼んで、返した値を期待した値と比べる。
 
     check: {"call": 関数名, "args": "1, 2", "expect": "(1, 2)"}
-    一致の条件：型が同じで、== が True。3 と 3.0、(1, 2) と [1, 2] は別物として扱う。
+    一致の条件：タプル・リスト・辞書・集合の中身も含めて再帰的に型が同じで値が一致。
+    3 と 3.0、(1, 2) と [1, 2]、(3, 4) と (3.0, 4.0) は別物として扱う。
     """
-    results = []
-    for check in checks:
-        entry = {"call": check["call"], "passed": False, "actual": None,
-                 "stdout": "", "stderr": "", "truncated": False, "error": None}
-        results.append(entry)
-        args_text = check.get("args", "").strip()
-        args = literal(f"({args_text},)", "args") if args_text else ()
-        expected = literal(check["expect"], "expect")
-        function = namespace.get(check["call"])
-        if not callable(function):
-            entry["error"] = {"kind": "grading", "name": "MissingFunction",
-                              "message": f"関数 {check['call']} が見つかりません。名前とつづりを確認してください。",
-                              "file": FILENAME, "line": None, "column": None, "traceback": []}
-            continue
-        out, read_out = make_capped_output()
-        err, read_err = make_capped_output()
-        try:
-            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                actual = function(*args)
-        except BaseException as exc:  # プレイヤーの関数のエラーも採点の結果として返す
-            entry["error"] = describe_error(exc)
-        else:
-            entry["actual"] = repr(actual)[:2000]
-            entry["passed"] = type(actual) is type(expected) and actual == expected
-        entry["stdout"], out_truncated = read_out()
-        entry["stderr"], err_truncated = read_err()
-        entry["truncated"] = out_truncated or err_truncated
-    return results
+    return _make_check_runner(checks)(namespace)
 
 
 def run(source: str, checks: list | None = None, grading: bool = False,
@@ -359,6 +501,16 @@ def run(source: str, checks: list | None = None, grading: bool = False,
         result.update(ok=False, error=describe_error(exc))
         return result
 
+    check_runner = _make_check_runner(checks) if checks else None
+    _any = any
+    _isinstance = isinstance
+    _exit_code_types = (int, type(None))
+    _str = str
+    _SystemExit = SystemExit
+    _BaseException = BaseException
+    _describe_error = describe_error
+    _dict_get = dict.get
+
     player_builtins = dict(vars(builtins))
     player_builtins["__import__"] = _make_safe_import()
     if grading:
@@ -370,13 +522,13 @@ def run(source: str, checks: list | None = None, grading: bool = False,
     try:
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             exec(code, namespace)
-    except SystemExit as exc:
-        result["exit_code"] = exc.code if isinstance(exc.code, (int, type(None))) else str(exc.code)
-    except BaseException as exc:  # プレイヤーのコードのエラーはすべて結果として返す
-        result.update(ok=False, error=describe_error(exc))
-    if checks and result["ok"]:
-        result["checks"] = run_checks(namespace, checks)
-        if any(check.get("truncated") for check in result["checks"]):
+    except _SystemExit as exc:
+        result["exit_code"] = exc.code if _isinstance(exc.code, _exit_code_types) else _str(exc.code)
+    except _BaseException as exc:  # プレイヤーのコードのエラーはすべて結果として返す
+        result.update(ok=False, error=_describe_error(exc))
+    if check_runner is not None and result["ok"]:
+        result["checks"] = check_runner(namespace)
+        if _any(_dict_get(check, "truncated") for check in result["checks"]):
             result["truncated"] = True
 
     for key, reader in (("stdout", read_out), ("stderr", read_err)):

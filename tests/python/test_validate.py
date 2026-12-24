@@ -146,6 +146,38 @@ class BrokenContentTest(unittest.TestCase):
         self.content.save(lesson)
         self.assertFinds("知らない項目")
 
+    def test_text_section_rejects_code_keys(self):
+        lesson = self.content.lesson()
+        lesson["sections"][0]["output"] = "GAME START\n"
+        self.content.save(lesson)
+        self.assertFinds("知らない項目")
+
+    def test_code_section_rejects_body_key(self):
+        lesson = self.content.lesson()
+        lesson["sections"][1]["body"] = "余分な文章"
+        self.content.save(lesson)
+        self.assertFinds("知らない項目")
+
+    def test_wrong_solution_with_empty_why(self):
+        lesson = self.content.lesson()
+        lesson["task"]["wrong_solutions"][0]["why"] = "   "
+        self.content.save(lesson)
+        self.assertFinds("why")
+
+    def test_choice_verify_code_uses_stdin(self):
+        lesson = self.content.lesson()
+        lesson["quiz"].append({
+            "type": "choice",
+            "question": "入力に 5 を入れたときの出力は？",
+            "choices": ["5\n6", "5\n5"],
+            "answer": 0,
+            "stdin": "5\n",
+            "verify_code": "n = int(input())\nprint(n + 1)\n",
+            "explanation": "input() で 5 を読み、n + 1 で 6 が出ます。",
+        })
+        self.content.save(lesson)
+        self.assertEqual(self.content.errors(), [])
+
     def test_bad_test_case(self):
         lesson = self.content.lesson()
         lesson["task"]["tests"][0]["stdout"] = 5

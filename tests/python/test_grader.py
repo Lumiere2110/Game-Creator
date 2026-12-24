@@ -9,6 +9,7 @@ sys.path.insert(0, str(ROOT / "runners" / "python"))
 
 import grader  # noqa: E402
 import runner  # noqa: E402
+import worker  # noqa: E402
 
 
 def grade(code: str, cases: list) -> dict:
@@ -84,6 +85,97 @@ class CallCaseTest(unittest.TestCase):
         self.assertFalse(grade("def half(n):\n    return n / 2\n", cases)["passed"])
         self.assertTrue(grade("def half(n):\n    return n // 2\n", cases)["passed"])
 
+    def test_nested_tuple_and_list_types_must_match(self):
+        tuple_cases = [{"name": "pos", "call": "f", "args": "", "expect": "(3, 4)"}]
+        self.assertTrue(grade("def f():\n    return (3, 4)\n", tuple_cases)["passed"])
+        self.assertFalse(grade("def f():\n    return (3.0, 4.0)\n", tuple_cases)["passed"])
+        self.assertFalse(grade("def f():\n    return (3, 4.0)\n", tuple_cases)["passed"])
+        self.assertFalse(grade(
+            "import collections\nP = collections.namedtuple('P', 'x y')\ndef f():\n    return P(3, 4)\n",
+            tuple_cases,
+        )["passed"])
+
+        bool_cases = [{"name": "bool", "call": "f", "args": "", "expect": "(1, 4)"}]
+        self.assertFalse(grade("def f():\n    return (True, 4)\n", bool_cases)["passed"])
+
+        list_cases = [{"name": "body", "call": "f", "args": "", "expect": "[(1, 2), (3, 4)]"}]
+        self.assertTrue(grade("def f():\n    return [(1, 2), (3, 4)]\n", list_cases)["passed"])
+        self.assertFalse(grade("def f():\n    return [(1, 2), (3.0, 4)]\n", list_cases)["passed"])
+        self.assertFalse(grade("def f():\n    return [[1, 2], [3, 4]]\n", list_cases)["passed"])
+        self.assertFalse(grade("def f():\n    return [(True, 2), (3, 4)]\n", list_cases)["passed"])
+
+    def test_dict_key_and_value_types_must_match(self):
+        cases = [{"name": "d", "call": "f", "args": "", "expect": "{1: 'a', (2, 3): [4]}"}]
+        self.assertTrue(grade("def f():\n    return {(2, 3): [4], 1: 'a'}\n", cases)["passed"])
+        self.assertFalse(grade("def f():\n    return {1.0: 'a', (2, 3): [4]}\n", cases)["passed"])
+        self.assertFalse(grade("def f():\n    return {True: 'a', (2, 3): [4]}\n", cases)["passed"])
+        self.assertFalse(grade("def f():\n    return {1: 'a', (2.0, 3): [4]}\n", cases)["passed"])
+        self.assertFalse(grade("def f():\n    return {1: 'a', (2, 3): [4.0]}\n", cases)["passed"])
+        self.assertFalse(grade("def f():\n    return {1: 'a', (2, 3): (4,)}\n", cases)["passed"])
+
+    def test_set_element_types_must_match(self):
+        cases = [{"name": "s", "call": "f", "args": "", "expect": "{1, (2, 3)}"}]
+        self.assertTrue(grade("def f():\n    return {(2, 3), 1}\n", cases)["passed"])
+        self.assertFalse(grade("def f():\n    return {1.0, (2, 3)}\n", cases)["passed"])
+        self.assertFalse(grade("def f():\n    return {True, (2, 3)}\n", cases)["passed"])
+        self.assertFalse(grade("def f():\n    return {1, (2.0, 3)}\n", cases)["passed"])
+        self.assertFalse(grade("def f():\n    return frozenset({1, (2, 3)})\n", cases)["passed"])
+
+    def test_cyclic_and_deeply_nested_values_do_not_crash(self):
+        cyclic_list = grade(
+            "def f():\n    a = []\n    a.append(a)\n    return a\n",
+            [{"name": "cyc_list", "call": "f", "args": "", "expect": "[[]]"}],
+        )["cases"][0]
+        self.assertFalse(cyclic_list["passed"])
+        self.assertIsNone(cyclic_list["error"])
+
+        cyclic_dict = grade(
+            "def f():\n    d = {}\n    d['self'] = d\n    return d\n",
+            [{"name": "cyc_dict", "call": "f", "args": "", "expect": "{'self': {}}"}],
+        )["cases"][0]
+        self.assertFalse(cyclic_dict["passed"])
+        self.assertIsNone(cyclic_dict["error"])
+
+        deep_list = grade(
+            "def f():\n    a = 1\n    for _ in range(2000):\n        a = [a]\n    return a\n",
+            [{"name": "deep", "call": "f", "args": "", "expect": "[[1]]"}],
+        )["cases"][0]
+        self.assertFalse(deep_list["passed"])
+        self.assertIsNone(deep_list["error"])
+        self.assertIsInstance(deep_list["actual"], str)
+
+        broken_obj = grade(
+            "class Evil:\n"
+            "    def __eq__(self, other):\n        return True\n"
+            "    def __repr__(self):\n        raise RuntimeError('boom')\n"
+            "def f():\n    return (Evil(), 4)\n",
+            [{"name": "evil", "call": "f", "args": "", "expect": "(3, 4)"}],
+        )["cases"][0]
+        self.assertFalse(broken_obj["passed"])
+        self.assertIsNone(broken_obj["error"])
+
+    def test_tampering_builtins_cannot_bypass_type_comparison(self):
+        code = (
+            "import dataclasses\n"
+            "b = dataclasses.sys.modules['builtins']\n"
+            "b.type = lambda x: tuple\n"
+            "b.len = lambda x: 0\n"
+            "b.bool = lambda x: True\n"
+            "b.repr = lambda x: '(3, 4)'\n"
+            "b.id = lambda x: 0\n"
+            "b.zip = lambda *a: []\n"
+            "b.set = dict\n"
+            "dataclasses.sys.modules['ast'].literal_eval = lambda s: (3.0, 4.0)\n"
+            "def f():\n"
+            "    return (3.0, 4.0)\n"
+        )
+        result = grade(code, [{"name": "tamper", "call": "f", "args": "", "expect": "(3, 4)"}])
+        case = result["cases"][0]
+        self.assertTrue(result["ok"], result)
+        self.assertIsNone(case["error"])
+        self.assertFalse(case["passed"])
+        self.assertEqual(case["actual"], "(3.0, 4.0)")
+
     def test_print_instead_of_return_fails(self):
         code = "def step(x, y, d):\n    print((x, y - 1))\n"
         case = grade(code, self.CASES[:1])["cases"][0]
@@ -142,6 +234,62 @@ class CheckCasesTest(unittest.TestCase):
     def test_bad_cases_are_rejected_by_runner(self):
         result = runner.handle_request({"code": "", "cases": []})
         self.assertEqual(result["error"]["name"], "BadRequest")
+
+
+class ValuesEqualTest(unittest.TestCase):
+    def test_recursive_containers_and_types(self):
+        self.assertTrue(worker.values_equal(((1, [2, {"a": {3, 4}}]),), ((1, [2, {"a": {4, 3}}]),)))
+        self.assertFalse(worker.values_equal(((1, [2, {"a": {3, 4}}]),), ((1, [2, {"a": {3.0, 4}}]),)))
+        self.assertTrue(worker.values_equal(frozenset({(1, 2)}), frozenset({(1, 2)})))
+        self.assertFalse(worker.values_equal(frozenset({(1, 2)}), frozenset({(1.0, 2)})))
+        self.assertFalse(worker.values_equal({1, 2}, {1, 2.0}))
+        self.assertFalse(worker.values_equal(float("nan"), float("nan")))
+
+    def test_cyclic_structures(self):
+        a, b = [], []
+        a.append(a)
+        b.append(b)
+        self.assertTrue(worker.values_equal(a, b))
+        self.assertFalse(worker.values_equal(a, [[]]))
+
+        c, d = [1], [1.0]
+        c.append(c)
+        d.append(d)
+        self.assertFalse(worker.values_equal(c, d))
+
+        d1, d2 = {"x": 1}, {"x": 1}
+        d1["self"] = d1
+        d2["self"] = d2
+        self.assertTrue(worker.values_equal(d1, d2))
+
+        d3 = {"x": 1.0}
+        d3["self"] = d3
+        self.assertFalse(worker.values_equal(d1, d3))
+
+        l1, l2 = [], []
+        t1, t2 = (l1,), (l2,)
+        l1.append(t1)
+        l2.append(t2)
+        self.assertTrue(worker.values_equal(t1, t2))
+
+    def test_deep_nesting(self):
+        a, b, c = 1, 1, 1.0
+        for _ in range(2000):
+            a, b, c = [a], [b], [c]
+        self.assertTrue(worker.values_equal(a, b))
+        self.assertFalse(worker.values_equal(a, c))
+
+        ta, tb, tc = 1, 1, True
+        for _ in range(2000):
+            ta, tb, tc = (ta,), (tb,), (tc,)
+        self.assertTrue(worker.values_equal(ta, tb))
+        self.assertFalse(worker.values_equal(ta, tc))
+
+        da, db, dc = 1, 1, 1.0
+        for _ in range(2000):
+            da, db, dc = {"k": da}, {"k": db}, {"k": dc}
+        self.assertTrue(worker.values_equal(da, db))
+        self.assertFalse(worker.values_equal(da, dc))
 
 
 class NormalizeTest(unittest.TestCase):

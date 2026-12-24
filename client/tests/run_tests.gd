@@ -321,18 +321,32 @@ func _test_lesson_grading() -> void:
 	root.add_child(screen)
 	await process_frame
 
+	var task: Dictionary = lesson.get("task", {})
+	var tests: Array = task.get("tests", [])
+	var first_test: Dictionary = tests[0] if not tests.is_empty() and tests[0] is Dictionary else {}
+	var first_expect := str(first_test.get("expect", ""))
+	var swapped_fails: Array = []
+	for wrong_variant in task.get("wrong_solutions", []):
+		var wrong: Dictionary = wrong_variant
+		if str(wrong.get("file", "")) == "wrong_swapped.py":
+			swapped_fails = wrong.get("fails", [])
+			break
+	var first_swapped_fail: String = str(swapped_fails[0]) if not swapped_fails.is_empty() else ""
+
 	screen.grade_code()
 	var result: Dictionary = await screen.run_finished
 	_check(result.get("mode") == "grade" and result.get("passed") == false, "最初のコードは合格しない")
-	_check("採点：0 / 5 件合格" in screen.test_view.get_parsed_text(), "合格数が表示される")
-	_check("期待した値：(5, 4)" in screen.test_view.get_parsed_text(), "期待した値が表示される")
+	_check(tests.size() > 0 and ("採点：0 / %d 件合格" % tests.size()) in screen.test_view.get_parsed_text(), "合格数が表示される")
+	_check(first_expect != "" and ("期待した値：" + first_expect) in screen.test_view.get_parsed_text(), "期待した値が表示される")
 	_check("返した値：None" in screen.test_view.get_parsed_text(), "返した値が表示される")
 
 	screen.editor.text = _read_lesson_file("l05-functions", "wrong_swapped.py")
 	screen.grade_code()
 	result = await screen.run_finished
-	_check(int(result.get("passed_count", 0)) == 3, "間違えたところだけ不合格になる")
-	_check("✗ 上に進む" in screen.test_view.get_parsed_text(), "不合格のテスト名が表示される")
+	_check(not swapped_fails.is_empty() and int(result.get("passed_count", 0)) == tests.size() - swapped_fails.size(),
+		"間違えたところだけ不合格になる")
+	_check(first_swapped_fail != "" and ("✗ " + first_swapped_fail) in screen.test_view.get_parsed_text(),
+		"不合格のテスト名が表示される")
 
 	screen.editor.text = "def next_position(x, y, direction):\n    return (x, y) + direction\n"
 	screen.grade_code()
