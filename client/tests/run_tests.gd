@@ -435,90 +435,135 @@ func _test_error_help() -> void:
 
 	# Godot の正規表現（PCRE2）でも、検証ツール（Python の re）と同じエラー・パターンに当たるか、実際に動かして確かめる
 	var runner := RunnerClient.new()
+	var total_examples := 0
+	var total_pattern_examples := 0
 	var checked := 0
 	var pattern_checked := 0
 	var mismatches := PackedStringArray()
 	for entry_variant in catalog.get("errors", []):
 		var entry: Dictionary = entry_variant
 		var entry_name := str(entry.get("name", ""))
+		var entry_kind := str(entry.get("kind", ""))
 		for example_variant in entry.get("examples", []):
 			var example: Dictionary = example_variant
+			total_examples += 1
+			var expected_pattern := str(example.get("pattern", ""))
+			if expected_pattern != "":
+				total_pattern_examples += 1
+			var label: String = "%s(%s)" % [entry_name, expected_pattern] if expected_pattern != "" else entry_name
+			var mode: String = str(example.get("mode", "run"))
+			if mode == "":
+				mode = "run"
 			var result: Dictionary = {}
-			if str(example.get("mode", "")) == "session":
+			if mode == "session":
 				result = await _run_session_error_example(example)
-			else:
+			elif mode == "run":
 				var req: Dictionary = {
 					"code": str(example.get("code", "")),
 					"stdin": str(example.get("stdin", "")),
 					"timeout": example.get("timeout", 5),
 				}
 				result = runner.run(req)
+			else:
+				mismatches.append("%s: 未知の mode (%s)" % [label, mode])
+				continue
 			var error_variant: Variant = result.get("error")
 			if not error_variant is Dictionary:
-				mismatches.append("%s: エラーにならず" % entry_name)
+				mismatches.append("%s: エラーにならず" % label)
 				continue
 			var error: Dictionary = error_variant
 			var resolved := help.resolve(error)
 			checked += 1
-			var expected_pattern := str(example.get("pattern", ""))
 			if expected_pattern != "":
 				pattern_checked += 1
+			var expected_kind := str(example.get("kind", entry_kind))
 			if str(error.get("name", "")) != entry_name:
-				mismatches.append("%s: 実際のエラー名が違う → %s" % [entry_name, str(error.get("name", ""))])
+				mismatches.append("%s: 実際のエラー名が違う → %s" % [label, str(error.get("name", ""))])
+			elif str(error.get("kind", "")) != expected_kind:
+				mismatches.append("%s: kind が違う → %s" % [label, str(error.get("kind", ""))])
 			elif str(resolved.get("pattern_id", "")) != expected_pattern:
-				mismatches.append("%s: %s → %s" % [entry_name, str(error.get("message", "")), str(resolved.get("pattern_id", ""))])
-	_check(pattern_checked >= 20 and checked >= pattern_checked and mismatches.is_empty(),
-		"全例（%d 件、うちパターン %d 件）が Godot でも実際のエラー・パターンに当たる %s" % [checked, pattern_checked, str(mismatches)])
+				mismatches.append("%s: %s → %s" % [label, str(error.get("message", "")), str(resolved.get("pattern_id", ""))])
+	_check(total_examples > 0 and checked == total_examples
+		and pattern_checked == total_pattern_examples
+		and pattern_checked >= 20 and mismatches.is_empty(),
+		"全例（%d / %d 件、うちパターン %d / %d 件）が Godot でも実際のエラー・パターンに当たる %s" % [
+			checked, total_examples, pattern_checked, total_pattern_examples, str(mismatches)
+		])
 
 
+const SESSION_SAMPLE_STATE := {
+	"width": 20,
+	"height": 15,
+	"tick": 0,
+	"score": 0,
+	"direction": "right",
+	"head": [10, 7],
+	"body": [[10, 7], [9, 7], [8, 7]],
+	"target": [14, 7],
+	"obstacles": [],
+	"input": null,
+}
+
+
+## tools/validate/validate_content.py（runner.run_session_sample）と同じ条件で、
+## mode: "session" のエラー例を init → 必要なら 1 ティック（seq=0）実行する。
 func _run_session_error_example(example: Dictionary) -> Dictionary:
 	var session := GameRunnerSession.new()
-	var box: Dictionary = {"started": false, "start_resp": {}, "tick_resp": {}, "tick_count": 0}
+	var box: Dictionary = {
+		"started": false,
+		"start_resp": {},
+		"tick_done": false,
+		"tick_resp": {},
+		"closed": false,
+		"close_reason": "",
+	}
 	session.session_started.connect(func(resp: Dictionary) -> void:
 		box["started"] = true
 		box["start_resp"] = resp
 	)
 	session.tick_received.connect(func(resp: Dictionary) -> void:
+		box["tick_done"] = true
 		box["tick_resp"] = resp
-		box["tick_count"] = int(box["tick_count"]) + 1
 	)
+	session.session_closed.connect(func(reason: String) -> void:
+		box["closed"] = true
+		box["close_reason"] = reason
+	)
+	var init_timeout: float = float(example.get("init_timeout", 2.0))
+	var tick_timeout: float = float(example.get("tick_timeout", 0.2))
+	var session_timeout: float = float(example.get("session_timeout", 300.0))
 	var opts: Dictionary = {
 		"entry": str(example.get("entry", "update")),
-		"init_timeout": float(example.get("init_timeout", 2.0)),
-		"tick_timeout": float(example.get("tick_timeout", example.get("timeout", 0.3))),
-		"session_timeout": float(example.get("session_timeout", 5.0)),
+		"init_timeout": init_timeout,
+		"tick_timeout": tick_timeout,
+		"session_timeout": session_timeout,
 	}
+	var init_wait_msec: int = GameRunnerSession.compute_init_watchdog_msec(init_timeout, session_timeout) + 2000
 	session.start(str(example.get("code", "")), opts)
-	var started_ok: bool = await _await_condition(func() -> bool: return bool(box["started"]), 8000)
-	if not started_ok:
+	var started_ok: bool = await _await_condition(
+		func() -> bool: return bool(box["started"]) or bool(box["closed"]),
+		init_wait_msec
+	)
+	if not started_ok or not bool(box["started"]):
 		session.stop(true)
-		return RunnerClient.error_result("crash", "TestTimeout", "session init timed out")
+		return RunnerClient.error_result("crash", "TestTimeout", "session init timed out (%s)" % str(box["close_reason"]))
 	var start_resp: Dictionary = box["start_resp"]
 	if not bool(start_resp.get("ok", false)):
 		session.stop(true)
 		return start_resp
-	var sample_game := SnakeGame.new()
-	var deadline: int = Time.get_ticks_msec() + 8000
-	var seq: int = 0
-	while Time.get_ticks_msec() < deadline and seq < 5000:
-		var prev_count: int = int(box["tick_count"])
-		if not session.send_tick(seq, sample_game.build_state(null)):
-			break
-		var got_tick: bool = await _await_condition(
-			func() -> bool: return int(box["tick_count"]) > prev_count or not session.is_active(),
-			4000
-		)
-		if not got_tick:
-			break
-		if int(box["tick_count"]) > prev_count:
-			var tick_resp: Dictionary = box["tick_resp"]
-			if not bool(tick_resp.get("ok", false)):
-				session.stop(true)
-				return tick_resp
-		seq += 1
+	if not session.send_tick(0, SESSION_SAMPLE_STATE.duplicate(true)):
+		session.stop(true)
+		return RunnerClient.error_result("crash", "TestError", "failed to send tick 0")
+	var tick_wait_msec: int = maxi(4000, int(ceilf((tick_timeout + GameRunnerSession.TICK_WATCHDOG_EXTRA_SEC) * 1000.0)) + 2000)
+	var got_tick: bool = await _await_condition(
+		func() -> bool: return bool(box["tick_done"]) or bool(box["closed"]),
+		tick_wait_msec
+	)
 	session.stop(true)
-	var last_tick: Dictionary = box["tick_resp"]
-	return last_tick if not last_tick.is_empty() else start_resp
+	if not got_tick or not bool(box["tick_done"]):
+		return RunnerClient.error_result("crash", "TestTimeout", "session tick timed out (%s)" % str(box["close_reason"]))
+	var tick_resp: Dictionary = box["tick_resp"]
+	return tick_resp
 
 
 func _test_error_panel() -> void:
@@ -917,12 +962,12 @@ func _test_game_runner_session() -> void:
 
 	var stateful_code := "count = 0\ndef update(state):\n    global count\n    count += 1\n    assert isinstance(state['head'], tuple)\n    print(f'ティック:{count}')\n    return 'right'\n"
 	session.start(stateful_code, {"init_timeout": 3.0, "tick_timeout": 0.5})
-	var init_ok: bool = await _await_condition(func() -> bool: return bool(box["started"]), 8000)
+	var init_ok: bool = await _await_condition(func() -> bool: return bool(box["started"]), 20000)
 	var start_resp: Dictionary = box["start_resp"]
 	_check(init_ok and bool(start_resp.get("ok", false)),
 		"常駐セッションを開始できる: " + str(start_resp.get("error")))
 	var pid: int = session.get_pid()
-	_check(pid > 0 and OS.is_process_running(pid), "常駐ランナーのプロセスが起動している")
+	_check(pid > 0 and session.is_process_alive(), "常駐ランナーのプロセスが起動している")
 
 	var sample_game := SnakeGame.new()
 	for i: int in range(3):
@@ -941,8 +986,87 @@ func _test_game_runner_session() -> void:
 				"tick %d で状態維持・日本語出力・action が返る" % i)
 
 	session.stop()
-	_check(not session.is_active() and (pid <= 0 or not OS.is_process_running(pid)),
+	_check(not session.is_active() and pid > 0 and session.has_process_exited() and not session.is_process_alive(),
 		"stop() 後にプロセスが終了している")
+	# 終了確認後に再度 stop() や is_process_alive() を呼んでも安全（終了済み PID へ再アクセスしない）
+	session.stop(true)
+	_check(session.has_process_exited() and not session.is_process_alive(),
+		"終了確認後の再 stop() / is_process_alive() でも安全に終了済みを返す")
+
+	# 初期化の見張り上限が runner.py の起動待ち（15秒）と矛盾せず、かつ上限で頭打ちになる
+	var default_watchdog: int = GameRunnerSession.compute_init_watchdog_msec(2.0, 300.0)
+	_check(default_watchdog >= 17000 and default_watchdog <= 25000,
+		"初期化見張り上限が runner.py の起動待ち（15秒）＋init_timeout と矛盾しない: %d ms" % default_watchdog)
+	var clamped_watchdog: int = GameRunnerSession.compute_init_watchdog_msec(999.0, 300.0)
+	_check(clamped_watchdog == GameRunnerSession.compute_init_watchdog_msec(5.0, 300.0),
+		"過大な init_timeout でも初期化見張り上限は上限値で頭打ちになる: %d ms" % clamped_watchdog)
+
+	# 起動が遅い場合でも起動待ちの範囲内なら止まらず、起動が本当に固まった場合は必ず止まる
+	_remove_dir(TEST_PROJECTS)
+	var slow_runner_dir: String = ProjectSettings.globalize_path(TEST_PROJECTS.path_join("fake_slow_runner"))
+	DirAccess.make_dir_recursive_absolute(slow_runner_dir.path_join("python"))
+	var slow_script: FileAccess = FileAccess.open(slow_runner_dir.path_join("python/runner.py"), FileAccess.WRITE)
+	if slow_script != null:
+		slow_script.store_string(
+			"import sys, time\n"
+			+ "time.sleep(0.35)\n"
+			+ "if sys.stdin.readline():\n"
+			+ "    sys.stdout.write('{\"protocol\":1,\"op\":\"init\",\"ok\":true,\"stdout\":\"\",\"stderr\":\"\",\"truncated\":false,\"elapsed_ms\":1,\"error\":null}\\n')\n"
+			+ "    sys.stdout.flush()\n"
+			+ "    if sys.stdin.readline():\n"
+			+ "        sys.stdout.write('{\"protocol\":1,\"op\":\"quit\",\"ok\":true}\\n')\n"
+			+ "        sys.stdout.flush()\n"
+		)
+		slow_script.close()
+	var slow_session := GameRunnerSession.new()
+	slow_session.runner_dir = slow_runner_dir
+	slow_session.startup_watchdog_sec = 5.0
+	slow_session.init_watchdog_extra_sec = 0.5
+	var slow_box: Dictionary = {"started": false, "resp": {}}
+	slow_session.session_started.connect(func(resp: Dictionary) -> void:
+		slow_box["started"] = true
+		slow_box["resp"] = resp
+	)
+	slow_session.start("def update(state):\n    return 'right'\n", {"init_timeout": 0.1})
+	var slow_ok: bool = await _await_condition(func() -> bool: return bool(slow_box["started"]), 8000)
+	var slow_resp: Dictionary = slow_box["resp"]
+	slow_session.stop()
+	_check(slow_ok and bool(slow_resp.get("ok", false)) and slow_session.has_process_exited(),
+		"起動に init_timeout より時間がかかっても起動待ちの範囲内なら失敗しない")
+
+	var hung_runner_dir: String = ProjectSettings.globalize_path(TEST_PROJECTS.path_join("fake_hung_runner"))
+	DirAccess.make_dir_recursive_absolute(hung_runner_dir.path_join("python"))
+	var hung_script: FileAccess = FileAccess.open(hung_runner_dir.path_join("python/runner.py"), FileAccess.WRITE)
+	if hung_script != null:
+		hung_script.store_string("import time\ntime.sleep(30)\n")
+		hung_script.close()
+	var hung_session := GameRunnerSession.new()
+	hung_session.runner_dir = hung_runner_dir
+	hung_session.startup_watchdog_sec = 0.2
+	hung_session.init_watchdog_extra_sec = 0.2
+	var hung_box: Dictionary = {"started": false, "resp": {}, "closed": false}
+	hung_session.session_started.connect(func(resp: Dictionary) -> void:
+		hung_box["started"] = true
+		hung_box["resp"] = resp
+	)
+	hung_session.session_closed.connect(func(_r: String) -> void:
+		hung_box["closed"] = true
+	)
+	hung_session.start("def update(state):\n    return 'right'\n", {"init_timeout": 0.1})
+	var hung_done: bool = await _await_condition(
+		func() -> bool: return bool(hung_box["started"]) and bool(hung_box["closed"]),
+		5000
+	)
+	var hung_resp: Dictionary = hung_box["resp"]
+	var hung_err_var: Variant = hung_resp.get("error")
+	var hung_err: Dictionary = hung_err_var if hung_err_var is Dictionary else {}
+	hung_session.stop(true)
+	_check(hung_done and not bool(hung_resp.get("ok", true))
+		and str(hung_err.get("kind", "")) == "crash"
+		and str(hung_err.get("name", "")) == "RunnerCrash"
+		and hung_session.has_process_exited() and not hung_session.is_process_alive(),
+		"起動が本当に固まった場合は見張りタイマーで必ず止まりプロセスが残らない: " + str(hung_err))
+	_remove_dir(TEST_PROJECTS)
 
 	# ティック中の無限ループで Timeout が返り、プロセスが止まる
 	var loop_session := GameRunnerSession.new()
@@ -957,7 +1081,7 @@ func _test_game_runner_session() -> void:
 	)
 	loop_session.start("def update(state):\n    while True:\n        pass\n",
 		{"init_timeout": 3.0, "tick_timeout": 0.2})
-	await _await_condition(func() -> bool: return bool(loop_box["started"]), 8000)
+	await _await_condition(func() -> bool: return bool(loop_box["started"]), 20000)
 	var loop_pid: int = loop_session.get_pid()
 	loop_session.send_tick(0, sample_game.build_state(null))
 	var got_timeout: bool = await _await_condition(func() -> bool: return bool(loop_box["tick_done"]), 6000)
@@ -969,7 +1093,8 @@ func _test_game_runner_session() -> void:
 		and str(timeout_err.get("name", "")) == "Timeout"
 		and str(timeout_err.get("kind", "")) == "limit",
 		"ティック中の無限ループで Timeout が返る: " + str(timeout_err))
-	_check(loop_pid > 0 and not OS.is_process_running(loop_pid), "タイムアウト後にプロセスが残らない")
+	_check(loop_pid > 0 and loop_session.has_process_exited() and not loop_session.is_process_alive(),
+		"タイムアウト後にプロセスが残らない")
 
 	# 構文エラー・MissingFunction・InvalidAction・実行時エラー
 	var syntax_resp: Dictionary = await _run_session_error_example({
@@ -1011,10 +1136,11 @@ func _test_game_runner_session() -> void:
 	var stop_box: Dictionary = {"started": false}
 	stop_session.session_started.connect(func(_r: Dictionary) -> void: stop_box["started"] = true)
 	stop_session.start("def update(state):\n    return 'right'\n", {"init_timeout": 3.0})
-	await _await_condition(func() -> bool: return bool(stop_box["started"]), 8000)
+	await _await_condition(func() -> bool: return bool(stop_box["started"]), 20000)
 	var stop_pid: int = stop_session.get_pid()
 	stop_session.stop()
-	_check(stop_pid > 0 and not OS.is_process_running(stop_pid), "実行途中の stop() でプロセスが終了する")
+	_check(stop_pid > 0 and stop_session.has_process_exited() and not stop_session.is_process_alive(),
+		"実行途中の stop() でプロセスが終了する")
 
 
 func _test_game_editor_screen() -> void:
@@ -1052,7 +1178,7 @@ func _test_game_editor_screen() -> void:
 
 	# 見本コードで 1 ステップずつ 2 ティック進める
 	screen.step_game()
-	var step1_ok: bool = await _await_condition(func() -> bool: return screen.game.tick >= 1 or not screen.is_running, 8000)
+	var step1_ok: bool = await _await_condition(func() -> bool: return screen.game.tick >= 1 or not screen.is_running, 20000)
 	_check(step1_ok and screen.game.tick >= 1 and screen.current_error.is_empty(),
 		"見本コードで 1 ステップ実行でき、エラーがない（tick=%d）" % screen.game.tick)
 	screen.step_game()
@@ -1060,17 +1186,19 @@ func _test_game_editor_screen() -> void:
 	_check(step2_ok and screen.game.tick >= 2 and screen.current_error.is_empty(),
 		"続けて 2 ティック目も進められる（tick=%d）" % screen.game.tick)
 	screen.stop_game()
-	_check(not screen.game_session.is_process_alive(), "ゲーム停止後にランナープロセスが残らない")
+	_check(screen.game_session.has_process_exited() and not screen.game_session.is_process_alive(),
+		"ゲーム停止後にランナープロセスが残らない")
 
 	# エラーになるコード → 盤面停止・行ハイライト・段階4ヒント→原因と直し方
 	screen.editor.text = "def update(state):\n    return bad_var\n"
 	screen.start_game(false)
 	var err_done: bool = await _await_condition(
 		func() -> bool: return not screen.is_running and not screen.current_error.is_empty(),
-		8000
+		20000
 	)
 	_check(err_done and screen.game.status == "error", "エラー時にゲームが停止する")
-	_check(not screen.game_session.is_process_alive(), "エラー停止後にランナープロセスが残らない")
+	_check(screen.game_session.has_process_exited() and not screen.game_session.is_process_alive(),
+		"エラー停止後にランナープロセスが残らない")
 	_check(screen.error_line == 1 and screen.editor.get_line_background_color(1) == EditorScreen.ERROR_LINE_COLOR,
 		"エラー行に色が付く")
 	_check("NameError" in screen.error_view.get_parsed_text() and screen.hint_button.visible,
@@ -1087,17 +1215,19 @@ func _test_game_editor_screen() -> void:
 	# 直して再実行 → 類似問題に挑戦ボタンが出る
 	screen.editor.text = "def update(state):\n    return state['direction']\n"
 	screen.step_game()
-	var fixed_ok: bool = await _await_condition(func() -> bool: return screen.game.tick >= 1, 8000)
+	var fixed_ok: bool = await _await_condition(func() -> bool: return screen.game.tick >= 1, 20000)
 	_check(fixed_ok and screen.practice_button.visible and "類似問題" in screen.error_view.get_parsed_text(),
 		"エラーを直して動かすと「類似問題に挑戦」が出る")
 
 	# 実行中に画面を離れてもプロセスが残らない
-	var live_pid: int = screen.game_session.get_pid()
-	_check(live_pid > 0 and OS.is_process_running(live_pid), "画面を離れる前はランナープロセスが起動している")
+	var live_session: GameRunnerSession = screen.game_session
+	var live_pid: int = live_session.get_pid()
+	_check(live_pid > 0 and live_session.is_process_alive(), "画面を離れる前はランナープロセスが起動している")
 	screen.back_requested.emit()
 	await process_frame
 	_check(main.current_screen == "course", "戻るボタンでコース画面へ戻れる")
-	_check(live_pid > 0 and not OS.is_process_running(live_pid), "画面を離れたときに Python プロセスが残らない")
+	_check(live_pid > 0 and live_session.has_process_exited() and not live_session.is_process_alive(),
+		"画面を離れたときに Python プロセスが残らない")
 
 	main.queue_free()
 	await process_frame
