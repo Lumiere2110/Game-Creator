@@ -118,3 +118,67 @@ func get_error_catalog(language_id: String) -> Dictionary:
 		return {}
 	var data: Variant = read_json(root_dir.path_join("languages").path_join(language_id).path_join("errors.json"))
 	return data if data is Dictionary else {}
+
+
+## ジャンル設定ファイル（content/genres/<id>/config.json）があるか。
+func has_genre_config(genre_id: String) -> bool:
+	if root_dir == "" or not ProjectStore.is_safe_name(genre_id):
+		return false
+	return FileAccess.file_exists(_genre_dir(genre_id).path_join("config.json"))
+
+
+## ジャンル設定（content/genres/<id>/config.json）。なければ空の辞書。
+func get_genre_config(genre_id: String) -> Dictionary:
+	if root_dir == "" or not ProjectStore.is_safe_name(genre_id):
+		return {}
+	var data: Variant = read_json(_genre_dir(genre_id).path_join("config.json"))
+	return data if data is Dictionary else {}
+
+
+## ジャンルのテンプレートコード（content/genres/<id>/<config の相対パス>）。なければ空文字。
+func get_genre_template(genre_id: String, language_id: String, kind: String) -> String:
+	if not (ProjectStore.is_safe_name(genre_id) and ProjectStore.is_safe_name(language_id)
+			and ProjectStore.is_safe_name(kind)):
+		return ""
+	var genre_cfg: Dictionary = get_genre_config(genre_id)
+	if genre_cfg.is_empty():
+		return ""
+	var templates_var: Variant = genre_cfg.get("templates")
+	if not (templates_var is Dictionary):
+		return ""
+	var templates_dict: Dictionary = templates_var
+	var lang_templates_var: Variant = templates_dict.get(language_id)
+	if not (lang_templates_var is Dictionary):
+		return ""
+	var lang_templates: Dictionary = lang_templates_var
+	var rel_path_var: Variant = lang_templates.get(kind)
+	if not (rel_path_var is String):
+		return ""
+	var rel_path: String = rel_path_var
+	if not is_safe_relative_path(rel_path):
+		return ""
+	var genre_dir: String = _genre_dir(genre_id).replace("\\", "/").simplify_path()
+	var full_path: String = genre_dir.path_join(rel_path.replace("\\", "/")).simplify_path()
+	if not full_path.begins_with(genre_dir.rstrip("/") + "/"):
+		return ""
+	if not FileAccess.file_exists(full_path):
+		return ""
+	return FileAccess.get_file_as_string(full_path)
+
+
+## ジャンルフォルダ内の安全な相対パスか（.. や絶対パス、ドライブ指定を拒否する）。
+static func is_safe_relative_path(rel_path: String) -> bool:
+	if rel_path == "" or rel_path.begins_with("/") or rel_path.begins_with("\\") or ":" in rel_path:
+		return false
+	var normalized: String = rel_path.replace("\\", "/")
+	var parts: PackedStringArray = normalized.split("/")
+	if parts.is_empty():
+		return false
+	for part: String in parts:
+		if not ProjectStore.is_safe_name(part):
+			return false
+	return true
+
+
+func _genre_dir(genre_id: String) -> String:
+	return root_dir.path_join("genres").path_join(genre_id)

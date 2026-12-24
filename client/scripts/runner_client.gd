@@ -14,6 +14,7 @@ const KIND_LABELS := {
 	"limit": "制限を超えました",
 	"sandbox": "このゲームでは使えない操作",
 	"grading": "採点のエラー",
+	"game": "ゲームのルール違反",
 	"crash": "実行のしくみの異常",
 }
 

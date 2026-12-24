@@ -21,12 +21,24 @@ func _run() -> void:
 	_test_course_content()
 	await _test_course_screen()
 	await _test_lesson_grading()
-	_test_error_help()
+	await _test_error_help()
 	await _test_error_panel()
+	_test_snake_game()
+	_test_genre_content()
+	await _test_game_runner_session()
+	await _test_game_editor_screen()
 	print("%d 件中 %d 件失敗" % [_count, _failures])
 	if _failures == 0:
 		print("GC_TESTS_PASSED")
 	quit(1 if _failures > 0 else 0)
+
+
+## 条件が満たされるまで、上限時間（ミリ秒）付きで待つ。CI が止まったままにならないようにする。
+func _await_condition(predicate: Callable, timeout_msec: int) -> bool:
+	var deadline: int = Time.get_ticks_msec() + timeout_msec
+	while not bool(predicate.call()) and Time.get_ticks_msec() < deadline:
+		await process_frame
+	return bool(predicate.call())
 
 
 func _check(condition: bool, description: String) -> void:
@@ -144,6 +156,8 @@ func _test_describe_error() -> void:
 	_check(limit.size() == 2 and limit[0] == "制限を超えました：Timeout", "場所のないエラーは場所の行を出さない")
 	var grading := RunnerClient.describe_error({"kind": "grading", "name": "MissingFunction", "message": "関数 f が見つかりません。", "line": null})
 	_check(grading[0] == "採点のエラー：MissingFunction", "採点エラーの見出しも日本語で表示する")
+	var game_err := RunnerClient.describe_error({"kind": "game", "name": "InvalidAction", "message": "不正な戻り値", "line": null})
+	_check(game_err[0] == "ゲームのルール違反：InvalidAction", "ゲームエラーの見出しも日本語で表示する")
 
 
 func _test_runner_client() -> void:
@@ -406,7 +420,7 @@ func _test_error_help() -> void:
 	_check(str(fallback_hints.get("pattern_id", "")) == "empty-hints" and resolved_hints.size() == 2 and resolved_hints[0] == "親ヒント1",
 		"パターンの hints が空なら親の hints にフォールバックする")
 
-	var non_py_kinds: Array[String] = ["limit", "sandbox", "crash", "grading"]
+	var non_py_kinds: Array[String] = ["limit", "sandbox", "crash", "grading", "game"]
 	for non_py_kind in non_py_kinds:
 		var unreg: Dictionary = help.resolve({"kind": non_py_kind, "name": "UnknownForTest", "message": "?"})
 		_check(not bool(unreg.get("found", true)) and not bool(unreg.get("python_error", true)),
@@ -419,36 +433,135 @@ func _test_error_help() -> void:
 
 	# Godot の正規表現（PCRE2）でも、検証ツール（Python の re）と同じエラー・パターンに当たるか、実際に動かして確かめる
 	var runner := RunnerClient.new()
+	var total_examples := 0
+	var total_pattern_examples := 0
 	var checked := 0
 	var pattern_checked := 0
 	var mismatches := PackedStringArray()
 	for entry_variant in catalog.get("errors", []):
 		var entry: Dictionary = entry_variant
 		var entry_name := str(entry.get("name", ""))
+		var entry_kind := str(entry.get("kind", ""))
 		for example_variant in entry.get("examples", []):
 			var example: Dictionary = example_variant
-			var req: Dictionary = {
-				"code": str(example.get("code", "")),
-				"stdin": str(example.get("stdin", "")),
-				"timeout": example.get("timeout", 5),
-			}
-			var result := runner.run(req)
+			total_examples += 1
+			var expected_pattern := str(example.get("pattern", ""))
+			if expected_pattern != "":
+				total_pattern_examples += 1
+			var label: String = "%s(%s)" % [entry_name, expected_pattern] if expected_pattern != "" else entry_name
+			var mode: String = str(example.get("mode", "run"))
+			if mode == "":
+				mode = "run"
+			var result: Dictionary = {}
+			if mode == "session":
+				result = await _run_session_error_example(example)
+			elif mode == "run":
+				var req: Dictionary = {
+					"code": str(example.get("code", "")),
+					"stdin": str(example.get("stdin", "")),
+					"timeout": example.get("timeout", 5),
+				}
+				result = runner.run(req)
+			else:
+				mismatches.append("%s: 未知の mode (%s)" % [label, mode])
+				continue
 			var error_variant: Variant = result.get("error")
 			if not error_variant is Dictionary:
-				mismatches.append("%s: エラーにならず" % entry_name)
+				mismatches.append("%s: エラーにならず" % label)
 				continue
 			var error: Dictionary = error_variant
 			var resolved := help.resolve(error)
 			checked += 1
-			var expected_pattern := str(example.get("pattern", ""))
 			if expected_pattern != "":
 				pattern_checked += 1
+			var expected_kind := str(example.get("kind", entry_kind))
 			if str(error.get("name", "")) != entry_name:
-				mismatches.append("%s: 実際のエラー名が違う → %s" % [entry_name, str(error.get("name", ""))])
+				mismatches.append("%s: 実際のエラー名が違う → %s" % [label, str(error.get("name", ""))])
+			elif str(error.get("kind", "")) != expected_kind:
+				mismatches.append("%s: kind が違う → %s" % [label, str(error.get("kind", ""))])
 			elif str(resolved.get("pattern_id", "")) != expected_pattern:
-				mismatches.append("%s: %s → %s" % [entry_name, str(error.get("message", "")), str(resolved.get("pattern_id", ""))])
-	_check(pattern_checked >= 20 and checked >= pattern_checked and mismatches.is_empty(),
-		"全例（%d 件、うちパターン %d 件）が Godot でも実際のエラー・パターンに当たる %s" % [checked, pattern_checked, str(mismatches)])
+				mismatches.append("%s: %s → %s" % [label, str(error.get("message", "")), str(resolved.get("pattern_id", ""))])
+	_check(total_examples > 0 and checked == total_examples
+		and pattern_checked == total_pattern_examples
+		and pattern_checked >= 20 and mismatches.is_empty(),
+		"全例（%d / %d 件、うちパターン %d / %d 件）が Godot でも実際のエラー・パターンに当たる %s" % [
+			checked, total_examples, pattern_checked, total_pattern_examples, str(mismatches)
+		])
+
+
+const SESSION_SAMPLE_STATE := {
+	"width": 20,
+	"height": 15,
+	"tick": 0,
+	"score": 0,
+	"direction": "right",
+	"head": [10, 7],
+	"body": [[10, 7], [9, 7], [8, 7]],
+	"target": [14, 7],
+	"obstacles": [],
+	"input": null,
+}
+
+
+## tools/validate/validate_content.py（runner.run_session_sample）と同じ条件で、
+## mode: "session" のエラー例を init → 必要なら 1 ティック（seq=0）実行する。
+func _run_session_error_example(example: Dictionary) -> Dictionary:
+	var session := GameRunnerSession.new()
+	var box: Dictionary = {
+		"started": false,
+		"start_resp": {},
+		"tick_done": false,
+		"tick_resp": {},
+		"closed": false,
+		"close_reason": "",
+	}
+	session.session_started.connect(func(resp: Dictionary) -> void:
+		box["started"] = true
+		box["start_resp"] = resp
+	)
+	session.tick_received.connect(func(resp: Dictionary) -> void:
+		box["tick_done"] = true
+		box["tick_resp"] = resp
+	)
+	session.session_closed.connect(func(reason: String) -> void:
+		box["closed"] = true
+		box["close_reason"] = reason
+	)
+	var init_timeout: float = float(example.get("init_timeout", 2.0))
+	var tick_timeout: float = float(example.get("tick_timeout", 0.2))
+	var session_timeout: float = float(example.get("session_timeout", 300.0))
+	var opts: Dictionary = {
+		"entry": str(example.get("entry", "update")),
+		"init_timeout": init_timeout,
+		"tick_timeout": tick_timeout,
+		"session_timeout": session_timeout,
+	}
+	var init_wait_msec: int = GameRunnerSession.compute_init_watchdog_msec(init_timeout, session_timeout) + 2000
+	session.start(str(example.get("code", "")), opts)
+	var started_ok: bool = await _await_condition(
+		func() -> bool: return bool(box["started"]) or bool(box["closed"]),
+		init_wait_msec
+	)
+	if not started_ok or not bool(box["started"]):
+		session.stop(true)
+		return RunnerClient.error_result("crash", "TestTimeout", "session init timed out (%s)" % str(box["close_reason"]))
+	var start_resp: Dictionary = box["start_resp"]
+	if not bool(start_resp.get("ok", false)):
+		session.stop(true)
+		return start_resp
+	if not session.send_tick(0, SESSION_SAMPLE_STATE.duplicate(true)):
+		session.stop(true)
+		return RunnerClient.error_result("crash", "TestError", "failed to send tick 0")
+	var tick_wait_msec: int = maxi(4000, int(ceilf((tick_timeout + GameRunnerSession.TICK_WATCHDOG_EXTRA_SEC) * 1000.0)) + 2000)
+	var got_tick: bool = await _await_condition(
+		func() -> bool: return bool(box["tick_done"]) or bool(box["closed"]),
+		tick_wait_msec
+	)
+	session.stop(true)
+	if not got_tick or not bool(box["tick_done"]):
+		return RunnerClient.error_result("crash", "TestTimeout", "session tick timed out (%s)" % str(box["close_reason"]))
+	var tick_resp: Dictionary = box["tick_resp"]
+	return tick_resp
 
 
 func _test_error_panel() -> void:
@@ -664,5 +777,618 @@ func _test_error_panel() -> void:
 	grade_screen.queue_free()
 
 	screen.queue_free()
+	await process_frame
+	_remove_dir(TEST_PROJECTS)
+
+
+func _test_snake_game() -> void:
+	print("[SnakeGame]")
+	var g := SnakeGame.new()
+	g.reset(42)
+	_check(g.body.size() == 3 and g.direction == "right", "初期配置は長さ3・右向き")
+	_check(g.get_head() == Vector2i(10, 7) and g.body[1] == Vector2i(9, 7) and g.body[2] == Vector2i(8, 7),
+		"初期の体マスが進行方向の後ろに並ぶ")
+	_check(g.has_target and not g.body.has(g.target)
+		and g.target.x >= 0 and g.target.x < g.width and g.target.y >= 0 and g.target.y < g.height,
+		"初期ターゲットが盤面内かつ体と重ならない")
+
+	# 上下左右の移動と逆走無視
+	g.target = Vector2i(0, 0)
+	g.step("left")  # 右向き中に左は無視されて右へ進む
+	_check(g.direction == "right" and g.get_head() == Vector2i(11, 7), "逆走（right 中に left）は無視される")
+	g.step("up")
+	_check(g.direction == "up" and g.get_head() == Vector2i(11, 6), "上へ移動できる")
+	g.step("left")
+	_check(g.direction == "left" and g.get_head() == Vector2i(10, 6), "左へ移動できる")
+	g.step("down")
+	_check(g.direction == "down" and g.get_head() == Vector2i(10, 7), "下へ移動できる")
+
+	# ターゲット獲得で成長・スコア加算・新ターゲット出現
+	g.target = Vector2i(10, 8)
+	var grow_res: Dictionary = g.step("down")
+	_check(bool(grow_res.get("grew", false)) and g.score == 10 and g.body.size() == 4,
+		"ターゲット到達でスコア加算と体長+1")
+	_check(g.has_target and not g.body.has(g.target), "新しいターゲットが体と重ならず出現する")
+
+	# 壁衝突（4辺すべて）
+	var wall_cases: Array = [
+		[Vector2i(19, 7), "right", "right"],
+		[Vector2i(0, 7), "left", "left"],
+		[Vector2i(10, 0), "up", "up"],
+		[Vector2i(10, 14), "down", "down"],
+	]
+	for wcase_var: Variant in wall_cases:
+		var wcase: Array = wcase_var
+		var wg := SnakeGame.new()
+		wg.reset(1)
+		wg.body = [wcase[0]]
+		wg.direction = str(wcase[1])
+		wg.target = Vector2i(5, 5)
+		wg.step(str(wcase[2]))
+		_check(wg.status == "gameover" and wg.end_reason == "wall",
+			"壁衝突（%s）で gameover になる" % str(wcase[2]))
+
+	# 障害物衝突
+	var og := SnakeGame.new()
+	og.reset(1)
+	og.obstacles = [Vector2i(11, 7)]
+	og.target = Vector2i(0, 0)
+	og.step("right")
+	_check(og.status == "gameover" and og.end_reason == "obstacle", "障害物衝突で gameover になる")
+
+	# 自己衝突
+	var sg := SnakeGame.new()
+	sg.reset(1)
+	sg.target = Vector2i(0, 0)
+	sg.body = [Vector2i(5, 5), Vector2i(5, 6), Vector2i(6, 6), Vector2i(6, 5), Vector2i(6, 4)]
+	sg.direction = "up"
+	sg.step("right")  # (6, 5) は尻尾ではない体のマス
+	_check(sg.status == "gameover" and sg.end_reason == "self", "自己衝突で gameover になる")
+
+	# 非成長時の尻尾の元マスへの移動は衝突にならない
+	var tg := SnakeGame.new()
+	tg.reset(1)
+	tg.body = [Vector2i(1, 0), Vector2i(1, 1), Vector2i(0, 1), Vector2i(0, 0)]
+	tg.direction = "up"
+	tg.target = Vector2i(10, 10)
+	tg.step("left")
+	_check(tg.status == "running" and tg.get_head() == Vector2i(0, 0),
+		"非成長時に尻尾の直前マスへ入っても自己衝突にならない")
+
+	# 同じシードで完全再現、別シードで変化
+	var r1 := SnakeGame.new()
+	var r2 := SnakeGame.new()
+	r1.reset(777)
+	r2.reset(777)
+	var same_runs: bool = r1.target == r2.target
+	for _k: int in range(10):
+		r1.target = r1.get_head() + Vector2i(1, 0)
+		r2.target = r2.get_head() + Vector2i(1, 0)
+		r1.step("right")
+		r2.step("right")
+		if r1.target != r2.target or r1.body != r2.body or r1.score != r2.score:
+			same_runs = false
+			break
+		if r1.is_finished():
+			break
+	_check(same_runs, "同じシード＋同じ操作列で target・body・score が完全一致する")
+
+	var diff_found: bool = false
+	var base_g := SnakeGame.new()
+	base_g.reset(100)
+	for alt_seed: int in [101, 102, 200, 999]:
+		var alt_g := SnakeGame.new()
+		alt_g.reset(alt_seed)
+		if alt_g.target != base_g.target:
+			diff_found = true
+			break
+	_check(diff_found, "シードを変えるとターゲット配置が変わる")
+
+	# 盤面満杯で clear
+	var cg := SnakeGame.new({
+		"board": {"width": 2, "height": 2, "initial_head": [1, 0], "initial_direction": "right", "initial_length": 2},
+		"rules": {"allow_reverse": false, "points_per_target": 10, "max_ticks": 100},
+		"default_seed": 1,
+	})
+	cg.body = [Vector2i(1, 0), Vector2i(0, 0), Vector2i(0, 1)]
+	cg.direction = "right"
+	cg.target = Vector2i(1, 1)
+	cg.has_target = true
+	cg.step("down")
+	_check(cg.status == "clear" and cg.end_reason == "clear" and cg.body.size() == 4,
+		"盤面が体で満杯になると clear になる")
+
+	# max_ticks 到達で終了
+	var mg := SnakeGame.new({"rules": {"max_ticks": 3}})
+	mg.reset(42)
+	mg.target = Vector2i(0, 0)
+	mg.step("right")
+	mg.step("right")
+	mg.step("right")
+	_check(mg.status == "gameover" and mg.end_reason == "max_ticks" and mg.tick == 3,
+		"max_ticks 到達で終了する")
+
+	# 入力キュー（最大 2 件）
+	var qg := SnakeGame.new()
+	qg.queue_input("up")
+	qg.queue_input("left")
+	qg.queue_input("down")
+	_check(qg.input_queue.size() == 2 and qg.consume_input() == "up" and qg.consume_input() == "left" and qg.consume_input() == null,
+		"入力キューは最大2件で FIFO 消費される")
+
+
+func _test_genre_content() -> void:
+	print("[ContentDB genre]")
+	var db := ContentDB.new()
+	db.load_catalog()
+	_check(db.has_genre_config("snake"), "snake のジャンル設定が存在する")
+	var cfg: Dictionary = db.get_genre_config("snake")
+	_check(str(cfg.get("id", "")) == "snake" and str(cfg.get("entry_function", "")) == "update",
+		"snake の config.json を読み込める")
+	var starter: String = db.get_genre_template("snake", "python", "starter")
+	var sample: String = db.get_genre_template("snake", "python", "sample")
+	_check("def update(" in starter, "snake の starter テンプレートを読み込める")
+	_check("def update(" in sample, "snake の sample テンプレートを読み込める")
+	_check(db.get_genre_config("../snake").is_empty(), "フォルダをまたぐジャンル id は読まない")
+	_check(db.get_genre_template("../snake", "python", "starter") == "", "フォルダをまたぐテンプレートは読まない")
+	_check(not ContentDB.is_safe_relative_path("../secret.py")
+		and not ContentDB.is_safe_relative_path("/etc/passwd")
+		and not ContentDB.is_safe_relative_path("C:/a.py")
+		and ContentDB.is_safe_relative_path("templates/python/starter.py"),
+		"相対パス検査でパストラバーサルと絶対パスを拒否する")
+
+
+func _test_game_runner_session() -> void:
+	print("[GameRunnerSession]")
+	var session := GameRunnerSession.new()
+	var box: Dictionary = {
+		"started": false, "start_resp": {},
+		"ticks": [], "closed": false, "close_reason": "",
+	}
+	session.session_started.connect(func(resp: Dictionary) -> void:
+		box["started"] = true
+		box["start_resp"] = resp
+	)
+	session.tick_received.connect(func(resp: Dictionary) -> void:
+		var arr: Array = box["ticks"]
+		arr.append(resp)
+	)
+	session.session_closed.connect(func(reason: String) -> void:
+		box["closed"] = true
+		box["close_reason"] = reason
+	)
+
+	var stateful_code := "count = 0\ndef update(state):\n    global count\n    count += 1\n    assert isinstance(state['head'], tuple)\n    print(f'ティック:{count}')\n    return 'right'\n"
+	session.start(stateful_code, {"init_timeout": 3.0, "tick_timeout": 0.5})
+	var init_ok: bool = await _await_condition(func() -> bool: return bool(box["started"]), 20000)
+	var start_resp: Dictionary = box["start_resp"]
+	_check(init_ok and bool(start_resp.get("ok", false)),
+		"常駐セッションを開始できる: " + str(start_resp.get("error")))
+	var pid: int = session.get_pid()
+	_check(pid > 0 and session.is_process_alive(), "常駐ランナーのプロセスが起動している")
+
+	var sample_game := SnakeGame.new()
+	for i: int in range(3):
+		var before_size: int = (box["ticks"] as Array).size()
+		_check(session.send_tick(i, sample_game.build_state(null)), "tick %d を送信できる" % i)
+		var got: bool = await _await_condition(
+			func() -> bool: return (box["ticks"] as Array).size() > before_size,
+			5000
+		)
+		_check(got, "tick %d の応答を受信できる" % i)
+		if got:
+			var tick_resp: Dictionary = (box["ticks"] as Array)[before_size]
+			_check(bool(tick_resp.get("ok", false))
+				and str(tick_resp.get("action", "")) == "right"
+				and ("ティック:%d" % (i + 1)) in str(tick_resp.get("stdout", "")),
+				"tick %d で状態維持・日本語出力・action が返る" % i)
+
+	session.stop()
+	_check(not session.is_active() and pid > 0 and session.has_process_exited() and not session.is_process_alive(),
+		"stop() 後にプロセスが終了している")
+	# 終了確認後に再度 stop() や is_process_alive() を呼んでも安全（終了済み PID へ再アクセスしない）
+	session.stop(true)
+	_check(session.has_process_exited() and not session.is_process_alive(),
+		"終了確認後の再 stop() / is_process_alive() でも安全に終了済みを返す")
+
+	# 初期化の見張り上限が runner.py の起動待ち（15秒）と矛盾せず、かつ上限で頭打ちになる
+	var default_watchdog: int = GameRunnerSession.compute_init_watchdog_msec(2.0, 300.0)
+	_check(default_watchdog >= 17000 and default_watchdog <= 25000,
+		"初期化見張り上限が runner.py の起動待ち（15秒）＋init_timeout と矛盾しない: %d ms" % default_watchdog)
+	var clamped_watchdog: int = GameRunnerSession.compute_init_watchdog_msec(999.0, 300.0)
+	_check(clamped_watchdog == GameRunnerSession.compute_init_watchdog_msec(5.0, 300.0),
+		"過大な init_timeout でも初期化見張り上限は上限値で頭打ちになる: %d ms" % clamped_watchdog)
+
+	# 起動が遅い場合でも起動待ちの範囲内なら止まらず、起動が本当に固まった場合は必ず止まる
+	_remove_dir(TEST_PROJECTS)
+	var slow_runner_dir: String = ProjectSettings.globalize_path(TEST_PROJECTS.path_join("fake_slow_runner"))
+	DirAccess.make_dir_recursive_absolute(slow_runner_dir.path_join("python"))
+	var slow_script: FileAccess = FileAccess.open(slow_runner_dir.path_join("python/runner.py"), FileAccess.WRITE)
+	if slow_script != null:
+		slow_script.store_string(
+			"import sys, time\n"
+			+ "time.sleep(0.35)\n"
+			+ "if sys.stdin.readline():\n"
+			+ "    sys.stdout.write('{\"protocol\":1,\"op\":\"init\",\"ok\":true,\"stdout\":\"\",\"stderr\":\"\",\"truncated\":false,\"elapsed_ms\":1,\"error\":null}\\n')\n"
+			+ "    sys.stdout.flush()\n"
+			+ "    if sys.stdin.readline():\n"
+			+ "        sys.stdout.write('{\"protocol\":1,\"op\":\"quit\",\"ok\":true}\\n')\n"
+			+ "        sys.stdout.flush()\n"
+		)
+		slow_script.close()
+	var slow_session := GameRunnerSession.new()
+	slow_session.runner_dir = slow_runner_dir
+	slow_session.startup_watchdog_sec = 5.0
+	slow_session.init_watchdog_extra_sec = 0.5
+	var slow_box: Dictionary = {"started": false, "resp": {}}
+	slow_session.session_started.connect(func(resp: Dictionary) -> void:
+		slow_box["started"] = true
+		slow_box["resp"] = resp
+	)
+	slow_session.start("def update(state):\n    return 'right'\n", {"init_timeout": 0.1})
+	var slow_ok: bool = await _await_condition(func() -> bool: return bool(slow_box["started"]), 8000)
+	var slow_resp: Dictionary = slow_box["resp"]
+	slow_session.stop()
+	_check(slow_ok and bool(slow_resp.get("ok", false)) and slow_session.has_process_exited(),
+		"起動に init_timeout より時間がかかっても起動待ちの範囲内なら失敗しない")
+
+	var hung_runner_dir: String = ProjectSettings.globalize_path(TEST_PROJECTS.path_join("fake_hung_runner"))
+	DirAccess.make_dir_recursive_absolute(hung_runner_dir.path_join("python"))
+	var hung_script: FileAccess = FileAccess.open(hung_runner_dir.path_join("python/runner.py"), FileAccess.WRITE)
+	if hung_script != null:
+		hung_script.store_string("import time\ntime.sleep(30)\n")
+		hung_script.close()
+	var hung_session := GameRunnerSession.new()
+	hung_session.runner_dir = hung_runner_dir
+	hung_session.startup_watchdog_sec = 0.2
+	hung_session.init_watchdog_extra_sec = 0.2
+	var hung_box: Dictionary = {"started": false, "resp": {}, "closed": false}
+	hung_session.session_started.connect(func(resp: Dictionary) -> void:
+		hung_box["started"] = true
+		hung_box["resp"] = resp
+	)
+	hung_session.session_closed.connect(func(_r: String) -> void:
+		hung_box["closed"] = true
+	)
+	hung_session.start("def update(state):\n    return 'right'\n", {"init_timeout": 0.1})
+	var hung_done: bool = await _await_condition(
+		func() -> bool: return bool(hung_box["started"]) and bool(hung_box["closed"]),
+		5000
+	)
+	var hung_resp: Dictionary = hung_box["resp"]
+	var hung_err_var: Variant = hung_resp.get("error")
+	var hung_err: Dictionary = hung_err_var if hung_err_var is Dictionary else {}
+	hung_session.stop(true)
+	_check(hung_done and not bool(hung_resp.get("ok", true))
+		and str(hung_err.get("kind", "")) == "crash"
+		and str(hung_err.get("name", "")) == "RunnerCrash"
+		and hung_session.has_process_exited() and not hung_session.is_process_alive(),
+		"起動が本当に固まった場合は見張りタイマーで必ず止まりプロセスが残らない: " + str(hung_err))
+	_remove_dir(TEST_PROJECTS)
+
+	# ティック中の無限ループで Timeout が返り、プロセスが止まる
+	var loop_session := GameRunnerSession.new()
+	var loop_box: Dictionary = {"started": false, "start_resp": {}, "tick_done": false, "tick_resp": {}}
+	loop_session.session_started.connect(func(resp: Dictionary) -> void:
+		loop_box["started"] = true
+		loop_box["start_resp"] = resp
+	)
+	loop_session.tick_received.connect(func(resp: Dictionary) -> void:
+		loop_box["tick_done"] = true
+		loop_box["tick_resp"] = resp
+	)
+	loop_session.start("def update(state):\n    while True:\n        pass\n",
+		{"init_timeout": 3.0, "tick_timeout": 0.2})
+	await _await_condition(func() -> bool: return bool(loop_box["started"]), 20000)
+	var loop_pid: int = loop_session.get_pid()
+	loop_session.send_tick(0, sample_game.build_state(null))
+	var got_timeout: bool = await _await_condition(func() -> bool: return bool(loop_box["tick_done"]), 6000)
+	var timeout_resp: Dictionary = loop_box["tick_resp"]
+	var timeout_err_var: Variant = timeout_resp.get("error")
+	var timeout_err: Dictionary = timeout_err_var if timeout_err_var is Dictionary else {}
+	loop_session.stop(true)
+	_check(got_timeout and not bool(timeout_resp.get("ok", true))
+		and str(timeout_err.get("name", "")) == "Timeout"
+		and str(timeout_err.get("kind", "")) == "limit",
+		"ティック中の無限ループで Timeout が返る: " + str(timeout_err))
+	_check(loop_pid > 0 and loop_session.has_process_exited() and not loop_session.is_process_alive(),
+		"タイムアウト後にプロセスが残らない")
+
+	# 構文エラー・MissingFunction・InvalidAction・実行時エラー
+	var syntax_resp: Dictionary = await _run_session_error_example({
+		"code": "def update(state:\n    return 'right'\n",
+		"init_timeout": 3.0,
+	})
+	var syntax_err: Dictionary = syntax_resp.get("error", {}) if syntax_resp.get("error") is Dictionary else {}
+	_check(str(syntax_err.get("name", "")) == "SyntaxError" and int(syntax_err.get("line", 0)) == 1,
+		"常駐セッションで構文エラーと行番号が返る: " + str(syntax_err))
+
+	var missing_resp: Dictionary = await _run_session_error_example({
+		"code": "x = 1\n",
+		"init_timeout": 3.0,
+	})
+	var missing_err: Dictionary = missing_resp.get("error", {}) if missing_resp.get("error") is Dictionary else {}
+	_check(str(missing_err.get("name", "")) == "MissingFunction" and str(missing_err.get("kind", "")) == "game",
+		"update 未定義で MissingFunction（game）が返る: " + str(missing_err))
+
+	var invalid_resp: Dictionary = await _run_session_error_example({
+		"code": "def update(state):\n    return None\n",
+		"init_timeout": 3.0,
+		"tick_timeout": 0.5,
+	})
+	var invalid_err: Dictionary = invalid_resp.get("error", {}) if invalid_resp.get("error") is Dictionary else {}
+	_check(str(invalid_err.get("name", "")) == "InvalidAction" and str(invalid_err.get("kind", "")) == "game",
+		"不正な戻り値で InvalidAction（game）が返る: " + str(invalid_err))
+
+	var runtime_resp: Dictionary = await _run_session_error_example({
+		"code": "def update(state):\n    return state['no_such_key']\n",
+		"init_timeout": 3.0,
+		"tick_timeout": 0.5,
+	})
+	var runtime_err: Dictionary = runtime_resp.get("error", {}) if runtime_resp.get("error") is Dictionary else {}
+	_check(str(runtime_err.get("name", "")) == "KeyError" and int(runtime_err.get("line", 0)) == 2,
+		"ティック中の実行時エラーで行番号が返る: " + str(runtime_err))
+
+	# 実行途中の即時 stop() でプロセスが確実に終わる
+	var stop_session := GameRunnerSession.new()
+	var stop_box: Dictionary = {"started": false}
+	stop_session.session_started.connect(func(_r: Dictionary) -> void: stop_box["started"] = true)
+	stop_session.start("def update(state):\n    return 'right'\n", {"init_timeout": 3.0})
+	await _await_condition(func() -> bool: return bool(stop_box["started"]), 20000)
+	var stop_pid: int = stop_session.get_pid()
+	stop_session.stop()
+	_check(stop_pid > 0 and stop_session.has_process_exited() and not stop_session.is_process_alive(),
+		"実行途中の stop() でプロセスが終了する")
+
+	# 処理中（無限ループのティック中）の stop(false) が猶予時間（300ms）を待たずすぐ終わる
+	var busy_session := GameRunnerSession.new()
+	var busy_box: Dictionary = {"started": false}
+	busy_session.session_started.connect(func(_r: Dictionary) -> void: busy_box["started"] = true)
+	busy_session.start("def update(state):\n    while True:\n        pass\n",
+		{"init_timeout": 3.0, "tick_timeout": 1.0})
+	var busy_started: bool = await _await_condition(func() -> bool: return bool(busy_box["started"]), 20000)
+	_check(busy_started, "処理中停止テスト用のセッションを起動できる")
+	if busy_started:
+		_check(busy_session.send_tick(0, sample_game.build_state(null)), "無限ループのティックを送信できる")
+		await process_frame
+		await process_frame
+		var stop_begin_msec: int = Time.get_ticks_msec()
+		busy_session.stop(false)
+		var stop_elapsed_msec: int = Time.get_ticks_msec() - stop_begin_msec
+		_check(stop_elapsed_msec < GameRunnerSession.QUIT_GRACE_MSEC
+			and busy_session.has_process_exited() and not busy_session.is_process_alive(),
+			"処理中の stop(false) が猶予待ちせずすぐ終わる（%d ms）" % stop_elapsed_msec)
+	else:
+		busy_session.stop(true)
+
+	# 64 KB を超える応答を書いて即終了するプロセスからも欠けずに受信できる
+	_remove_dir(TEST_PROJECTS)
+	var large_runner_dir: String = ProjectSettings.globalize_path(TEST_PROJECTS.path_join("fake_large_runner"))
+	DirAccess.make_dir_recursive_absolute(large_runner_dir.path_join("python"))
+	var large_script: FileAccess = FileAccess.open(large_runner_dir.path_join("python/runner.py"), FileAccess.WRITE)
+	if large_script != null:
+		large_script.store_string(
+			"import json, sys\n"
+			+ "sys.stdin.readline()\n"
+			+ "resp = {\n"
+			+ "    'protocol': 1, 'op': 'init', 'ok': False,\n"
+			+ "    'stdout': '\\u3042' * 15000, 'stderr': '', 'truncated': False, 'elapsed_ms': 1,\n"
+			+ "    'error': {'kind': 'runtime', 'name': 'ValueError', 'message': 'large_ok', 'file': 'main.py', 'line': 1, 'column': None, 'traceback': []},\n"
+			+ "}\n"
+			+ "sys.stdout.write(json.dumps(resp, ensure_ascii=True) + '\\n')\n"
+			+ "sys.stdout.flush()\n"
+		)
+		large_script.close()
+	var large_session := GameRunnerSession.new()
+	large_session.runner_dir = large_runner_dir
+	var large_box: Dictionary = {"started": false, "resp": {}}
+	large_session.session_started.connect(func(resp: Dictionary) -> void:
+		large_box["started"] = true
+		large_box["resp"] = resp
+	)
+	large_session.start("def update(state):\n    return 'right'\n", {"init_timeout": 3.0})
+	var large_done: bool = await _await_condition(func() -> bool: return bool(large_box["started"]), 8000)
+	var large_resp: Dictionary = large_box["resp"]
+	var large_err_var: Variant = large_resp.get("error")
+	var large_err: Dictionary = large_err_var if large_err_var is Dictionary else {}
+	var large_stdout: String = str(large_resp.get("stdout", ""))
+	large_session.stop(true)
+	_check(large_done and large_stdout.length() == 15000
+		and str(large_err.get("name", "")) == "ValueError"
+		and str(large_err.get("message", "")) == "large_ok",
+		"64 KB を超える応答を書いて即終了しても欠けずに受信できる（len=%d, err=%s）" % [large_stdout.length(), str(large_err)])
+	_remove_dir(TEST_PROJECTS)
+
+	# 強制終了の後に自分が作った一時フォルダだけ消え、他のフォルダは残る
+	var runner_tmp_root: String = OS.get_user_data_dir().path_join("runner")
+	DirAccess.make_dir_recursive_absolute(runner_tmp_root)
+	var other_dir: String = runner_tmp_root.path_join("gc_session_other_keep_%d" % Time.get_ticks_usec())
+	DirAccess.make_dir_recursive_absolute(other_dir)
+	var kill_dir_session := GameRunnerSession.new()
+	var kill_dir_box: Dictionary = {"started": false}
+	kill_dir_session.session_started.connect(func(_r: Dictionary) -> void: kill_dir_box["started"] = true)
+	kill_dir_session.start("def update(state):\n    while True:\n        pass\n",
+		{"init_timeout": 3.0, "tick_timeout": 1.0})
+	var kill_dir_started: bool = await _await_condition(func() -> bool: return bool(kill_dir_box["started"]), 20000)
+	var own_work_dir: String = kill_dir_session.get_last_work_dir_path()
+	_check(kill_dir_started and own_work_dir != "" and DirAccess.dir_exists_absolute(own_work_dir),
+		"セッション実行中は自分用の一時フォルダが存在する")
+	if kill_dir_started:
+		kill_dir_session.send_tick(0, sample_game.build_state(null))
+		await process_frame
+	kill_dir_session.stop(true)
+	_check(own_work_dir != "" and not DirAccess.dir_exists_absolute(own_work_dir),
+		"強制終了後に自分が作った gc_session_* フォルダが残らない")
+	_check(DirAccess.dir_exists_absolute(other_dir),
+		"他セッション用のフォルダは誤って消さない")
+	DirAccess.remove_absolute(other_dir)
+
+	# actions オプションがランナーへ転送される
+	var custom_act_session := GameRunnerSession.new()
+	var custom_act_box: Dictionary = {"started": false, "tick_done": false, "tick_resp": {}}
+	custom_act_session.session_started.connect(func(_r: Dictionary) -> void: custom_act_box["started"] = true)
+	custom_act_session.tick_received.connect(func(r: Dictionary) -> void:
+		custom_act_box["tick_done"] = true
+		custom_act_box["tick_resp"] = r
+	)
+	custom_act_session.start("def update(state):\n    return 'jump'\n",
+		{"init_timeout": 3.0, "tick_timeout": 0.5, "actions": ["jump", "stay"]})
+	var custom_started: bool = await _await_condition(func() -> bool: return bool(custom_act_box["started"]), 20000)
+	if custom_started:
+		custom_act_session.send_tick(0, sample_game.build_state(null))
+	var custom_ticked: bool = await _await_condition(func() -> bool: return bool(custom_act_box["tick_done"]), 5000)
+	var custom_resp: Dictionary = custom_act_box["tick_resp"]
+	custom_act_session.stop()
+	_check(custom_ticked and bool(custom_resp.get("ok", false)) and str(custom_resp.get("action", "")) == "jump",
+		"actions オプションがランナーへ転送される: " + str(custom_resp.get("error")))
+
+
+func _test_game_editor_screen() -> void:
+	print("[Game EditorScreen]")
+	_remove_dir(TEST_PROJECTS)
+	var scene: PackedScene = load("res://scenes/main.tscn")
+	var main: Node = scene.instantiate()
+	main.project_root = TEST_PROJECTS
+	root.add_child(main)
+	await process_frame
+
+	var python: Dictionary = main.content.get_languages()[0]
+	var snake: Dictionary = main.content.get_genres_for("python")[0]
+	main.show_genre_select(python)
+	main.show_course(snake)
+	var course_buttons: Array = main._screen_root.find_children("*", "Button", true, false)
+	var course_texts: Array = course_buttons.map(func(b: Button) -> String: return b.text)
+	_check("ゲームを動かす" in course_texts, "コース画面に「ゲームを動かす」ボタンがある")
+
+	main.show_game(snake)
+	await process_frame
+	_check(main.current_screen == "editor", "ゲームモードでエディタ画面を開ける")
+	var screen: EditorScreen = main._screen_root.get_child(0) as EditorScreen
+	_check(screen != null and screen.game_mode and screen.game_panel != null and screen.game_panel.canvas != null,
+		"ゲームモードの盤面パネルとキャンバスが表示される")
+	if screen == null:
+		main.queue_free()
+		await process_frame
+		_remove_dir(TEST_PROJECTS)
+		return
+
+	_check("def update(" in screen.editor.text, "ゲームモードの初期コード（starter.py）が入る")
+	screen.load_sample_code()
+	_check("def update(" in screen.editor.text, "見本コード（sample_ai.py）を読み込める")
+
+	# 見本コードで 1 ステップずつ 2 ティック進める
+	screen.step_game()
+	var step1_ok: bool = await _await_condition(func() -> bool: return screen.game.tick >= 1 or not screen.is_running, 20000)
+	_check(step1_ok and screen.game.tick >= 1 and screen.current_error.is_empty(),
+		"見本コードで 1 ステップ実行でき、エラーがない（tick=%d）" % screen.game.tick)
+	screen.step_game()
+	var step2_ok: bool = await _await_condition(func() -> bool: return screen.game.tick >= 2 or not screen.is_running, 5000)
+	_check(step2_ok and screen.game.tick >= 2 and screen.current_error.is_empty(),
+		"続けて 2 ティック目も進められる（tick=%d）" % screen.game.tick)
+	screen.stop_game()
+	_check(screen.game_session.has_process_exited() and not screen.game_session.is_process_alive(),
+		"ゲーム停止後にランナープロセスが残らない")
+
+	# 自動実行で複数ティック進んで二重送信がなく、入力が失われない
+	var seen_seqs: Array[int] = []
+	var seq_collector: Callable = func(resp: Dictionary) -> void:
+		seen_seqs.append(int(resp.get("seq", -1)))
+	screen.game_tick_processed.connect(seq_collector)
+	screen.game_panel.speed_slider.value = 60
+	screen.editor.text = (
+		"expected_tick = 0\n"
+		+ "def update(state):\n"
+		+ "    global expected_tick\n"
+		+ "    if state['tick'] != expected_tick:\n"
+		+ "        raise AssertionError(f'expected {expected_tick}, got {state[\"tick\"]}')\n"
+		+ "    expected_tick += 1\n"
+		+ "    inp = state['input']\n"
+		+ "    print(f'T{state[\"tick\"]}:{inp}')\n"
+		+ "    return inp or state['direction']\n"
+	)
+	screen.start_game(false)
+	_check(screen.game_panel.canvas.has_focus(), "ゲーム開始時に盤面へフォーカスが移る")
+	# 起動直後（init 完了前）に積んだ入力が失われず tick 0 に届くこと
+	screen.game.queue_input("up")
+	var first_auto_ok: bool = await _await_condition(func() -> bool: return screen.game.tick >= 1 or not screen.is_running, 20000)
+	if first_auto_ok and screen.is_running:
+		screen.game.queue_input("left")
+	var multi_auto_ok: bool = await _await_condition(func() -> bool: return screen.game.tick >= 4 or not screen.is_running, 10000)
+	var seq_in_order: bool = seen_seqs.size() >= 4
+	if seq_in_order:
+		for idx: int in range(4):
+			if seen_seqs[idx] != idx:
+				seq_in_order = false
+				break
+	_check(multi_auto_ok and screen.current_error.is_empty() and seq_in_order,
+		"自動実行で複数ティック進んで二重送信がない（tick=%d, seqs=%s, err=%s）" % [
+			screen.game.tick, str(seen_seqs), str(screen.current_error)
+		])
+	var auto_out: String = screen.output_box.text
+	_check("T0:up" in auto_out and ":left" in auto_out,
+		"起動直後および実行中のキュー入力が失われない（out=%s）" % auto_out.replace("\n", " | "))
+
+	# 自動実行中に 1 ステップを押すと一時停止へ遷移しステータスも更新される
+	if screen.is_running:
+		screen.step_game()
+		_check(screen.is_game_paused and "一時停止" in screen.status_label.text,
+			"自動実行中の 1 ステップ押下で一時停止表示に切り替わる")
+	screen.game_tick_processed.disconnect(seq_collector)
+	screen.stop_game()
+
+	# SpinBox の未確定入力が get_seed_value() に反映される
+	screen.game_panel.seed_spin.get_line_edit().text = "12345"
+	_check(screen.game_panel.get_seed_value() == 12345,
+		"シード入力欄の未確定テキストが get_seed_value() で反映される")
+	screen.game_panel.seed_spin.value = 42
+
+	# エラーになるコード → 盤面停止・行ハイライト・段階4ヒント→原因と直し方
+	screen.editor.text = "def update(state):\n    return bad_var\n"
+	screen.start_game(false)
+	var err_done: bool = await _await_condition(
+		func() -> bool: return not screen.is_running and not screen.current_error.is_empty(),
+		20000
+	)
+	_check(err_done and screen.game.status == "error", "エラー時にゲームが停止する")
+	_check(screen.game_session.has_process_exited() and not screen.game_session.is_process_alive(),
+		"エラー停止後にランナープロセスが残らない")
+	_check(screen.error_line == 1 and screen.editor.get_line_background_color(1) == EditorScreen.ERROR_LINE_COLOR,
+		"エラー行に色が付く")
+	_check("NameError" in screen.error_view.get_parsed_text() and screen.hint_button.visible,
+		"段階4のエラー解説とヒントボタンが出る")
+	var guard: int = 0
+	while not screen.can_show_answer() and guard < 10:
+		screen.show_next_hint()
+		guard += 1
+	_check(screen.can_show_answer(), "ヒントをすべて見ると原因と直し方を見られる")
+	screen.show_answer()
+	_check("原因：" in screen.error_view.get_parsed_text() and "直し方：" in screen.error_view.get_parsed_text(),
+		"原因と直し方が表示される")
+
+	# エラー後に開始して起動中（1 ティック完了前）に停止しても盤面状態とエラー表示が矛盾しない
+	screen.start_game(false)
+	screen.stop_game()
+	_check(screen.game.status == "stopped", "起動中の停止で盤面状態が stopped になる")
+	_check("NameError" in screen.error_view.get_parsed_text(),
+		"1 ティック完了前に停止しても直前のエラー表示が復元される")
+
+	# 直して再実行 → 類似問題に挑戦ボタンが出る
+	screen.editor.text = "def update(state):\n    return state['direction']\n"
+	screen.step_game()
+	var fixed_ok: bool = await _await_condition(func() -> bool: return screen.game.tick >= 1, 20000)
+	_check(fixed_ok and screen.practice_button.visible and "類似問題" in screen.error_view.get_parsed_text(),
+		"エラーを直して動かすと「類似問題に挑戦」が出る")
+
+	# 実行中に画面を離れてもプロセスが残らない
+	var live_session: GameRunnerSession = screen.game_session
+	var live_pid: int = live_session.get_pid()
+	_check(live_pid > 0 and live_session.is_process_alive(), "画面を離れる前はランナープロセスが起動している")
+	screen.back_requested.emit()
+	await process_frame
+	_check(main.current_screen == "course", "戻るボタンでコース画面へ戻れる")
+	_check(live_pid > 0 and live_session.has_process_exited() and not live_session.is_process_alive(),
+		"画面を離れたときに Python プロセスが残らない")
+
+	main.queue_free()
 	await process_frame
 	_remove_dir(TEST_PROJECTS)

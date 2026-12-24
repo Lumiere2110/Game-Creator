@@ -126,6 +126,38 @@ class PythonErrorCatalogSyncTest(unittest.TestCase):
         graded = runner.handle_request({"code": "pass\n", "cases": [{"name": "t", "call": "f", "expect": "1"}]})
         self.assertMatchesCatalog(graded["cases"][0]["error"], "MissingFunction")
 
+    def test_session_custom_errors_are_registered(self):
+        invalid = runner.run_session_sample("def update(state):\n    return None\n", tick_timeout=1.0)
+        self.assertMatchesCatalog(invalid["error"], "InvalidAction")
+
+        tick_to = runner.run_session_sample("def update(state):\n    while True:\n        pass\n", tick_timeout=0.2)
+        self.assertMatchesCatalog(tick_to["error"], "Timeout")
+
+        missing = runner.run_session_sample("x = 1\n", tick_timeout=1.0)
+        self.assertEqual(missing["error"]["name"], "MissingFunction")
+        self.assertEqual(missing["error"]["kind"], "game")
+        self.assertIn("MissingFunction", self.entries)
+
+
+class GenreConfigTest(unittest.TestCase):
+    """ジャンル設定（content/genres/<id>/config.json）とテンプレートの整合性。"""
+
+    def test_snake_genre_config_and_templates(self):
+        genre_dir = CONTENT / "genres" / "snake"
+        config_path = genre_dir / "config.json"
+        self.assertTrue(config_path.is_file(), f"{config_path} がありません")
+        config = json.loads(config_path.read_text(encoding="utf-8"))
+        self.assertEqual(config["id"], "snake")
+        self.assertEqual(config["entry_function"], "update")
+        self.assertEqual(config["actions"], ["up", "down", "left", "right"])
+        for kind in ("starter", "sample"):
+            template_path = genre_dir / config["templates"]["python"][kind]
+            self.assertTrue(template_path.is_file(), f"{template_path} がありません")
+            code = template_path.read_text(encoding="utf-8")
+            result = runner.run_session_sample(code, tick_timeout=1.0)
+            self.assertTrue(result["ok"], f"{kind}: {result}")
+            self.assertIn(result["action"], config["actions"])
+
 
 if __name__ == "__main__":
     unittest.main()

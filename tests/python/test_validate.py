@@ -355,6 +355,88 @@ class BrokenErrorCatalogTest(unittest.TestCase):
         self.entry()["practice"][0]["choices"][1] = "def double(x): # extra"
         self.assertFinds("間違いのはずの選択肢")
 
+    def test_session_mode_error_example_validation(self):
+        invalid = next(e for e in self.full_catalog["errors"] if e["name"] == "InvalidAction")
+        self.catalog["errors"] = [json.loads(json.dumps(invalid))]
+        self.assertEqual(self.errors(), [])
+        self.entry()["examples"][0]["code"] = "def update(state):\n    return 'right'\n"
+        self.assertFinds("InvalidAction のはずが エラーなし")
+
+    def test_session_mode_error_wrong_pattern_is_detected(self):
+        invalid = next(e for e in self.full_catalog["errors"] if e["name"] == "InvalidAction")
+        self.catalog["errors"] = [json.loads(json.dumps(invalid))]
+        self.entry()["examples"][0]["pattern"] = "wrong-value"
+        self.assertFinds("当たるパターンが違います")
+
+
+class BrokenGenreConfigTest(unittest.TestCase):
+    """ジャンル設定（content/genres/<id>/config.json）とテンプレートの誤りを見つけられるか。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.content_dir = Path(self.tmp.name) / "content"
+        (self.content_dir / "genres").mkdir(parents=True)
+        shutil.copy2(ROOT / "content" / "catalog.json", self.content_dir / "catalog.json")
+        shutil.copytree(ROOT / "content" / "genres" / "snake", self.content_dir / "genres" / "snake")
+        self.catalog = json.loads((self.content_dir / "catalog.json").read_text(encoding="utf-8"))
+        self.config_path = self.content_dir / "genres" / "snake" / "config.json"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def load_config(self) -> dict:
+        return json.loads(self.config_path.read_text(encoding="utf-8"))
+
+    def save_config(self, config: dict) -> None:
+        self.config_path.write_text(json.dumps(config, ensure_ascii=False), encoding="utf-8")
+
+    def errors(self) -> list:
+        report = validate_content.Report()
+        validate_content.check_genre_config(self.config_path, self.catalog, report)
+        return report.errors
+
+    def assertFinds(self, fragment: str):
+        errors = self.errors()
+        self.assertTrue(any(fragment in e for e in errors), f"「{fragment}」が見つかりません: {errors}")
+
+    def test_unbroken_genre_is_valid(self):
+        self.assertEqual(self.errors(), [])
+
+    def test_unknown_key_in_config(self):
+        config = self.load_config()
+        config["typo"] = 1
+        self.save_config(config)
+        self.assertFinds("知らない項目")
+
+    def test_initial_body_out_of_board(self):
+        config = self.load_config()
+        config["board"]["initial_head"] = [0, 7]
+        config["board"]["initial_direction"] = "right"
+        config["board"]["initial_length"] = 3
+        self.save_config(config)
+        self.assertFinds("盤面の外にはみ出します")
+
+    def test_template_path_traversal_is_rejected(self):
+        config = self.load_config()
+        config["templates"]["python"]["starter"] = "../../catalog.json"
+        self.save_config(config)
+        self.assertFinds("ジャンルフォルダの外を参照できません")
+
+    def test_syntax_error_in_starter_template(self):
+        starter_path = self.content_dir / "genres" / "snake" / "templates" / "python" / "starter.py"
+        starter_path.write_text("def update(state)\n    return 'right'\n", encoding="utf-8")
+        self.assertFinds("構文エラー")
+
+    def test_invalid_action_in_sample_template(self):
+        sample_path = self.content_dir / "genres" / "snake" / "templates" / "python" / "sample_ai.py"
+        sample_path.write_text("def update(state):\n    return 'UP'\n", encoding="utf-8")
+        self.assertFinds("InvalidAction")
+
+    def test_runtime_error_in_sample_template(self):
+        sample_path = self.content_dir / "genres" / "snake" / "templates" / "python" / "sample_ai.py"
+        sample_path.write_text("def update(state):\n    return 1 / 0\n", encoding="utf-8")
+        self.assertFinds("ZeroDivisionError")
+
 
 if __name__ == "__main__":
     unittest.main()
