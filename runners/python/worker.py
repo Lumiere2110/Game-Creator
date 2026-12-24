@@ -22,12 +22,16 @@ import io
 import json
 import os
 import sys
+import time
 import traceback
 import types
 
 FILENAME = "main.py"
 MAX_OUTPUT_CHARS = 100_000  # 結果として返す文字数
 HARD_OUTPUT_CHARS = 1_000_000  # これを超えて出力したら実行を止める（終わらない print のループ対策）
+SESSION_OUTPUT_CHARS = 4_000  # 常駐モードで 1 ティックに返す文字数
+SESSION_HARD_OUTPUT_CHARS = 50_000  # 常駐モードで 1 ティックにこれを超えたら強制停止
+SESSION_DEFAULT_ACTIONS = ("up", "down", "left", "right")
 
 # プレイヤーが import できるモジュール（標準ライブラリのうち、外の世界に触れないもの）。
 ALLOWED_MODULES = frozenset({
@@ -583,5 +587,290 @@ def main() -> None:
         channel.write(json.dumps(payload, ensure_ascii=False))
 
 
+def _make_state_converter():
+    """JSON 由来の state 辞書の座標リストを、Python のタプル (x, y) へ変換する関数を返す。"""
+    _dict = dict
+    _list = list
+    _tuple = tuple
+    _isinstance = isinstance
+    _dict_items = dict.items
+    _point_keys = frozenset({"head", "target"})
+    _point_list_keys = frozenset({"body", "obstacles"})
+
+    def convert(raw_state: object) -> dict:
+        if not _isinstance(raw_state, _dict):
+            return {}
+        result = {}
+        for key, value in _dict_items(raw_state):
+            if key in _point_keys and _isinstance(value, _list):
+                result[key] = _tuple(value)
+            elif key in _point_list_keys and _isinstance(value, _list):
+                result[key] = [_tuple(item) if _isinstance(item, _list) else item for item in value]
+            else:
+                result[key] = value
+        return result
+
+    return convert
+
+
+def run_session_main() -> None:
+    """常駐セッションモード（--session）。
+
+    記述子 0（stdin）と 1（stdout）を両方退避して /dev/null へ差し替え、
+    プレイヤーのコードがプロトコル入出力を盗み読み・破壊できないようにする。
+    """
+    proto_in_fd = os.dup(0)
+    devnull_r = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(devnull_r, 0)
+    os.close(devnull_r)
+
+    proto_out_fd = os.dup(1)
+    devnull_w = os.open(os.devnull, os.O_WRONLY)
+    os.dup2(devnull_w, 1)
+    os.close(devnull_w)
+    sys.__stdout__.flush()
+
+    proto_in = os.fdopen(proto_in_fd, "rb")
+    proto_out = os.fdopen(proto_out_fd, "wb")
+    sys.stdin = io.StringIO("")
+
+    install_sandbox()
+    # sys.modules["__main__"] をプレイヤー用の空モジュールに差し替え、worker.py への到達を防ぐ。
+    player_main = types.ModuleType("__main__")
+    player_main.__file__ = FILENAME
+    sys.modules["__main__"] = player_main
+
+    # プレイヤーコード実行前に必要な関数・型・メソッドをすべてローカルに束縛する。
+    _json_encode = json.JSONEncoder(ensure_ascii=True).encode
+    _json_decode = json.JSONDecoder().decode
+    _read_line = proto_in.readline
+    _write_bytes = proto_out.write
+    _flush_out = proto_out.flush
+    _close_in = proto_in.close
+    _close_out = proto_out.close
+    _monotonic = time.monotonic
+    _compile = compile
+    _exec = exec
+    _callable = callable
+    _isinstance = isinstance
+    _type = type
+    _str = str
+    _int = int
+    _dict = dict
+    _list = list
+    _tuple = tuple
+    _frozenset = frozenset
+    _dict_get = dict.get
+    _str_encode = str.encode
+    _bytes_decode = bytes.decode
+    _SyntaxError = SyntaxError
+    _BaseException = BaseException
+    _OSError = OSError
+    _redirect_stdout = contextlib.redirect_stdout
+    _redirect_stderr = contextlib.redirect_stderr
+    _StringIO = io.StringIO
+    _sys = sys
+    _describe_error = describe_error
+    _make_capped_output = make_capped_output
+    _safe_repr = _make_safe_repr()
+    _convert_state = _make_state_converter()
+    _filename = FILENAME
+    _keep_chars = SESSION_OUTPUT_CHARS
+    _hard_chars = SESSION_HARD_OUTPUT_CHARS
+    _default_actions = SESSION_DEFAULT_ACTIONS
+    _safe_import = _make_safe_import()
+    _base_builtins = dict(vars(builtins))
+
+    def send_packet(payload: dict) -> bool:
+        raw = _str_encode(_json_encode(payload), "utf-8") + b"\n"
+        try:
+            _write_bytes(raw)
+            _flush_out()
+            return True
+        except _OSError:
+            return False
+
+    def send_envelope(token: object, result: dict) -> bool:
+        if token is not None:
+            return send_packet({"token": token, "result": result})
+        return send_packet(result)
+
+    try:
+        # Python 起動と install_sandbox() の完了を runner.py に通知する（init_timeout に起動時間を含めないため）。
+        if not send_packet({"op": "ready"}):
+            return
+
+        raw_init = _read_line()
+        if not raw_init:
+            return
+        init_req = _json_decode(_bytes_decode(raw_init, "utf-8"))
+        source = init_req["code"]
+        entry_name = _dict_get(init_req, "entry", "update")
+        raw_actions = _dict_get(init_req, "actions")
+        if _isinstance(raw_actions, _list) and raw_actions:
+            valid_actions_order = _tuple(_str(a) for a in raw_actions)
+        else:
+            valid_actions_order = _default_actions
+        valid_actions_set = _frozenset(valid_actions_order)
+        allowed_actions_label = "・".join(f"'{a}'" for a in valid_actions_order)
+        init_token = _dict_get(init_req, "token")
+        del init_req, raw_init
+
+        t0 = _monotonic()
+        init_out, read_init_out = _make_capped_output(_keep_chars, _hard_chars)
+        init_err, read_init_err = _make_capped_output(_keep_chars, _hard_chars)
+        init_result = {
+            "protocol": 1,
+            "op": "init",
+            "ok": True,
+            "stdout": "",
+            "stderr": "",
+            "truncated": False,
+            "elapsed_ms": 0,
+            "error": None,
+        }
+
+        namespace = player_main.__dict__
+        player_builtins = _dict(_base_builtins)
+        player_builtins["__import__"] = _safe_import
+        namespace["__name__"] = "__main__"
+        namespace["__builtins__"] = player_builtins
+
+        compiled = None
+        try:
+            compiled = _compile(source, _filename, "exec")
+        except _SyntaxError as exc:
+            init_result["ok"] = False
+            init_result["error"] = _describe_error(exc)
+
+        if init_result["ok"]:
+            _sys.stdin = _StringIO("")
+            try:
+                with _redirect_stdout(init_out), _redirect_stderr(init_err):
+                    _exec(compiled, namespace)
+            except _BaseException as exc:
+                init_result["ok"] = False
+                init_result["error"] = _describe_error(exc)
+
+        entry_fn = None
+        if init_result["ok"]:
+            candidate = _dict_get(namespace, entry_name)
+            if not _callable(candidate):
+                init_result["ok"] = False
+                init_result["error"] = {
+                    "kind": "game",
+                    "name": "MissingFunction",
+                    "message": f"関数 {entry_name} が見つかりません。def {entry_name}(state): の形で書いてください。",
+                    "file": _filename,
+                    "line": None,
+                    "column": None,
+                    "traceback": [],
+                }
+            else:
+                entry_fn = candidate
+
+        out_text, out_trunc = read_init_out()
+        err_text, err_trunc = read_init_err()
+        init_result["stdout"] = out_text
+        init_result["stderr"] = err_text
+        init_result["truncated"] = out_trunc or err_trunc
+        init_result["elapsed_ms"] = _int((_monotonic() - t0) * 1000)
+        if not send_envelope(init_token, init_result):
+            return
+        del init_token
+        if not init_result["ok"]:
+            return
+
+        while True:
+            raw_line = _read_line()
+            if not raw_line:
+                break
+            req = _json_decode(_bytes_decode(raw_line, "utf-8"))
+            op = _dict_get(req, "op")
+            token = _dict_get(req, "token")
+            if op == "quit":
+                send_envelope(token, {"protocol": 1, "op": "quit", "ok": True})
+                break
+            if op != "tick":
+                if not send_envelope(token, {
+                    "protocol": 1,
+                    "op": _str(op or ""),
+                    "ok": False,
+                    "error": {
+                        "kind": "crash",
+                        "name": "BadRequest",
+                        "message": f"対応していない操作です: {op}",
+                        "file": None,
+                        "line": None,
+                        "column": None,
+                        "traceback": [],
+                    },
+                }):
+                    break
+                continue
+
+            seq = _dict_get(req, "seq", 0)
+            py_state = _convert_state(_dict_get(req, "state"))
+            del req, raw_line
+
+            t_tick = _monotonic()
+            tick_out, read_tick_out = _make_capped_output(_keep_chars, _hard_chars)
+            tick_err, read_tick_err = _make_capped_output(_keep_chars, _hard_chars)
+            tick_result = {
+                "protocol": 1,
+                "op": "tick",
+                "seq": seq,
+                "ok": True,
+                "action": None,
+                "stdout": "",
+                "stderr": "",
+                "truncated": False,
+                "elapsed_ms": 0,
+                "error": None,
+            }
+
+            _sys.stdin = _StringIO("")
+            try:
+                with _redirect_stdout(tick_out), _redirect_stderr(tick_err):
+                    action = entry_fn(py_state)
+            except _BaseException as exc:
+                tick_result["ok"] = False
+                tick_result["error"] = _describe_error(exc)
+            else:
+                if _type(action) is _str and action in valid_actions_set:
+                    tick_result["action"] = action
+                else:
+                    tick_result["ok"] = False
+                    tick_result["error"] = {
+                        "kind": "game",
+                        "name": "InvalidAction",
+                        "message": (f"{entry_name}() は {allowed_actions_label} のどれかの文字列を返す必要があります"
+                                    f"（返された値: {_safe_repr(action)}）。"),
+                        "file": _filename,
+                        "line": None,
+                        "column": None,
+                        "traceback": [],
+                    }
+
+            out_text, out_trunc = read_tick_out()
+            err_text, err_trunc = read_tick_err()
+            tick_result["stdout"] = out_text
+            tick_result["stderr"] = err_text
+            tick_result["truncated"] = out_trunc or err_trunc
+            tick_result["elapsed_ms"] = _int((_monotonic() - t_tick) * 1000)
+            if not send_envelope(token, tick_result):
+                break
+            del token
+    finally:
+        for close_fn in (_close_in, _close_out):
+            try:
+                close_fn()
+            except _OSError:
+                pass
+
+
 if __name__ == "__main__":
-    main()
+    if "--session" in sys.argv[1:]:
+        run_session_main()
+    else:
+        main()

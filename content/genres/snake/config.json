@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "id": "snake",
+  "entry_function": "update",
+  "actions": ["up", "down", "left", "right"],
+  "board": {
+    "width": 20,
+    "height": 15,
+    "initial_head": [10, 7],
+    "initial_direction": "right",
+    "initial_length": 3
+  },
+  "rules": {
+    "allow_reverse": false,
+    "points_per_target": 10,
+    "max_ticks": 2000
+  },
+  "timing": {
+    "default_tick_ms": 180,
+    "min_tick_ms": 60,
+    "max_tick_ms": 600,
+    "init_timeout_sec": 2.0,
+    "tick_timeout_sec": 0.2,
+    "session_timeout_sec": 300.0,
+    "cpu_limit_sec": 30.0,
+    "memory_limit_mb": 256
+  },
+  "default_seed": 42,
+  "templates": {
+    "python": {
+      "starter": "templates/python/starter.py",
+      "sample": "templates/python/sample_ai.py"
+    }
+  }
+}

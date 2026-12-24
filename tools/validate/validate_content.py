@@ -19,6 +19,7 @@
 
 import argparse
 import json
+import random
 import re
 import sys
 from pathlib import Path
@@ -38,10 +39,21 @@ QUIZ_KEYS = {"type", "question", "code", "stdin", "answer", "choices", "explanat
 REVIEW_STATUSES = {"unreviewed", "reviewed"}
 ERROR_KEYS = {"name", "kind", "python_error", "title", "meaning", "concepts", "hints", "cause", "fix",
               "patterns", "examples", "practice"}
-ERROR_KINDS = {"syntax", "runtime", "limit", "sandbox", "grading"}
+ERROR_KINDS = {"syntax", "runtime", "limit", "sandbox", "grading", "game"}
 PATTERN_KEYS = {"id", "match", "cause", "fix", "hints"}
+EXAMPLE_KEYS = {"code", "line", "pattern", "stdin", "timeout", "mode", "kind", "entry",
+                "init_timeout", "tick_timeout", "session_timeout"}
 PRACTICE_KEYS = {"code", "fix_line", "choices", "answer", "expect_output", "explanation",
                  "error_line", "stdin", "timeout", "check"}
+GENRE_CONFIG_KEYS = {"version", "id", "entry_function", "actions", "board", "rules", "timing",
+                     "default_seed", "templates"}
+GENRE_BOARD_KEYS = {"width", "height", "initial_head", "initial_direction", "initial_length"}
+GENRE_RULES_KEYS = {"allow_reverse", "points_per_target", "max_ticks"}
+GENRE_TIMING_KEYS = {"default_tick_ms", "min_tick_ms", "max_tick_ms", "init_timeout_sec",
+                     "tick_timeout_sec", "session_timeout_sec", "cpu_limit_sec", "memory_limit_mb"}
+GENRE_DIR_VECTORS = {"up": (0, -1), "down": (0, 1), "left": (-1, 0), "right": (1, 0)}
+GENRE_OPPOSITE = {"up": "down", "down": "up", "left": "right", "right": "left"}
+GENRE_SAMPLE_TICKS = 30
 PLACEHOLDER = re.compile(r"\{(\w+)\}")
 
 
@@ -84,6 +96,14 @@ def warn_unknown(data: dict, allowed: set, report: Report, where: str) -> None:
 
 def is_text(value) -> bool:
     return isinstance(value, str) and value.strip() != ""
+
+
+def is_int(value) -> bool:
+    return not isinstance(value, bool) and isinstance(value, int)
+
+
+def is_number(value) -> bool:
+    return not isinstance(value, bool) and isinstance(value, (int, float))
 
 
 # --- 解説のコード例 -----------------------------------------------------------
@@ -374,6 +394,14 @@ def check_placeholders(texts: list, allowed: set, report: Report, where: str) ->
 
 
 def run_for_error(code: str, item: dict):
+    if item.get("mode") == "session":
+        return runner.run_session_sample(
+            code,
+            entry=item.get("entry", "update"),
+            init_timeout=item.get("init_timeout", runner.SESSION_DEFAULT_INIT_TIMEOUT),
+            tick_timeout=item.get("tick_timeout", runner.SESSION_DEFAULT_TICK_TIMEOUT),
+            session_timeout=item.get("session_timeout", runner.SESSION_DEFAULT_TIMEOUT),
+        )
     if "check" in item:
         return runner.run_code(code, item.get("timeout", EXAMPLE_TIMEOUT),
                                stdin=item.get("stdin", ""), checks=[item["check"]], grading=True)
@@ -501,8 +529,16 @@ def check_error_entry(entry: dict, report: Report, where: str) -> None:
         if not isinstance(example, dict):
             report.error(ewhere, "辞書ではありません")
             continue
-        warn_unknown(example, {"code", "line", "pattern", "stdin", "timeout"}, report, ewhere)
+        warn_unknown(example, EXAMPLE_KEYS, report, ewhere)
         if not require(example, ["code", "line"], report, ewhere):
+            continue
+        mode = example.get("mode", "run")
+        if mode not in ("run", "session"):
+            report.error(ewhere, f"mode は 'run' か 'session' にしてください（{mode!r}）")
+            continue
+        expected_kind = example.get("kind", entry["kind"])
+        if expected_kind not in ERROR_KINDS:
+            report.error(ewhere, f"kind は {sorted(ERROR_KINDS)} のどれかにしてください")
             continue
         result = run_for_error(example["code"], example)
         report.verified += 1
@@ -510,8 +546,8 @@ def check_error_entry(entry: dict, report: Report, where: str) -> None:
         if error.get("name") != entry["name"]:
             report.error(ewhere, f"{entry['name']} のはずが {error.get('name') or 'エラーなし'} になりました")
             continue
-        if error.get("kind") != entry["kind"]:
-            report.error(ewhere, f"kind が違います。書いてある {entry['kind']} / 実際 {error.get('kind')}")
+        if error.get("kind") != expected_kind:
+            report.error(ewhere, f"kind が違います。書いてある {expected_kind} / 実際 {error.get('kind')}")
         if error.get("line") != example["line"]:
             report.error(ewhere, f"行が違います。書いてある行 {example['line']} / 実際 {error.get('line')}")
         matched = resolve_pattern(entry, error.get("message", ""))
@@ -555,6 +591,273 @@ def check_error_catalog(path: Path, report: Report) -> None:
         check_error_entry(entry, report, f"{catalog['language']}/errors {name}")
 
 
+# --- ジャンル設定とテンプレート ---------------------------------------------------
+
+def read_genre_template(genre_dir: Path, rel_path, report: Report, where: str):
+    if not is_text(rel_path):
+        report.error(where, "テンプレートのパスが空です")
+        return None
+    if "\\" in rel_path or ":" in rel_path or rel_path.startswith("/"):
+        report.error(where, f"{rel_path}: ジャンルフォルダ内の安全な相対パスで書いてください")
+        return None
+    parts = Path(rel_path).parts
+    if not parts or any(part in ("", ".", "..") for part in parts):
+        report.error(where, f"{rel_path}: ジャンルフォルダの外を参照できません")
+        return None
+    base = genre_dir.resolve()
+    target = (genre_dir / rel_path).resolve()
+    try:
+        target.relative_to(base)
+    except ValueError:
+        report.error(where, f"{rel_path}: ジャンルフォルダの外を参照できません")
+        return None
+    if not target.is_file():
+        report.error(where, f"テンプレートファイルがありません: {rel_path}")
+        return None
+    try:
+        return target.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        report.error(where, f"テンプレートを読めません: {exc}")
+        return None
+
+
+def _pick_empty_cell(width: int, height: int, body: list, rng: random.Random):
+    occupied = {tuple(cell) for cell in body}
+    empty = [[x, y] for y in range(height) for x in range(width) if (x, y) not in occupied]
+    if not empty:
+        return None
+    return empty[rng.randrange(len(empty))]
+
+
+def _verify_python_genre_template(code: str, config: dict, template_kind: str,
+                                  report: Report, where: str) -> None:
+    try:
+        compile(code, f"{template_kind}.py", "exec")
+    except SyntaxError as exc:
+        report.error(where, f"構文エラーがあります（{exc.lineno} 行目: {exc.msg}）")
+        return
+
+    board = config["board"]
+    rules = config["rules"]
+    timing = config["timing"]
+    valid_actions = list(config["actions"])
+    width, height = board["width"], board["height"]
+    hx, hy = board["initial_head"]
+    direction = board["initial_direction"]
+    dx, dy = GENRE_DIR_VECTORS.get(direction, (1, 0))
+    body = [[hx - dx * i, hy - dy * i] for i in range(board["initial_length"])]
+    rng = random.Random(config["default_seed"])
+    target = _pick_empty_cell(width, height, body, rng) or [0, 0]
+    score = 0
+    simulate_board = config["id"] == "snake" and template_kind == "sample"
+    sample_inputs = [None, *valid_actions]
+
+    with runner.GameSession(
+        entry=config["entry_function"],
+        init_timeout=float(timing["init_timeout_sec"]),
+        tick_timeout=max(float(timing["tick_timeout_sec"]), 0.5),
+        session_timeout=float(timing["session_timeout_sec"]),
+        cpu_limit=float(timing["cpu_limit_sec"]),
+        memory_bytes=int(timing["memory_limit_mb"]) * 1024 * 1024,
+        actions=valid_actions,
+    ) as session:
+        init_res = session.start(code=code)
+        report.verified += 1
+        if not init_res.get("ok"):
+            err = init_res.get("error") or {}
+            report.error(where, f"初期化に失敗しました（{err.get('name')}: {err.get('message')}）")
+            return
+
+        for tick in range(GENRE_SAMPLE_TICKS):
+            state = {
+                "width": width,
+                "height": height,
+                "tick": tick,
+                "score": score,
+                "direction": direction,
+                "head": list(body[0]),
+                "body": [list(cell) for cell in body],
+                "target": list(target),
+                "obstacles": [],
+                "input": None if simulate_board else sample_inputs[tick % len(sample_inputs)],
+            }
+            tick_res = session.tick(tick, state)
+            if not tick_res.get("ok"):
+                err = tick_res.get("error") or {}
+                report.error(where, f"{tick} ティック目で失敗しました（{err.get('name')}: {err.get('message')}）")
+                return
+            action = tick_res.get("action")
+            if action not in valid_actions:
+                report.error(where, f"{tick} ティック目の戻り値が不正です: {action!r}")
+                return
+            if simulate_board:
+                next_dir = direction if (not rules["allow_reverse"] and len(body) >= 2
+                                         and action == GENRE_OPPOSITE.get(direction)) else action
+                vx, vy = GENRE_DIR_VECTORS[next_dir]
+                nx, ny = body[0][0] + vx, body[0][1] + vy
+                will_grow = [nx, ny] == target
+                occupied = body if will_grow else body[:-1]
+                if nx < 0 or nx >= width or ny < 0 or ny >= height or [nx, ny] in occupied:
+                    report.error(where, f"見本コードが {tick} ティック目で衝突しました（先頭 {(nx, ny)}）")
+                    return
+                direction = next_dir
+                body.insert(0, [nx, ny])
+                if will_grow:
+                    score += rules["points_per_target"]
+                    next_target = _pick_empty_cell(width, height, body, rng)
+                    if next_target is None:
+                        break
+                    target = next_target
+                else:
+                    body.pop()
+        report.verified += 1
+
+
+def check_genre_config(config_path: Path, catalog: dict, report: Report) -> None:
+    where = str(config_path.relative_to(config_path.parents[2]))
+    config = load_json(config_path, report, where)
+    if not isinstance(config, dict):
+        return
+    warn_unknown(config, GENRE_CONFIG_KEYS, report, where)
+    if not require(config, sorted(GENRE_CONFIG_KEYS), report, where):
+        return
+
+    genre_dir = config_path.parent
+    if config["version"] != 1 or isinstance(config["version"], bool):
+        report.error(where, f"version は 1 にしてください（{config['version']!r}）")
+    if config["id"] != genre_dir.name:
+        report.error(where, f"id がフォルダ名と違います（{config['id']!r}）")
+
+    catalog_genres = {g["id"]: g for g in catalog.get("genres", [])}
+    catalog_languages = {lang["id"] for lang in catalog.get("languages", [])}
+    if config["id"] not in catalog_genres:
+        report.error(where, f"catalog.json にないジャンルです: {config['id']}")
+
+    if not is_text(config["entry_function"]) or not config["entry_function"].isidentifier():
+        report.error(where, f"entry_function が関数名になっていません: {config['entry_function']!r}")
+
+    actions = config["actions"]
+    actions_valid = (isinstance(actions, list) and len(actions) >= 1
+                     and all(is_text(a) for a in actions) and len(set(actions)) == len(actions))
+    if not actions_valid:
+        report.error(where, "actions は重複のない1つ以上の文字列リストにしてください")
+
+    board_ok = False
+    board = config["board"]
+    if not isinstance(board, dict):
+        report.error(where, "board が辞書ではありません")
+    else:
+        bwhere = f"{where} board"
+        warn_unknown(board, GENRE_BOARD_KEYS, report, bwhere)
+        if require(board, sorted(GENRE_BOARD_KEYS), report, bwhere):
+            w, h = board["width"], board["height"]
+            head = board["initial_head"]
+            init_dir = board["initial_direction"]
+            init_len = board["initial_length"]
+            ok = True
+            if not is_int(w) or w < 3 or not is_int(h) or h < 3:
+                report.error(bwhere, "width と height は 3 以上の整数にしてください")
+                ok = False
+            if (not isinstance(head, list) or len(head) != 2
+                    or not all(is_int(c) for c in head)):
+                report.error(bwhere, "initial_head は [x, y] の整数2要素にしてください")
+                ok = False
+            elif ok and not (0 <= head[0] < w and 0 <= head[1] < h):
+                report.error(bwhere, f"initial_head {head} が盤面の外です")
+                ok = False
+            if actions_valid and init_dir not in actions:
+                report.error(bwhere, f"initial_direction {init_dir!r} が actions にありません")
+                ok = False
+            if not is_int(init_len) or init_len < 1:
+                report.error(bwhere, "initial_length は 1 以上の整数にしてください")
+                ok = False
+            elif ok and init_dir in GENRE_DIR_VECTORS:
+                dx, dy = GENRE_DIR_VECTORS[init_dir]
+                for i in range(init_len):
+                    cx, cy = head[0] - dx * i, head[1] - dy * i
+                    if not (0 <= cx < w and 0 <= cy < h):
+                        report.error(bwhere, f"初期の体 ({cx}, {cy}) が盤面の外にはみ出します")
+                        ok = False
+                        break
+            board_ok = ok
+
+    rules_ok = False
+    rules = config["rules"]
+    if not isinstance(rules, dict):
+        report.error(where, "rules が辞書ではありません")
+    else:
+        rwhere = f"{where} rules"
+        warn_unknown(rules, GENRE_RULES_KEYS, report, rwhere)
+        if require(rules, sorted(GENRE_RULES_KEYS), report, rwhere):
+            ok = True
+            if not isinstance(rules["allow_reverse"], bool):
+                report.error(rwhere, "allow_reverse は true か false にしてください")
+                ok = False
+            if not is_int(rules["points_per_target"]) or rules["points_per_target"] < 0:
+                report.error(rwhere, "points_per_target は 0 以上の整数にしてください")
+                ok = False
+            if not is_int(rules["max_ticks"]) or rules["max_ticks"] < 1:
+                report.error(rwhere, "max_ticks は 1 以上の整数にしてください")
+                ok = False
+            rules_ok = ok
+
+    timing_ok = False
+    timing = config["timing"]
+    if not isinstance(timing, dict):
+        report.error(where, "timing が辞書ではありません")
+    else:
+        twhere = f"{where} timing"
+        warn_unknown(timing, GENRE_TIMING_KEYS, report, twhere)
+        if require(timing, sorted(GENRE_TIMING_KEYS), report, twhere):
+            ok = True
+            for key in sorted(GENRE_TIMING_KEYS):
+                if not is_number(timing[key]) or timing[key] <= 0:
+                    report.error(twhere, f"{key} は正の数にしてください")
+                    ok = False
+            if ok:
+                if not (timing["min_tick_ms"] <= timing["default_tick_ms"] <= timing["max_tick_ms"]):
+                    report.error(twhere, "min_tick_ms <= default_tick_ms <= max_tick_ms にしてください")
+                    ok = False
+                if timing["init_timeout_sec"] > runner.SESSION_MAX_INIT_TIMEOUT:
+                    report.error(twhere, f"init_timeout_sec は {runner.SESSION_MAX_INIT_TIMEOUT} 秒以下にしてください")
+                    ok = False
+                if timing["tick_timeout_sec"] > runner.SESSION_MAX_TICK_TIMEOUT:
+                    report.error(twhere, f"tick_timeout_sec は {runner.SESSION_MAX_TICK_TIMEOUT} 秒以下にしてください")
+                    ok = False
+                if timing["memory_limit_mb"] * 1024 * 1024 > runner.MEMORY_LIMIT_BYTES:
+                    report.error(twhere, "memory_limit_mb は 256 MB 以下にしてください")
+                    ok = False
+            timing_ok = ok
+
+    if not is_int(config["default_seed"]):
+        report.error(where, "default_seed は整数にしてください")
+
+    templates = config["templates"]
+    if not isinstance(templates, dict) or not templates:
+        report.error(where, "templates は言語ごとの辞書にしてください")
+        return
+    genre_languages = set(catalog_genres.get(config["id"], {}).get("languages", []))
+    can_run = (actions_valid and board_ok and rules_ok and timing_ok
+               and is_text(config["entry_function"]) and config["entry_function"].isidentifier()
+               and is_int(config["default_seed"]))
+
+    for lang_id, lang_templates in templates.items():
+        lwhere = f"{where} templates.{lang_id}"
+        if lang_id not in catalog_languages or (genre_languages and lang_id not in genre_languages):
+            report.error(lwhere, f"catalog.json にない言語です: {lang_id}")
+        if not isinstance(lang_templates, dict):
+            report.error(lwhere, "辞書にしてください")
+            continue
+        warn_unknown(lang_templates, {"starter", "sample"}, report, lwhere)
+        if not require(lang_templates, ["starter", "sample"], report, lwhere):
+            continue
+        for kind in ("starter", "sample"):
+            twhere = f"{lwhere}.{kind}"
+            code = read_genre_template(genre_dir, lang_templates[kind], report, twhere)
+            if code is not None and lang_id == "python" and can_run:
+                _verify_python_genre_template(code, config, kind, report, twhere)
+
+
 def validate(content_dir: Path) -> Report:
     report = Report()
     catalog = load_json(content_dir / "catalog.json", report, "catalog.json")
@@ -565,6 +868,10 @@ def validate(content_dir: Path) -> Report:
         check_course(course_path, catalog, report)
     for errors_path in sorted((content_dir / "languages").glob("*/errors.json")):
         check_error_catalog(errors_path, report)
+    genres_dir = content_dir / "genres"
+    if genres_dir.is_dir():
+        for config_path in sorted(genres_dir.glob("*/config.json")):
+            check_genre_config(config_path, catalog, report)
     for genre in catalog.get("genres", []):
         if genre.get("status") == "planned":
             continue

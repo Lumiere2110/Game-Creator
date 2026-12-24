@@ -1067,12 +1067,49 @@
       ],
       "cause": "終わらないループがあるか、とても時間のかかる処理をしています。",
       "fix": "ループの条件がいつか False になるように、ループの中で変数を変えます。",
-      "patterns": [],
+      "patterns": [
+        {
+          "id": "tick-timeout",
+          "match": "^1ティックの制限時間（(?P<sec>[0-9.]+) 秒）以内に (?P<func>\\w+)\\(\\) が終わりませんでした",
+          "cause": "{func}() の1回分の処理が、制限時間の {sec} 秒以内に終わりませんでした。終わらないループや、1ティックの中で重すぎる計算をしている可能性があります。",
+          "fix": "{func}() の中にある while ループの終わり条件を見直すか、1回の呼び出しで行う処理を減らします。",
+          "hints": [
+            "{func}() は1ティックごとに呼ばれるため、{sec} 秒以内に終わる必要があります。",
+            "{func}() の中に while ループや time.sleep() はない？ そのループは毎回必ず終わる？",
+            "1回の呼び出しでは「次の1マスの向きを決めるだけ」にして、長い繰り返しを減らしてみよう。"
+          ]
+        },
+        {
+          "id": "session-timeout",
+          "match": "^ゲーム全体の制限時間",
+          "cause": "ゲーム全体の実行時間の上限を超えました。",
+          "fix": "ゲームをやり直すか、処理に時間がかかりすぎていないかを見直します。",
+          "hints": [
+            "ゲームの実行時間が、セッション全体の上限に達しました。",
+            "長い時間かけ続けている処理や、time.sleep() を使っていないか確認しよう。"
+          ]
+        }
+      ],
       "examples": [
         {
           "code": "while True:\n    pass\n",
           "line": null,
           "timeout": 1
+        },
+        {
+          "mode": "session",
+          "code": "def update(state):\n    while True:\n        pass\n",
+          "line": null,
+          "pattern": "tick-timeout",
+          "tick_timeout": 0.2
+        },
+        {
+          "mode": "session",
+          "code": "def update(state):\n    while True:\n        pass\n",
+          "line": null,
+          "pattern": "session-timeout",
+          "tick_timeout": 1.0,
+          "session_timeout": 0.3
         }
       ],
       "practice": [
@@ -1218,21 +1255,41 @@
       "name": "MissingFunction",
       "kind": "grading",
       "python_error": false,
-      "title": "関数が見つからない（採点）",
-      "meaning": "採点で呼び出そうとした関数が、コードの中にありませんでした。",
+      "title": "関数が見つからない",
+      "meaning": "採点やゲームの実行で呼び出そうとした関数が、コードの中にありませんでした。",
       "concepts": [
         "関数の定義 def",
         "名前のつづり"
       ],
       "hints": [
-        "課題文に書かれた関数の名前を確かめよう。",
-        "def の行の関数名は、課題の名前と1文字残らず同じ？",
+        "課題文やゲームで決められた関数の名前を確かめよう。",
+        "def の行の関数名は、指定された名前と1文字残らず同じ？",
         "def の行が、ほかの関数の中に字下げされていないかも見よう。"
       ],
-      "cause": "課題で指定された名前の関数がありません。",
-      "fix": "課題文と同じ名前で def します。",
-      "patterns": [],
-      "examples": [],
+      "cause": "指定された名前の関数がありません。",
+      "fix": "決められた名前で def します。",
+      "patterns": [
+        {
+          "id": "game-entry",
+          "match": "^関数 (?P<func>\\w+) が見つかりません。def \\w+\\(state\\): の形で書いてください。$",
+          "cause": "ゲームから呼び出す関数 {func} が定義されていません。",
+          "fix": "def {func}(state): の形で関数を定義します。",
+          "hints": [
+            "ゲームを動かすには {func} という名前の関数が必要です。",
+            "def {func}(state): の行があるか、関数名のつづり（大文字・小文字も）を確かめよう。",
+            "def の行が、ほかの関数や if の中に字下げされていないかも見よう。"
+          ]
+        }
+      ],
+      "examples": [
+        {
+          "mode": "session",
+          "kind": "game",
+          "code": "x = 1\n",
+          "line": null,
+          "pattern": "game-entry"
+        }
+      ],
       "practice": [
         {
           "code": "# 課題：2倍を返す関数 double(x) を作る\ndef doubel(x):\n    return x * 2\n",
@@ -1253,6 +1310,71 @@
           "explanation": "関数名のつづりが doubel になっています。大文字・小文字も含めて、課題と同じ double にします。"
         }
       ]
+    },
+    {
+      "name": "InvalidAction",
+      "kind": "game",
+      "python_error": false,
+      "title": "ゲームで使えない向きを返した",
+      "meaning": "update() が返した値が、このゲームで使える向き（'up'・'down'・'left'・'right'）ではありませんでした。これは Python のエラーではなく、ゲームのルールによるチェックです。",
+      "concepts": [
+        "return",
+        "None",
+        "文字列",
+        "条件分岐"
+      ],
+      "hints": [
+        "エラーメッセージの最後にある「返された値」を見てみよう。",
+        "update() は 'up'・'down'・'left'・'right' のどれかの文字列を return する必要があります。",
+        "すべての if / elif / else の道筋で、正しい文字列を return しているか確かめよう。"
+      ],
+      "cause": "update() が、ゲームで使える4方向の文字列以外の値を返しました。",
+      "fix": "'up'・'down'・'left'・'right' のどれかの文字列を return するように直します。",
+      "patterns": [
+        {
+          "id": "returned-none",
+          "match": "返された値: None）。$",
+          "cause": "update() が None を返しています。return を書き忘れているか、条件分岐（if）のどれかで return を通らずに関数が終わっています。",
+          "fix": "どの条件のときでも必ず 'up'・'down'・'left'・'right' のどれかを return するように、関数の最後などに return を書き足します。",
+          "hints": [
+            "返された値は None です。関数が return を通らずに終わると None が返ります。",
+            "if や elif の条件にどれも当てはまらなかったとき、どの行が実行されるか追ってみよう。",
+            "関数の最後に、どれにも当てはまらないときの return state[\"direction\"] のような行を書き足そう。"
+          ]
+        },
+        {
+          "id": "wrong-value",
+          "match": "返された値: (?P<value>.+)）。$",
+          "cause": "update() が {value} を返しましたが、このゲームで使えるのは 'up'・'down'・'left'・'right' の4つの小文字の文字列だけです。",
+          "fix": "つづりや大文字・小文字を確認し、'up'・'down'・'left'・'right' のどれかの文字列を返すように直します。",
+          "hints": [
+            "返された値は {value} です。",
+            "'up'・'down'・'left'・'right' と、つづり・大文字と小文字・型（文字列かどうか）を比べよう。",
+            "小文字の文字列（例：\"right\"）を return しているか見直そう。"
+          ]
+        }
+      ],
+      "examples": [
+        {
+          "mode": "session",
+          "code": "def update(state):\n    x = 1\n",
+          "line": null,
+          "pattern": "returned-none"
+        },
+        {
+          "mode": "session",
+          "code": "def update(state):\n    return 'UP'\n",
+          "line": null,
+          "pattern": "wrong-value"
+        },
+        {
+          "mode": "session",
+          "code": "def update(state):\n    return 1\n",
+          "line": null,
+          "pattern": "wrong-value"
+        }
+      ],
+      "practice": []
     }
   ]
 }

@@ -1,7 +1,8 @@
 """実行プロセスに OS の機能で制限をかける。
 
-- Windows：Job Object（プロセスのメモリ上限、子プロセスの禁止、CPU 時間の上限）
+- Windows：Job Object（プロセスのメモリ上限、子プロセスの禁止、CPU 時間の上限、親終了時の連動終了）
 - Linux / macOS：setrlimit（アドレス空間、CPU 時間、書き込めるファイルサイズ 0）
+  Linux ではさらに prctl(PR_SET_PDEATHSIG, SIGKILL) で親プロセス強制終了時の孤児化を防ぐ
 
 使い方：
     limiter = ProcessLimiter(memory_bytes, cpu_seconds)
@@ -14,8 +15,26 @@ worker.py は標準入力を読み終えるまでプレイヤーのコードを�
 runner.py は attach() の後で標準入力を書くので、制限が付く前にプレイヤーのコードが動くことはない。
 """
 
+import os
+import signal
 import subprocess
 import sys
+
+_PR_SET_PDEATHSIG = 1
+_SIGKILL = getattr(signal, "SIGKILL", 9)
+_libc = None
+if sys.platform.startswith("linux"):
+    try:
+        import ctypes as _ctypes
+
+        _candidate = _ctypes.CDLL(None)
+        _candidate.prctl.argtypes = [
+            _ctypes.c_int, _ctypes.c_ulong, _ctypes.c_ulong, _ctypes.c_ulong, _ctypes.c_ulong,
+        ]
+        _candidate.prctl.restype = _ctypes.c_int
+        _libc = _candidate
+    except (OSError, AttributeError):
+        _libc = None
 
 
 class ProcessLimiter:
@@ -27,10 +46,19 @@ class ProcessLimiter:
     def popen_kwargs(self) -> dict:
         if sys.platform == "win32":
             return {"creationflags": subprocess.CREATE_NO_WINDOW}
-        return {"preexec_fn": self._posix_preexec}
+        parent_pid = os.getpid()
+        return {"preexec_fn": lambda: self._posix_preexec(parent_pid)}
 
-    def _posix_preexec(self) -> None:  # 子プロセスの中で、worker が動き出す前に呼ばれる
+    def _posix_preexec(self, parent_pid: int | None = None) -> None:  # 子プロセスの中で、worker が動き出す前に呼ばれる
         import resource
+
+        if _libc is not None and parent_pid is not None:
+            try:
+                _libc.prctl(_PR_SET_PDEATHSIG, _SIGKILL, 0, 0, 0)
+                if os.getppid() != parent_pid:  # fork 直後に親が先に終了していた場合のレース条件を防ぐ
+                    os._exit(1)
+            except OSError:
+                pass
 
         def set_limit(name: str, value: int) -> None:
             kind = getattr(resource, name, None)

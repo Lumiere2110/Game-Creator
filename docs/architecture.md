@@ -37,6 +37,7 @@
 | `runners/python/` | Python ランナー |
 | `content/` | 教材データ。`catalog.json` が入口 |
 | `content/languages/<言語>/editor.json` | 言語ごとのエディタ設定（キーワード・組み込み関数・モジュール・インデント・最初のコード） |
+| `content/genres/<ジャンル>/` | ジャンルごとのゲーム設定（`config.json`）とテンプレート（`templates/<言語>/`） |
 | `content/curriculum/` | コースとレッスン（4.5 節） |
 | `tools/validate/` | 教材の検証ツール |
 | `tests/python/` | ランナーと教材のテスト |
@@ -199,9 +200,22 @@ Godot のテストでは、全パターンの例を実際に動かし、Godot �
 
 エラーのメッセージは Python のバージョンで変わることがある。教材は Python 3.13 で検証している。
 
-## 5. ゲームの実行方式（段階5）
+## 5. ゲームの実行方式（段階5・2026-12-25 追記）
 
-プレイヤーはジャンルごとに決められた関数（例：`update(state) -> action`）を書く。ランナーは常駐モードで1ティックごとにその関数を呼び、結果をクライアントに返して描画する。1ティックごとにもタイムアウトを設ける。最初のジャンルは **グリッド型のスネーク系**。
+プレイヤーはジャンルごとに決められた関数（スネーク系では `update(state) -> action`）を書く。ランナーは常駐モード（`runner.py --session` / `worker.py --session`）で1ティックごとにその関数を呼び、結果をクライアントに返して描画する。最初のジャンルは **グリッド型のスネーク系**。
+
+### 常駐セッションの設計とセキュリティ（2026-12-25 確定）
+
+1回実行モードの二重プロセス構造（クライアント → `runner.py --session` → `worker.py --session`）とサンドボックス制限をそのまま維持する。
+
+- **通信方式（NDJSON）**：`protocol: 1` の 1 行 1 JSON（`ensure_ascii=True` で 7-bit ASCII 化、UTF-8 バイナリ入出力＋毎行 `flush`）で `init` / `tick` / `quit` をやり取りする。大きなプレイヤーコードでのパイプ詰まりを避けるため、`init` では `code` に加えて `code_file`（および CLI 引数 `--code-file`）を受け付ける。
+- **起動時間と初期化タイムアウトの分離**：遅い PC で Python 起動や許可モジュールの事前読み込み（`install_sandbox()`）だけで正しいコードが時間切れにならないよう、`worker.py --session` が準備完了後に内部の `ready` 通知を返してから `init_timeout` と `session_timeout` の計測を始める（理由：起動の遅さとプレイヤーコードの無限ループを区別するため）。
+- **入出力隔離と偽造防止**：常駐中も `worker.py` で記述子 0（stdin）・記述子 1（stdout）の両方を退避して `/dev/null` へ差し替え、`sys.stdin` を空の `io.StringIO("")` にする。`init`・`tick` ごとに `runner.py` が毎回新しいランダムトークンを生成し、`worker.py` が結果に付けて返すことで、`os.write` + `os._exit` 等による応答偽造を防ぐ。
+- **制限と孤児プロセス防止**：
+  - 初期化 `2.0` 秒（最大 `5.0` 秒）、1 ティック `0.2` 秒（最大 `1.0` 秒）、セッション全体 `300` 秒、累積 CPU 時間 `30` 秒、メモリ `256 MB`、1 ティックの出力量は保持 `4,000` 文字 / 強制停止 `50,000` 文字（クロージャで状態を隠蔽した `make_capped_output` を毎ティック新規作成）、パイプ 1 行上限 `512 KB`。
+  - 時間切れ・上限超過時は `worker.py` を即座に強制終了する。親の `runner.py` が強制終了された場合でも孫プロセスが孤児化しないよう、Windows の Job Object（`KILL_ON_JOB_CLOSE`）に加え、Linux の `limits.py` に `prctl(PR_SET_PDEATHSIG, SIGKILL)` と親 PID 再確認を追加した。
+- **`state` と `action` の契約**：JSON では座標を `[x, y]` で送受信し、`worker.py` が `update(state)` 呼び出し直前に `head`・`target`・`body`・`obstacles` の座標を Python のタプル `(x, y)` へ変換する（レッスン `l05-functions` の `next_position` と整合させるため）。戻り値は厳密な `str` 型かつ許可アクション（`"up"` / `"down"` / `"left"` / `"right"`）のみ有効とし、`None` を含む不正値は `kind: "game"`, `name: "InvalidAction"` として段階4のエラー学習に接続する。
+- **ジャンルデータと検証**：盤面・ルール・制限値・テンプレート参照は `content/genres/<ジャンル>/config.json` と `templates/<言語>/` に置く。`tools/validate/validate_content.py` では `errors.json` の `mode: "session"` 例（`Timeout` の `tick-timeout` / `session-timeout`、`MissingFunction` の `game-entry`、`InvalidAction` の `returned-none` / `wrong-value`）と、ジャンル設定・テンプレートの 30 ティック実行を実際に常駐ランナーで動かして検証する。
 
 ## 6. Web 学習（HTML / CSS / JavaScript）
 
