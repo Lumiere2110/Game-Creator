@@ -3,12 +3,14 @@
 本物の教材が検証に通ることと、わざと壊した教材の誤りを見つけられることを確かめる。
 """
 
+import copy
 import json
 import shutil
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools" / "validate"))
@@ -16,6 +18,27 @@ sys.path.insert(0, str(ROOT / "tools" / "validate"))
 import validate_content  # noqa: E402
 
 LESSON = Path("curriculum/python/snake/lessons/l01-print")  # 動かす数が少ないレッスン
+
+_real_run_code = validate_content.runner.run_code
+_run_cache: dict = {}
+
+
+def _cached_run_code(*args, **kwargs):
+    """同じコードと入力の実行結果を使い回す。
+
+    壊した1か所以外は毎回同じものを動かすので、テストごとに実行し直すと Windows の CI で何分もかかる。
+    コード・入力・制限時間のどれかが違えば必ず実際に動かす。教材すべての実行は CI の検証ツールでも別に行う。
+    """
+    key = json.dumps([args, kwargs], ensure_ascii=False, sort_keys=True)
+    if key not in _run_cache:
+        _run_cache[key] = _real_run_code(*args, **kwargs)
+    return copy.deepcopy(_run_cache[key])
+
+
+def setUpModule():
+    patcher = mock.patch.object(validate_content.runner, "run_code", _cached_run_code)
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
 
 
 class BrokenContent:
