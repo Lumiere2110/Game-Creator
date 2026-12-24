@@ -24,6 +24,7 @@ var completed_count: int = 0
 var first_try_count: int = 0
 var retried_count: int = 0
 var revealed_count: int = 0
+var last_save_error: String = ""
 
 var active_quiz_panel: QuizPanel = null
 var active_practice_panel: PracticePanel = null
@@ -32,6 +33,7 @@ var header_bar: PanelContainer
 var header_progress_label: Label
 var header_source_label: Label
 var header_score_label: Label
+var save_notice_label: Label
 var abort_button: Button
 var empty_label: Label
 var self_study_button: Button
@@ -78,8 +80,10 @@ func setup(
 	first_try_count = 0
 	retried_count = 0
 	revealed_count = 0
+	last_save_error = ""
 	_emitted_finished = false
 	_ensure_built()
+	_update_save_notice()
 	_begin_due_session()
 
 
@@ -153,6 +157,7 @@ func get_result() -> Dictionary:
 		"revealed_count": revealed_count,
 		"remaining_due_count": remaining,
 		"mode": mode,
+		"save_error": last_save_error,
 	}
 
 
@@ -334,6 +339,12 @@ func _record_card_outcome(outcome: String) -> void:
 	var item_key: String = str(card.get("item_key", ""))
 	if progress_store != null and item_key != "":
 		progress_store.record_review_answer(item_key, outcome)
+		var save_err: String = _detect_save_error()
+		if save_err != "":
+			last_save_error = save_err
+		else:
+			last_save_error = ""
+		_update_save_notice()
 	completed_count += 1
 	if outcome == QuizEvaluator.OUTCOME_FIRST_TRY:
 		first_try_count += 1
@@ -341,6 +352,27 @@ func _record_card_outcome(outcome: String) -> void:
 		retried_count += 1
 	elif outcome == QuizEvaluator.OUTCOME_REVEALED:
 		revealed_count += 1
+
+
+func _detect_save_error() -> String:
+	if progress_store == null:
+		return ""
+	if progress_store.last_error != "":
+		return progress_store.last_error
+	if progress_store.is_read_only():
+		return "新しいバージョンの進捗ファイルのため、上書き保存しません"
+	return ""
+
+
+func _update_save_notice() -> void:
+	if save_notice_label == null:
+		return
+	if last_save_error == "":
+		save_notice_label.text = ""
+		save_notice_label.visible = false
+	else:
+		save_notice_label.text = "※ 進捗を保存できませんでした：%s" % last_save_error
+		save_notice_label.visible = true
 
 
 func _show_summary_stage() -> void:
@@ -369,6 +401,8 @@ func _show_summary_stage() -> void:
 		revealed_count,
 		remain_line,
 	]
+	if last_save_error != "":
+		summary_label.text += "\n\n※ 進捗を保存できませんでした：%s" % last_save_error
 	if completed_count > 0 and first_try_count == completed_count:
 		summary_label.add_theme_color_override("font_color", SFTheme.SUCCESS)
 	else:
@@ -520,6 +554,14 @@ func _ensure_built() -> void:
 	abort_button = _make_button("復習をやめる")
 	abort_button.pressed.connect(close)
 	hbox.add_child(abort_button)
+
+	save_notice_label = Label.new()
+	save_notice_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	save_notice_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	save_notice_label.add_theme_font_size_override("font_size", 15)
+	save_notice_label.add_theme_color_override("font_color", SFTheme.WARN)
+	save_notice_label.visible = false
+	_active_layout.add_child(save_notice_label)
 
 	_host_container = Control.new()
 	_host_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL

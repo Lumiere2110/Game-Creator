@@ -172,8 +172,8 @@ class CurriculumQuizTest(unittest.TestCase):
                 )
                 for q in quizzes:
                     if q["type"] == "reorder":
-                        self.assertIn(len(q["lines"]), (3, 4),
-                                      f"{lesson_id}/{q['id']} の並べ替え行数は 3〜4 行にしてください")
+                        self.assertIn(len(q["lines"]), (3, 4, 5),
+                                      f"{lesson_id}/{q['id']} の並べ替え行数は 3〜5 行にしてください")
         self.assertEqual(
             seen_types,
             {"predict_output", "choice", "fill_blank", "error_cause", "reorder"},

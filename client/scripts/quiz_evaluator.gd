@@ -101,7 +101,8 @@ static func build_shuffled_choices(item: Dictionary, rng: RandomNumberGenerator 
 	var choices_var: Variant = item.get("choices", [])
 	var raw_choices: Array = choices_var if choices_var is Array else []
 	var order: Array[int] = shuffle_indices(raw_choices.size(), rng)
-	var orig_answer: int = int(item.get("answer", -1))
+	var orig_answer_var: Variant = item.get("answer", -1)
+	var orig_answer: int = int(orig_answer_var) if _is_exact_int(orig_answer_var) else -1
 	var shuffled_choices: Array[String] = []
 	var new_answer: int = -1
 	for display_idx: int in range(order.size()):
@@ -186,9 +187,9 @@ static func _evaluate_predict_output(item: Dictionary, user_answer: Variant) -> 
 static func _evaluate_choice_like(item: Dictionary, user_answer: Variant) -> Dictionary:
 	var choices_var: Variant = item.get("choices", [])
 	var choices: Array = choices_var if choices_var is Array else []
-	var expected_idx: int = int(item.get("answer", -1))
-	var answer_type: int = typeof(user_answer)
-	if answer_type != TYPE_INT and answer_type != TYPE_FLOAT:
+	var expected_var: Variant = item.get("answer", -1)
+	var expected_idx: int = int(expected_var) if _is_exact_int(expected_var) else -1
+	if not _is_exact_int(user_answer):
 		return {
 			"correct": false,
 			"warning_kind": "",
@@ -272,22 +273,53 @@ static func _remove_ascii_spaces(text: String) -> String:
 	return text.replace(" ", "").replace("\t", "")
 
 
+static func _strip_enclosing_quotes(text: String) -> String:
+	if text.length() >= 2:
+		var first: String = text.substr(0, 1)
+		var last: String = text.substr(text.length() - 1, 1)
+		if (first == "\"" and last == "\"") or (first == "'" and last == "'"):
+			return text.substr(1, text.length() - 2)
+	return text
+
+
 static func _matches_after_stripping_quotes(user_text: String, expected_text: String) -> bool:
 	var raw_lines: PackedStringArray = user_text.split("\n")
-	var stripped: Array[String] = []
-	var changed: bool = false
+	var line_stripped: Array[String] = []
+	var line_changed: bool = false
 	for line: String in raw_lines:
-		if line.length() >= 2:
-			var first: String = line.substr(0, 1)
-			var last: String = line.substr(line.length() - 1, 1)
-			if (first == "\"" and last == "\"") or (first == "'" and last == "'"):
-				stripped.append(line.substr(1, line.length() - 2))
-				changed = true
-				continue
-		stripped.append(line)
-	if not changed:
-		return false
-	return "\n".join(PackedStringArray(stripped)) == expected_text
+		var unquoted: String = _strip_enclosing_quotes(line)
+		if unquoted != line:
+			line_changed = true
+		line_stripped.append(unquoted)
+	if line_changed and "\n".join(PackedStringArray(line_stripped)) == expected_text:
+		return true
+
+	# トークン単位の引用符付き（例："HP" 3）も補助チェックする
+	var token_lines: Array[String] = []
+	var token_changed: bool = false
+	for line: String in raw_lines:
+		var tokens: PackedStringArray = line.split(" ")
+		var rebuilt: Array[String] = []
+		for tok: String in tokens:
+			var unquoted_tok: String = _strip_enclosing_quotes(tok)
+			if unquoted_tok != tok:
+				token_changed = true
+			rebuilt.append(unquoted_tok)
+		token_lines.append(" ".join(PackedStringArray(rebuilt)))
+	if token_changed and "\n".join(PackedStringArray(token_lines)) == expected_text:
+		return true
+	return false
+
+
+## 厳密な整数（int、または有限かつ小数部 0 の float）かどうかを返す。
+static func _is_exact_int(value: Variant) -> bool:
+	var t: int = typeof(value)
+	if t == TYPE_INT:
+		return true
+	if t == TYPE_FLOAT:
+		var f: float = float(value)
+		return is_finite(f) and floor(f) == f and f >= -2147483648.0 and f <= 2147483647.0
+	return false
 
 
 static func _parse_valid_permutation(arr: Array, count: int) -> Array[int]:
@@ -296,8 +328,7 @@ static func _parse_valid_permutation(arr: Array, count: int) -> Array[int]:
 	var result: Array[int] = []
 	var seen: Dictionary = {}
 	for elem: Variant in arr:
-		var t: int = typeof(elem)
-		if t != TYPE_INT and t != TYPE_FLOAT:
+		if not _is_exact_int(elem):
 			return []
 		var idx: int = int(elem)
 		if idx < 0 or idx >= count or seen.has(idx):

@@ -20,7 +20,9 @@ import validate_content  # noqa: E402
 LESSON = Path("curriculum/python/snake/lessons/l01-print")  # 動かす数が少ないレッスン
 
 _real_run_code = validate_content.runner.run_code
+_real_run_session_sample = validate_content.runner.run_session_sample
 _run_cache: dict = {}
+_session_sample_cache: dict = {}
 
 
 def _cached_run_code(*args, **kwargs):
@@ -35,27 +37,42 @@ def _cached_run_code(*args, **kwargs):
     return copy.deepcopy(_run_cache[key])
 
 
+def _cached_run_session_sample(*args, **kwargs):
+    """同じコード・状態・制限時間の常駐セッション検証結果を使い回す。"""
+    key = json.dumps([args, kwargs], ensure_ascii=False, sort_keys=True)
+    if key not in _session_sample_cache:
+        _session_sample_cache[key] = _real_run_session_sample(*args, **kwargs)
+    return copy.deepcopy(_session_sample_cache[key])
+
+
 def setUpModule():
-    patcher = mock.patch.object(validate_content.runner, "run_code", _cached_run_code)
-    patcher.start()
-    unittest.addModuleCleanup(patcher.stop)
+    for name, fn in (
+        ("run_code", _cached_run_code),
+        ("run_session_sample", _cached_run_session_sample),
+    ):
+        patcher = mock.patch.object(validate_content.runner, name, fn)
+        patcher.start()
+        unittest.addModuleCleanup(patcher.stop)
 
 
 class BrokenContent:
-    """content/ の写しを作り、1か所だけ壊して検証する。"""
+    """コース（対象1レッスン）の写しを作り、1か所だけ壊して検証する。"""
 
     def __init__(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = Path(self.tmp.name) / "content"
-        shutil.copytree(ROOT / "content", self.dir)
-        # 速くするため、検証するコースのレッスンを1本にしぼる
-        course_path = self.dir / "curriculum/python/snake/course.json"
-        course = json.loads(course_path.read_text(encoding="utf-8"))
+        self.dir.mkdir()
+        shutil.copy2(ROOT / "content" / "catalog.json", self.dir / "catalog.json")
+        # 速くするため、検証するコースのレッスンを1本にしぼり、エラー解説やジャンル設定は対象外にする
+        course_dir = self.dir / "curriculum" / "python" / "snake"
+        (course_dir / "lessons").mkdir(parents=True)
+        shutil.copytree(ROOT / "content" / LESSON, self.dir / LESSON)
+        src_course = ROOT / "content" / "curriculum" / "python" / "snake" / "course.json"
+        course = json.loads(src_course.read_text(encoding="utf-8"))
         course["units"] = [{"id": "u", "title": "t", "lessons": [LESSON.name]}]
-        course_path.write_text(json.dumps(course, ensure_ascii=False), encoding="utf-8")
-        for other in (self.dir / LESSON.parent).iterdir():
-            if other.name != LESSON.name:
-                shutil.rmtree(other)
+        self.course_path = course_dir / "course.json"
+        self.course_path.write_text(json.dumps(course, ensure_ascii=False), encoding="utf-8")
+        self.catalog = json.loads((self.dir / "catalog.json").read_text(encoding="utf-8"))
 
     def lesson(self) -> dict:
         return json.loads((self.dir / LESSON / "lesson.json").read_text(encoding="utf-8"))
@@ -67,7 +84,9 @@ class BrokenContent:
         (self.dir / LESSON / name).write_text(text, encoding="utf-8")
 
     def errors(self) -> list:
-        return validate_content.validate(self.dir).errors
+        report = validate_content.Report()
+        validate_content.check_course(self.course_path, self.catalog, report)
+        return report.errors
 
     def close(self) -> None:
         self.tmp.cleanup()
@@ -230,7 +249,7 @@ class BrokenContentTest(unittest.TestCase):
             "choices": ["//", "/", "%"],
             "answer": 0,
             "expect_output": "3\n",
-            "explanation": "// は小数点以下を切り捨てます。",
+            "explanation": "正の整数どうしの // は小数点以下を切り捨てます。",
         }
 
     def test_fill_blank_valid(self):
@@ -294,6 +313,98 @@ class BrokenContentTest(unittest.TestCase):
         })
         self.content.save(lesson)
         self.assertEqual(self.content.errors(), [])
+
+    def test_fill_blank_both_expect_output_and_check(self):
+        lesson = self.content.lesson()
+        item = self._sample_fill_blank()
+        item["check"] = {"call": "f", "args": "", "expect": "3"}
+        lesson["quiz"].append(item)
+        self.content.save(lesson)
+        self.assertFinds("expect_output か check のどちらか一方")
+
+    def test_fill_blank_missing_expect_output_and_check(self):
+        lesson = self.content.lesson()
+        item = self._sample_fill_blank()
+        del item["expect_output"]
+        lesson["quiz"].append(item)
+        self.content.save(lesson)
+        self.assertFinds("expect_output か check のどちらか一方")
+
+    def test_fill_blank_check_rejects_stdout(self):
+        lesson = self.content.lesson()
+        item = self._sample_fill_blank()
+        del item["expect_output"]
+        item["check"] = {"stdout": "3\n"}
+        lesson["quiz"].append(item)
+        self.content.save(lesson)
+        self.assertFinds("check には stdout を書けません")
+
+    def test_fill_blank_check_rejects_name_and_hidden(self):
+        lesson = self.content.lesson()
+        item = self._sample_fill_blank()
+        del item["expect_output"]
+        item["check"] = {"call": "f", "args": "1", "expect": "2", "name": "x", "hidden": True}
+        lesson["quiz"].append(item)
+        self.content.save(lesson)
+        self.assertFinds("check には hidden, name を書けません")
+
+    def test_error_cause_check_based_valid(self):
+        lesson = self.content.lesson()
+        lesson["quiz"].append({
+            "id": "q-err-check-valid",
+            "type": "error_cause",
+            "question": "関数 add_one(x) に文字列を渡すと TypeError になります。原因はどれ？",
+            "code": "def add_one(x):\n    return x + 1\n",
+            "expected_error": "TypeError",
+            "expected_line": 2,
+            "show_error_name": True,
+            "choices": [
+                "文字列の x と整数 1 を + で足そうとしている",
+                "return を書き忘れている",
+            ],
+            "answer": 0,
+            "verify_fix": "def add_one(x):\n    return int(x) + 1\n",
+            "check": {"call": "add_one", "args": "'5'", "expect": "6"},
+            "explanation": "文字列の '5' を int(x) で整数に変えてから 1 を足します。",
+        })
+        self.content.save(lesson)
+        self.assertEqual(self.content.errors(), [])
+
+    def test_error_cause_check_based_no_error(self):
+        lesson = self.content.lesson()
+        lesson["quiz"].append({
+            "id": "q-err-check-noerr",
+            "type": "error_cause",
+            "question": "関数 add_one(x) がエラーになる原因はどれ？",
+            "code": "def add_one(x):\n    return int(x) + 1\n",
+            "expected_error": "TypeError",
+            "expected_line": 2,
+            "choices": ["原因A", "原因B"],
+            "answer": 0,
+            "verify_fix": "def add_one(x):\n    return int(x) + 1\n",
+            "check": {"call": "add_one", "args": "'5'", "expect": "6"},
+            "explanation": "解説。",
+        })
+        self.content.save(lesson)
+        self.assertFinds("code が TypeError ではなく エラーなし")
+
+    def test_error_cause_expected_line_out_of_range(self):
+        lesson = self.content.lesson()
+        lesson["quiz"][2]["expected_line"] = 2
+        self.content.save(lesson)
+        self.assertFinds("expected_line は 1〜1 の行番号にしてください")
+
+    def test_error_cause_expected_line_cannot_be_bool(self):
+        lesson = self.content.lesson()
+        lesson["quiz"][2]["expected_line"] = True
+        self.content.save(lesson)
+        self.assertFinds("expected_line は 1〜1 の行番号にしてください")
+
+    def test_error_cause_show_error_name_not_bool(self):
+        lesson = self.content.lesson()
+        lesson["quiz"][2]["show_error_name"] = "true"
+        self.content.save(lesson)
+        self.assertFinds("show_error_name は true か false にしてください")
 
     def test_error_cause_wrong_error_name(self):
         lesson = self.content.lesson()
@@ -391,6 +502,49 @@ class BrokenContentTest(unittest.TestCase):
         })
         self.content.save(lesson)
         self.assertEqual(self.content.errors(), [])
+
+    def test_reorder_without_initial_order(self):
+        lesson = self.content.lesson()
+        del lesson["quiz"][3]["initial_order"]
+        self.content.save(lesson)
+        self.assertEqual(self.content.errors(), [])
+
+    def test_reorder_five_lines_valid(self):
+        lesson = self.content.lesson()
+        lesson["quiz"].append({
+            "id": "q-reorder-5",
+            "type": "reorder",
+            "question": "正の数なら 1、そうでなければ -1 を返す関数を正しい順に並べよう。",
+            "lines": [
+                "def sign(x):",
+                "    if x > 0:",
+                "        return 1",
+                "    else:",
+                "        return -1",
+            ],
+            "initial_order": [4, 2, 0, 3, 1],
+            "check": {"call": "sign", "args": "5", "expect": "1"},
+            "explanation": "関数定義のあとに if / else を順に並べます。",
+        })
+        self.content.save(lesson)
+        self.assertEqual(self.content.errors(), [])
+
+    def test_reorder_line_with_newline_is_rejected(self):
+        lesson = self.content.lesson()
+        lesson["quiz"][3]["lines"][0] = "print('READY')\nprint('EXTRA')"
+        self.content.save(lesson)
+        self.assertFinds("改行を含まない")
+
+    def test_reorder_compile_value_error_is_handled(self):
+        real_compile = compile
+
+        def fake_compile(source, filename, mode, *args, **kwargs):
+            if filename == "<reorder>":
+                raise ValueError("source code string cannot contain null bytes")
+            return real_compile(source, filename, mode, *args, **kwargs)
+
+        with mock.patch("validate_content.compile", side_effect=fake_compile, create=True):
+            self.assertEqual(self.content.errors(), [])
 
     def test_bad_test_case(self):
         lesson = self.content.lesson()
@@ -557,6 +711,10 @@ class BrokenErrorCatalogTest(unittest.TestCase):
         self.assertEqual(self.errors(), [])
         self.entry()["practice"][0]["choices"][1] = "def double(x): # extra"
         self.assertFinds("間違いのはずの選択肢")
+
+    def test_practice_check_rejects_stdout(self):
+        self.entry()["practice"][0]["check"] = {"stdout": "40\n"}
+        self.assertFinds("check には stdout を書けません")
 
     def test_session_mode_error_example_validation(self):
         invalid = next(e for e in self.full_catalog["errors"] if e["name"] == "InvalidAction")

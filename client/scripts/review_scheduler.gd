@@ -7,6 +7,7 @@ const MAX_BOX := 5
 const DEFAULT_LIMIT := 5
 const INTERLEAVE_WINDOW := 15
 const ERROR_RECURRENCE_DELAY_SEC := 86400
+const ERROR_RECURRENCE_COOLDOWN_SEC := 3600
 
 ## ボックスごとの次回復習までの間隔（秒）：4時間・1日・3日・7日・14日・30日
 const BOX_INTERVALS_SEC: Array[int] = [
@@ -49,14 +50,15 @@ static func make_error_practice_key(lang: String, error_name: String, practice_i
 
 
 ## 解答結果（first_try / retried / revealed）を復習カードへ反映する。
+## 期限到来前の first_try では box を上げず既存の due_at を維持し、降格（retried / revealed）だけ適用する。
 static func apply_answer(existing: Dictionary, outcome: String, now_ts: int, metadata: Dictionary = {}) -> Dictionary:
 	var item: Dictionary = existing.duplicate(true)
+	if outcome != QuizEvaluator.OUTCOME_FIRST_TRY and outcome != QuizEvaluator.OUTCOME_RETRIED and outcome != QuizEvaluator.OUTCOME_REVEALED:
+		return item
 	for key_var: Variant in metadata.keys():
 		var key: String = str(key_var)
 		if not item.has(key) or str(item.get(key, "")) == "":
 			item[key] = metadata[key_var]
-	if outcome != QuizEvaluator.OUTCOME_FIRST_TRY and outcome != QuizEvaluator.OUTCOME_RETRIED and outcome != QuizEvaluator.OUTCOME_REVEALED:
-		return item
 
 	var attempts: int = maxi(0, int(item.get("attempts", 0)))
 	var is_new: bool = existing.is_empty() or attempts == 0
@@ -65,6 +67,7 @@ static func apply_answer(existing: Dictionary, outcome: String, now_ts: int, met
 	var lapses: int = maxi(0, int(item.get("lapses", 0)))
 	var first_try_count: int = maxi(0, int(item.get("first_try_count", 0)))
 	var revealed_count: int = maxi(0, int(item.get("revealed_count", 0)))
+	var due_at: int = int(item.get("due_at", 0))
 
 	attempts += 1
 	if is_new:
@@ -81,20 +84,25 @@ static func apply_answer(existing: Dictionary, outcome: String, now_ts: int, met
 			streak = 0
 			lapses += 1
 			revealed_count += 1
+		due_at = now_ts + interval_for_box(box)
 	else:
 		if outcome == QuizEvaluator.OUTCOME_FIRST_TRY:
-			box = mini(box + 1, MAX_BOX)
-			streak += 1
 			first_try_count += 1
+			if is_due(existing, now_ts):
+				box = mini(box + 1, MAX_BOX)
+				streak += 1
+				due_at = now_ts + interval_for_box(box)
 		elif outcome == QuizEvaluator.OUTCOME_RETRIED:
 			box = maxi(box - 1, 0)
 			streak = 0
 			lapses += 1
+			due_at = now_ts + interval_for_box(box)
 		else:
 			box = 0
 			streak = 0
 			lapses += 1
 			revealed_count += 1
+			due_at = now_ts + interval_for_box(box)
 
 	item["box"] = box
 	item["streak"] = streak
@@ -104,18 +112,24 @@ static func apply_answer(existing: Dictionary, outcome: String, now_ts: int, met
 	item["revealed_count"] = revealed_count
 	item["last_outcome"] = outcome
 	item["last_reviewed_at"] = now_ts
-	item["due_at"] = now_ts + interval_for_box(box)
+	item["due_at"] = due_at
 	return item
 
 
 ## 解決済みエラーが再発したとき、box >= 2 のカードを1段下げて復習を前倒しする。
+## クールダウン時間内の連続再発では多重降格しない。
 static func apply_error_recurrence(existing: Dictionary, now_ts: int) -> Dictionary:
 	var item: Dictionary = existing.duplicate(true)
 	var box: int = clampi(int(item.get("box", 0)), 0, MAX_BOX)
-	if box >= 2:
-		item["box"] = maxi(box - 1, 1)
-		var current_due: int = int(item.get("due_at", now_ts + ERROR_RECURRENCE_DELAY_SEC))
-		item["due_at"] = mini(current_due, now_ts + ERROR_RECURRENCE_DELAY_SEC)
+	if box < 2:
+		return item
+	var last_rec: int = int(item.get("last_recurrence_at", 0))
+	if last_rec > 0 and now_ts < last_rec + ERROR_RECURRENCE_COOLDOWN_SEC:
+		return item
+	item["box"] = maxi(box - 1, 1)
+	var current_due: int = int(item.get("due_at", now_ts + ERROR_RECURRENCE_DELAY_SEC))
+	item["due_at"] = mini(current_due, now_ts + ERROR_RECURRENCE_DELAY_SEC)
+	item["last_recurrence_at"] = now_ts
 	return item
 
 

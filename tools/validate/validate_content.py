@@ -32,6 +32,7 @@ import grader  # noqa: E402
 import runner  # noqa: E402
 
 EXAMPLE_TIMEOUT = 5
+REORDER_PERM_TIMEOUT = 2
 LESSON_KEYS = {"id", "title", "concepts", "review", "sections", "task", "quiz"}
 TEXT_SECTION_KEYS = {"type", "body"}
 CODE_SECTION_KEYS = {"type", "code", "stdin", "output", "error", "error_line"}
@@ -248,6 +249,28 @@ def check_task(task: dict, lesson_dir: Path, report: Report, where: str) -> None
 
 # --- 理解度クイズ -----------------------------------------------------------------
 
+def _validate_check_spec(check: object, report: Report, where: str) -> bool:
+    if not isinstance(check, dict):
+        report.error(where, "check は辞書にしてください")
+        return False
+    forbidden = sorted(set(check) & {"stdout", "name", "hidden"})
+    if forbidden:
+        report.error(
+            where,
+            f"check には {', '.join(forbidden)} を書けません（関数採点の call / args / expect を書いてください）",
+        )
+        return False
+    if "call" not in check:
+        report.error(where, "check には関数採点の call が必要です")
+        return False
+    problems = grader.check_cases([dict(check, name="check")])
+    if problems:
+        for problem in problems:
+            report.error(where, f"check が正しくありません: {problem}")
+        return False
+    return True
+
+
 def _validate_expect_spec(item: dict, report: Report, where: str) -> bool:
     has_out = "expect_output" in item
     has_check = "check" in item
@@ -259,28 +282,20 @@ def _validate_expect_spec(item: dict, report: Report, where: str) -> bool:
             report.error(where, "expect_output は文字列にしてください")
             return False
         return True
-    if not isinstance(item["check"], dict):
-        report.error(where, "check は辞書にしてください")
-        return False
-    problems = grader.check_cases([dict(item["check"], name="quiz")])
-    if problems:
-        for problem in problems:
-            report.error(where, f"check が正しくありません: {problem}")
-        return False
-    return True
+    return _validate_check_spec(item["check"], report, where)
 
 
-def _run_expect_code(code: str, item: dict, report: Report) -> tuple:
+def _run_expect_code(code: str, item: dict, report: Report, timeout: float = EXAMPLE_TIMEOUT) -> tuple:
     stdin = item.get("stdin", "")
     if "check" in item:
-        result = runner.run_code(code, EXAMPLE_TIMEOUT, stdin=stdin, checks=[item["check"]], grading=True)
+        result = runner.run_code(code, timeout, stdin=stdin, checks=[item["check"]], grading=True)
         report.verified += 1
         check_res = (result.get("checks") or [{}])[0]
         works = result.get("error") is None and check_res.get("error") is None and bool(check_res.get("passed"))
         detail = ((result.get("error") or check_res.get("error") or {}).get("name")
                   or f"結果 {check_res.get('actual')!r}")
         return works, detail
-    result = runner.run_code(code, EXAMPLE_TIMEOUT, stdin=stdin)
+    result = runner.run_code(code, timeout, stdin=stdin)
     report.verified += 1
     works = result.get("error") is None and result.get("stdout") == item["expect_output"]
     detail = (result.get("error") or {}).get("name") or f"出力 {result.get('stdout')!r}"
@@ -427,9 +442,18 @@ def check_quiz(item: dict, report: Report, where: str, seen_ids: set = None) -> 
         choices, answer = checked
         if not _validate_expect_spec(item, report, where):
             return
-        original = runner.run_code(item["code"], EXAMPLE_TIMEOUT, stdin=item.get("stdin", ""))
-        report.verified += 1
-        err = original.get("error") or {}
+        if "check" in item:
+            original = runner.run_code(
+                item["code"], EXAMPLE_TIMEOUT,
+                stdin=item.get("stdin", ""), checks=[item["check"]], grading=True,
+            )
+            report.verified += 1
+            check_res = (original.get("checks") or [{}])[0]
+            err = original.get("error") or check_res.get("error") or {}
+        else:
+            original = runner.run_code(item["code"], EXAMPLE_TIMEOUT, stdin=item.get("stdin", ""))
+            report.verified += 1
+            err = original.get("error") or {}
         if err.get("name") != item["expected_error"]:
             report.error(where, f"code が {item['expected_error']} ではなく {err.get('name') or 'エラーなし'} になります")
         elif "expected_line" in item and err.get("line") != item["expected_line"]:
@@ -482,9 +506,9 @@ def check_quiz(item: dict, report: Report, where: str, seen_ids: set = None) -> 
             perm_code = _assemble_reorder_code([lines[idx] for idx in perm], prefix, suffix)
             try:
                 compile(perm_code, "<reorder>", "exec")
-            except SyntaxError:
+            except (SyntaxError, ValueError):
                 continue
-            perm_works, _ = _run_expect_code(perm_code, item, report)
+            perm_works, _ = _run_expect_code(perm_code, item, report, timeout=REORDER_PERM_TIMEOUT)
             if perm_works:
                 report.error(where, f"別の並べ順 {list(perm)} でも期待どおりになってしまいます（答えが一意ではありません）")
                 break
@@ -645,13 +669,7 @@ def check_practice(item: dict, entry: dict, report: Report, where: str, seen_ids
         report.error(where, "expect_output は文字列にしてください")
         return
     if "check" in item:
-        if not isinstance(item["check"], dict):
-            report.error(where, "check は辞書にしてください")
-            return
-        problems = grader.check_cases([dict(item["check"], name="practice")])
-        if problems:
-            for problem in problems:
-                report.error(where, f"check が正しくありません: {problem}")
+        if not _validate_check_spec(item["check"], report, where):
             return
     lines = item["code"].split("\n")
     visible_lines = item["code"].rstrip("\r\n").split("\n")

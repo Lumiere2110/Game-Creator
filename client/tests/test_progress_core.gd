@@ -85,6 +85,15 @@ static func _test_quiz_evaluator(check_fn: Callable) -> void:
 	res = QuizEvaluator.evaluate_answer(predict_item, "\"HP 3\"\n\"END\"\n")
 	check_fn.call(not bool(res.get("correct", true)) and "引用符" in str(res.get("message", "")),
 		"出力予想：余計な引用符は不正解で専用案内が出る")
+	res = QuizEvaluator.evaluate_answer(predict_item, "\"HP\" 3\nEND\n")
+	check_fn.call(not bool(res.get("correct", true)) and "引用符" in str(res.get("message", "")),
+		"出力予想：トークン単位の余計な引用符でも引用符案内が出る")
+	res = QuizEvaluator.evaluate_answer(predict_item, " HP 3\nEND\n")
+	check_fn.call(not bool(res.get("correct", true)) and "空白" in str(res.get("message", "")),
+		"出力予想：先頭空白の混入は不正解で空白案内が出る")
+	res = QuizEvaluator.evaluate_answer(predict_item, "")
+	check_fn.call(not bool(res.get("correct", true)) and str(res.get("warning_kind", "")) == "",
+		"出力予想：空入力は不正解になる")
 
 	# 日本語を含む正解文は正常に通り、全角数字混入だけ警告になる
 	var jp_predict: Dictionary = {
@@ -97,18 +106,38 @@ static func _test_quiz_evaluator(check_fn: Callable) -> void:
 	res = QuizEvaluator.evaluate_answer(jp_predict, "マスの数: ３００")
 	check_fn.call(not bool(res.get("correct", true)) and str(res.get("warning_kind", "")) == "fullwidth",
 		"出力予想：日本語正解でも全角数字が混ざれば fullwidth 警告になる")
+	var expected_fw_predict: Dictionary = {
+		"id": "q-fw-expected",
+		"type": "predict_output",
+		"answer": "スコア　３\n",
+	}
+	res = QuizEvaluator.evaluate_answer(expected_fw_predict, "スコア　３")
+	check_fn.call(bool(res.get("correct", false)) and str(res.get("warning_kind", "")) == "",
+		"出力予想：正解側に含まれる全角空白・全角数字は警告にせず正解にする")
 
 	# choice / fill_blank / error_cause
+	var nan_val: float = NAN
+	var inf_val: float = INF
 	for qtype: String in ["choice", "fill_blank", "error_cause"]:
 		var item: Dictionary = {"id": "q-" + qtype, "type": qtype, "choices": ["A", "B", "C"], "answer": 1}
 		check_fn.call(bool(QuizEvaluator.evaluate_answer(item, 1).get("correct", false)),
 			"%s：正解番号で正解" % qtype)
+		check_fn.call(bool(QuizEvaluator.evaluate_answer(item, 1.0).get("correct", false)),
+			"%s：整数値の float（1.0）は正解" % qtype)
 		check_fn.call(not bool(QuizEvaluator.evaluate_answer(item, 0).get("correct", true)),
 			"%s：不正解番号で不正解" % qtype)
 		check_fn.call(not bool(QuizEvaluator.evaluate_answer(item, 9).get("correct", true)),
 			"%s：範囲外番号で不正解" % qtype)
 		check_fn.call(not bool(QuizEvaluator.evaluate_answer(item, true).get("correct", true)),
 			"%s：bool は正解にしない" % qtype)
+		check_fn.call(not bool(QuizEvaluator.evaluate_answer(item, 1.5).get("correct", true)),
+			"%s：非整数 float（1.5）は不正解" % qtype)
+		check_fn.call(not bool(QuizEvaluator.evaluate_answer(item, 1.9).get("correct", true)),
+			"%s：非整数 float（1.9）は不正解" % qtype)
+		check_fn.call(not bool(QuizEvaluator.evaluate_answer(item, nan_val).get("correct", true)),
+			"%s：NAN は不正解" % qtype)
+		check_fn.call(not bool(QuizEvaluator.evaluate_answer(item, inf_val).get("correct", true)),
+			"%s：INF は不正解" % qtype)
 
 	# reorder
 	var reorder_item: Dictionary = {
@@ -119,8 +148,14 @@ static func _test_quiz_evaluator(check_fn: Callable) -> void:
 	}
 	check_fn.call(bool(QuizEvaluator.evaluate_answer(reorder_item, [0, 1, 2]).get("correct", false)),
 		"reorder：正解順インデックスで正解")
+	check_fn.call(bool(QuizEvaluator.evaluate_answer(reorder_item, [0.0, 1.0, 2.0]).get("correct", false)),
+		"reorder：整数値の float 配列（JSON 由来）で正解")
 	check_fn.call(not bool(QuizEvaluator.evaluate_answer(reorder_item, [0, 2, 1]).get("correct", true)),
 		"reorder：不正解順インデックスで不正解")
+	check_fn.call(not bool(QuizEvaluator.evaluate_answer(reorder_item, [0.9, 1.8, 2.7]).get("correct", true)),
+		"reorder：非整数 float を含む配列は不正解")
+	check_fn.call(not bool(QuizEvaluator.evaluate_answer(reorder_item, [0.0, nan_val, 2.0]).get("correct", true)),
+		"reorder：NAN を含む配列は不正解")
 	check_fn.call(bool(QuizEvaluator.evaluate_answer(reorder_item, ["a = 1", "a = a + 1", "print(a)"]).get("correct", false)),
 		"reorder：正解順の文字列配列でも正解")
 	check_fn.call(not bool(QuizEvaluator.evaluate_answer(reorder_item, ["print(a)", "a = 1", "a = a + 1"]).get("correct", true)),
@@ -148,6 +183,19 @@ static func _test_quiz_evaluator(check_fn: Callable) -> void:
 	var init_shuf: Array[int] = QuizEvaluator.build_initial_reorder(reorder_item, rng_re, true)
 	check_fn.call(init_shuf != identity_order and init_shuf.size() == 3,
 		"reorder 再挑戦シャッフルは正解順と異なる順を返す")
+	var reorder_no_init: Dictionary = {
+		"id": "q-re-no-init",
+		"type": "reorder",
+		"lines": ["x = 1", "x = x + 2", "print(x)"],
+	}
+	var rng_no_init := RandomNumberGenerator.new()
+	rng_no_init.seed = 7
+	var init_omitted: Array[int] = QuizEvaluator.build_initial_reorder(reorder_no_init, rng_no_init, false)
+	var init_omitted_sorted: Array[int] = []
+	init_omitted_sorted.assign(init_omitted)
+	init_omitted_sorted.sort()
+	check_fn.call(init_omitted != identity_order and init_omitted_sorted == identity_order,
+		"reorder：initial_order 省略時も正解順と異なる有効な順列を返す")
 
 	# セッション合否判定
 	var all_first: Array[Dictionary] = [
@@ -201,6 +249,23 @@ static func _test_review_scheduler(check_fn: Callable) -> void:
 	check_fn.call(not ReviewScheduler.is_due(c_first, fake_now[0] + 86399), "23時間59分59秒後は未到来")
 	check_fn.call(ReviewScheduler.is_due(c_first, fake_now[0] + 86400), "24時間ちょうどで到来")
 
+	# 期限到来前の first_try は box を上げず既存の due_at を維持する（指摘 2-1）
+	var early_now: int = fake_now[0] + 60
+	var early_from_box1: Dictionary = ReviewScheduler.apply_answer(c_first, "first_try", early_now)
+	check_fn.call(int(early_from_box1["box"]) == 1
+		and int(early_from_box1["due_at"]) == int(c_first["due_at"])
+		and int(early_from_box1["attempts"]) == 2
+		and int(early_from_box1["first_try_count"]) == 2
+		and int(early_from_box1["last_reviewed_at"]) == early_now,
+		"期限前の first_try では box=1 が昇格せず既存の due_at を維持する")
+	var early_from_box0: Dictionary = ReviewScheduler.apply_answer(c_retry, "first_try", early_now)
+	check_fn.call(int(early_from_box0["box"]) == 0
+		and int(early_from_box0["due_at"]) == int(c_retry["due_at"]),
+		"box=0 の期限前 first_try でも box=0・4時間後の due_at を維持する")
+	var early_demote: Dictionary = ReviewScheduler.apply_answer(c_first, "retried", early_now)
+	check_fn.call(int(early_demote["box"]) == 0 and int(early_demote["due_at"]) == early_now + 14400,
+		"期限前でも retried なら降格と due_at 短縮を適用する")
+
 	# 段階昇格 1 -> 2 -> 3 -> 4 -> 5 -> 5（上限30日）
 	var card: Dictionary = c_first
 	var expected_intervals: Array[int] = [259200, 604800, 1209600, 2592000, 2592000]
@@ -214,7 +279,7 @@ static func _test_review_scheduler(check_fn: Callable) -> void:
 			break
 	check_fn.call(promo_ok, "連続 first_try で box が 1→2→3→4→5→5（上限30日）に昇格する")
 
-	# 誤答降格と答え閲覧リセット
+	# 誤答降格・答え閲覧リセット・box=0 の retried・不正 outcome
 	var card3: Dictionary = {"box": 3, "attempts": 3, "streak": 3, "lapses": 0}
 	var after_retry: Dictionary = ReviewScheduler.apply_answer(card3, "retried", fake_now[0])
 	check_fn.call(int(after_retry["box"]) == 2 and int(after_retry["streak"]) == 0 and int(after_retry["lapses"]) == 1,
@@ -222,17 +287,34 @@ static func _test_review_scheduler(check_fn: Callable) -> void:
 	var card1: Dictionary = {"box": 1, "attempts": 1, "streak": 1, "lapses": 0}
 	var after_retry1: Dictionary = ReviewScheduler.apply_answer(card1, "retried", fake_now[0])
 	check_fn.call(int(after_retry1["box"]) == 0, "box=1 で retried は box=0 へ降格")
+	var card0: Dictionary = {"box": 0, "attempts": 1, "streak": 0, "lapses": 1, "due_at": fake_now[0] - 10}
+	var after_retry0: Dictionary = ReviewScheduler.apply_answer(card0, "retried", fake_now[0])
+	check_fn.call(int(after_retry0["box"]) == 0 and int(after_retry0["lapses"]) == 2
+		and int(after_retry0["due_at"]) == fake_now[0] + 14400,
+		"box=0 で retried は box=0 のまま lapses+1・+4時間になる")
 	var card4: Dictionary = {"box": 4, "attempts": 4, "streak": 4, "lapses": 0}
 	var after_rev: Dictionary = ReviewScheduler.apply_answer(card4, "revealed", fake_now[0])
 	check_fn.call(int(after_rev["box"]) == 0 and int(after_rev["revealed_count"]) == 1,
 		"box=4 で revealed は box=0 にリセット")
+	var after_invalid: Dictionary = ReviewScheduler.apply_answer(card3, "unknown_outcome", fake_now[0], {"lesson_id": "x"})
+	check_fn.call(after_invalid == card3, "不正な outcome ではカード内容を変更しない")
+	var after_abandoned: Dictionary = ReviewScheduler.apply_answer(card3, QuizEvaluator.OUTCOME_ABANDONED, fake_now[0])
+	check_fn.call(after_abandoned == card3, "abandoned ではカード内容を変更しない")
 
-	# エラー再発前倒し
+	# エラー再発前倒しとクールダウン（多重降格防止）
 	var rec_base: int = 1700000000
-	var err_card: Dictionary = {"box": 3, "due_at": rec_base + 604800}
+	var err_card: Dictionary = {"box": 4, "due_at": rec_base + 1209600}
 	var after_rec: Dictionary = ReviewScheduler.apply_error_recurrence(err_card, rec_base)
-	check_fn.call(int(after_rec["box"]) == 2 and int(after_rec["due_at"]) == rec_base + 86400,
+	check_fn.call(int(after_rec["box"]) == 3 and int(after_rec["due_at"]) == rec_base + 86400,
 		"エラー再発で box >= 2 のカードが1段下がり +1日に前倒しされる")
+	var after_rec_soon: Dictionary = ReviewScheduler.apply_error_recurrence(after_rec, rec_base + 60)
+	check_fn.call(int(after_rec_soon["box"]) == 3,
+		"クールダウン時間内の連続エラー再発では多重降格しない")
+	var after_rec_later: Dictionary = ReviewScheduler.apply_error_recurrence(
+		after_rec_soon, rec_base + ReviewScheduler.ERROR_RECURRENCE_COOLDOWN_SEC
+	)
+	check_fn.call(int(after_rec_later["box"]) == 2,
+		"クールダウン経過後のエラー再発では再び1段下がる")
 	var err_card1: Dictionary = {"box": 1, "due_at": rec_base + 50000}
 	var after_rec1: Dictionary = ReviewScheduler.apply_error_recurrence(err_card1, rec_base)
 	check_fn.call(int(after_rec1["box"]) == 1 and int(after_rec1["due_at"]) == rec_base + 50000,
@@ -255,6 +337,23 @@ static func _test_review_scheduler(check_fn: Callable) -> void:
 		"優先順かつ同レッスン連続回避（a1 → b1 → a2）で選ばれる: %s" % str(picked.map(func(x: Dictionary) -> String: return str(x["item_key"]))))
 	check_fn.call(str(picked[3]["item_key"]) == "c2" and str(picked[4]["item_key"]) == "d1",
 		"同 box・同超過では lapses 降順（c2）が先になり、次も連続回避（d1）される")
+
+	# 自主復習用 select_practice_items（期限前カードも含め box 昇順 → due_at 昇順 → lapses 降順 → 連続回避）
+	var practice_items: Dictionary = {
+		"p_b0_l1_late": {"kind": "lesson_quiz", "lesson_id": "l01", "box": 0, "due_at": now_sort + 500, "lapses": 2},
+		"p_b0_l1_early": {"kind": "lesson_quiz", "lesson_id": "l01", "box": 0, "due_at": now_sort + 100, "lapses": 1},
+		"p_b0_l2": {"kind": "lesson_quiz", "lesson_id": "l02", "box": 0, "due_at": now_sort + 200, "lapses": 1},
+		"p_b2_high": {"kind": "lesson_quiz", "lesson_id": "l03", "box": 2, "due_at": now_sort + 300, "lapses": 5},
+		"p_b2_low": {"kind": "lesson_quiz", "lesson_id": "l04", "box": 2, "due_at": now_sort + 300, "lapses": 1},
+	}
+	var prac_picked: Array[Dictionary] = ReviewScheduler.select_practice_items(practice_items, 5)
+	check_fn.call(prac_picked.size() == 5
+		and str(prac_picked[0]["item_key"]) == "p_b0_l1_early"
+		and str(prac_picked[1]["item_key"]) == "p_b0_l2"
+		and str(prac_picked[2]["item_key"]) == "p_b0_l1_late"
+		and str(prac_picked[3]["item_key"]) == "p_b2_high"
+		and str(prac_picked[4]["item_key"]) == "p_b2_low",
+		"select_practice_items が期限前も含め box→due_at→lapses 優先かつ同レッスン連続回避で選ぶ")
 
 
 static func _test_progress_store(check_fn: Callable) -> void:
@@ -302,7 +401,7 @@ static func _test_progress_store(check_fn: Callable) -> void:
 		"クイズ不合格では quiz_passed も cleared も false のまま")
 	check_fn.call(FileAccess.file_exists(store.get_backup_path()), "2回目保存で .bak バックアップが作られる")
 
-	# クイズ途中終了（completed == false）では合格しない
+	# クイズ途中終了（completed == false）や completed 省略・passed 食い違いの扱い（指摘 1-6）
 	var abandoned_quiz: Dictionary = {
 		"lesson_id": "l02-variables",
 		"passed": true,
@@ -311,6 +410,26 @@ static func _test_progress_store(check_fn: Callable) -> void:
 	}
 	var st_ab: Dictionary = store.record_quiz_session("python", "snake", "l02-variables", abandoned_quiz)
 	check_fn.call(not bool(st_ab["quiz_passed"]), "途中終了のクイズ結果では quiz_passed にならない")
+	var missing_completed_quiz: Dictionary = {
+		"lesson_id": "l02-variables",
+		"passed": true,
+		"items": [{"quiz_id": "q1-output", "outcome": "first_try", "mistakes": 0}],
+	}
+	var st_missing_comp: Dictionary = store.record_quiz_session("python", "snake", "l02-variables", missing_completed_quiz)
+	check_fn.call(not bool(st_missing_comp["quiz_passed"]) and int(st_missing_comp["quiz_attempts"]) == 0,
+		"completed 省略時は未完了扱いとなり試行回数も加算されない")
+	var mismatch_passed_quiz: Dictionary = {
+		"lesson_id": "l03-input",
+		"passed": true,
+		"completed": true,
+		"items": [
+			{"quiz_id": "q1-output", "outcome": "first_try", "mistakes": 0},
+			{"quiz_id": "q2-choice", "outcome": "retried", "mistakes": 1},
+		],
+	}
+	var st_mismatch: Dictionary = store.record_quiz_session("python", "snake", "l03-input", mismatch_passed_quiz)
+	check_fn.call(not bool(st_mismatch["quiz_passed"]) and int(st_mismatch["quiz_attempts"]) == 1,
+		"passed と items が食い違うときは items 集計を正本として不合格にする")
 
 	# クイズのみ合格 → cleared == false
 	var pass_l02: Dictionary = {
@@ -327,6 +446,9 @@ static func _test_progress_store(check_fn: Callable) -> void:
 		"クイズ合格だけではレッスンクリアにならない")
 
 	# l01-print でクイズ合格 → 課題と両方そろって cleared == true
+	# 直後の再挑戦（期限前）でも既存復習カードの box は不当昇格しない（指摘 2-1）
+	var q1_l01_key: String = ReviewScheduler.make_lesson_quiz_key("python", "snake", "l01-print", "q1-output")
+	var q2_l01_key: String = ReviewScheduler.make_lesson_quiz_key("python", "snake", "l01-print", "q2-choice")
 	var pass_l01: Dictionary = {
 		"lesson_id": "l01-print",
 		"passed": true,
@@ -339,6 +461,9 @@ static func _test_progress_store(check_fn: Callable) -> void:
 	var st3: Dictionary = store.record_quiz_session("python", "snake", "l01-print", pass_l01)
 	check_fn.call(bool(st3["task_passed"]) and bool(st3["quiz_passed"]) and bool(st3["cleared"]),
 		"課題合格＋クイズ合格がそろってレッスンクリアになる")
+	check_fn.call(int(store.data["review_items"][q1_l01_key]["box"]) == 1
+		and int(store.data["review_items"][q2_l01_key]["box"]) == 0,
+		"クイズ再挑戦（期限前）では q1(box=1) も前回誤答の q2(box=0) も不当昇格しない")
 
 	# 再読み込みで一致
 	var reloaded := ProgressStore.new(path, clock_fn)
@@ -347,20 +472,55 @@ static func _test_progress_store(check_fn: Callable) -> void:
 	check_fn.call(bool(rl_l01["cleared"]) and int(rl_l01["quiz_attempts"]) == 2 and int(rl_l01["task_attempts"]) == 1,
 		"再読み込み後もレッスン進捗と試行回数が一致する")
 
-	# エラー類似問題とエラー再発前倒し
+	# エラー類似問題とエラー再発前倒し（連続再発で多重降格しないことも確認：指摘 2-2）
 	reloaded.record_practice_result("python", "p1-width", {
 		"error_name": "NameError", "cleared": true, "solved_first_try": true, "mistakes": 0, "step": 3,
 	})
 	var p_key: String = ReviewScheduler.make_error_practice_key("python", "NameError", "p1-width")
 	fake_now[0] += 86400
 	reloaded.record_review_answer(p_key, "first_try")  # box 1 -> 2 (+3日)
-	var card_after_box2: Dictionary = reloaded.data["review_items"][p_key]
-	check_fn.call(int(card_after_box2["box"]) == 2, "復習解答でエラー類似問題が box=2 に昇格する")
+	fake_now[0] += 259200
+	reloaded.record_review_answer(p_key, "first_try")  # box 2 -> 3 (+7日)
+	var card_after_box3: Dictionary = reloaded.data["review_items"][p_key]
+	check_fn.call(int(card_after_box3["box"]) == 3, "復習解答でエラー類似問題が box=3 に昇格する")
 	reloaded.record_error_event("python", "NameError", true)   # 解決済み記録
-	reloaded.record_error_event("python", "NameError", false)  # 再発
+	reloaded.record_error_event("python", "NameError", false)  # 再発 1回目 → box 3 -> 2
+	reloaded.record_error_event("python", "NameError", false)  # 連続再発 2回目 → 降格しない
+	reloaded.record_error_event("python", "NameError", false)  # 連続再発 3回目 → 降格しない
 	var card_after_rec: Dictionary = reloaded.data["review_items"][p_key]
-	check_fn.call(int(card_after_rec["box"]) == 1 and int(card_after_rec["due_at"]) <= fake_now[0] + 86400,
-		"解決済みエラーの再発で box=2 の復習カードが1段下がり前倒しされる")
+	check_fn.call(int(card_after_rec["box"]) == 2 and int(card_after_rec["due_at"]) <= fake_now[0] + 86400,
+		"解決済みエラーの連続再発でも1回だけ1段下がり多重降格しない")
+	# 再解決してもクールダウン以内は降格せず、クールダウン経過後の再発で再び1段下がる
+	reloaded.record_error_event("python", "NameError", true)
+	fake_now[0] += 60
+	reloaded.record_error_event("python", "NameError", false)
+	check_fn.call(int(reloaded.data["review_items"][p_key]["box"]) == 2,
+		"再解決直後（クールダウン内）の再発では多重降格しない")
+	reloaded.record_error_event("python", "NameError", true)
+	fake_now[0] += ReviewScheduler.ERROR_RECURRENCE_COOLDOWN_SEC
+	reloaded.record_error_event("python", "NameError", false)
+	check_fn.call(int(reloaded.data["review_items"][p_key]["box"]) == 1,
+		"再解決＋クールダウン経過後の再発では再び1段下がる")
+
+	# get_next_review_due_at（カードなし時は -1、カードあり時は最も早い due_at を返す）
+	var empty_next_store := ProgressStore.new(TEST_PROGRESS_DIR + "/next_due_empty.json", clock_fn)
+	empty_next_store.load_data()
+	check_fn.call(empty_next_store.get_next_review_due_at("python", "snake", db) == -1,
+		"get_next_review_due_at：カードがないときは -1 を返す")
+	empty_next_store.record_quiz_session("python", "snake", "l01-print", {
+		"completed": true,
+		"items": [
+			{"quiz_id": "q1-output", "outcome": "first_try", "mistakes": 0},  # +86400
+			{"quiz_id": "q2-choice", "outcome": "retried", "mistakes": 1},    # +14400
+		],
+	})
+	# 実在しないカードの超早期 due_at が混ざっていても無視される
+	empty_next_store.data["review_items"]["python/snake/deleted-l/q99"] = {
+		"kind": "lesson_quiz", "language": "python", "genre": "snake",
+		"lesson_id": "deleted-l", "quiz_id": "q99", "box": 0, "due_at": 1,
+	}
+	check_fn.call(empty_next_store.get_next_review_due_at("python", "snake", db) == fake_now[0] + 14400,
+		"get_next_review_due_at：実在カードのうち最も早い due_at（+4時間）を返す")
 
 	# 時間を進めると get_due_reviews に出て、解答後に減る
 	fake_now[0] += 300000
@@ -437,6 +597,12 @@ static func _test_progress_store(check_fn: Callable) -> void:
 		"壊れた progress.json 読み込み時に .bak から自動復元し通知が入る")
 	check_fn.call(bool(rs_load.get_lesson_status("python", "snake", "l01-print")["task_passed"]),
 		"復元したバックアップの進捗が保持されている")
+	check_fn.call(FileAccess.file_exists(rs.get_global_path()),
+		"バックアップ復元後に本体 progress.json が書き戻される")
+	var rs_reopen := ProgressStore.new(rec_path, clock_fn)
+	check_fn.call(rs_reopen.load_data() and rs_reopen.get_load_notice() == ""
+		and bool(rs_reopen.get_lesson_status("python", "snake", "l01-print")["task_passed"]),
+		"書き戻された本体を次回読み込むと復元通知は繰り返されない")
 	var dir_rec: DirAccess = DirAccess.open(TEST_PROGRESS_DIR)
 	var found_corrupt: bool = false
 	if dir_rec != null:
@@ -454,6 +620,31 @@ static func _test_progress_store(check_fn: Callable) -> void:
 		and bool(rs_missing_main.get_lesson_status("python", "snake", "l01-print")["task_passed"])
 		and "バックアップから復元" in rs_missing_main.get_load_notice(),
 		"本体がなくても正常な .bak があれば自動復元する")
+	var rs_missing_reopen := ProgressStore.new(rec_path, clock_fn)
+	check_fn.call(rs_missing_reopen.load_data() and rs_missing_reopen.get_load_notice() == "",
+		"本体欠損からの復元後も本体が書き戻され次回は通知なしで開く")
+
+	# 本体欠損＋.bak 破損時の通知と退避（指摘 1-3）
+	var bak_only_dir: String = TEST_PROGRESS_DIR + "/bak_only_broken"
+	var bak_only_path: String = bak_only_dir + "/progress.json"
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(bak_only_dir))
+	var bs_bak_only := ProgressStore.new(bak_only_path, clock_fn)
+	var f_only_bak: FileAccess = FileAccess.open(bs_bak_only.get_backup_path(), FileAccess.WRITE)
+	f_only_bak.store_string("{broken bak only")
+	f_only_bak.close()
+	check_fn.call(bs_bak_only.load_data()
+		and "バックアップ" in bs_bak_only.get_load_notice()
+		and "初期状態" in bs_bak_only.get_load_notice()
+		and not FileAccess.file_exists(bs_bak_only.get_backup_path()),
+		"本体欠損＋.bak 破損時は .bak を退避し初期状態起動の通知が出る")
+	var dir_bak_only: DirAccess = DirAccess.open(bak_only_dir)
+	var found_bak_corrupt: bool = false
+	if dir_bak_only != null:
+		for fname: String in dir_bak_only.get_files():
+			if fname.begins_with("progress.corrupt."):
+				found_bak_corrupt = true
+				break
+	check_fn.call(found_bak_corrupt, "本体欠損＋.bak 破損時に壊れた .bak が progress.corrupt.* へ退避される")
 
 	# .bak も壊れているときは空の初期状態で安全起動
 	var both_path: String = TEST_PROGRESS_DIR + "/both_broken.json"
@@ -467,10 +658,79 @@ static func _test_progress_store(check_fn: Callable) -> void:
 	check_fn.call(bs_both.load_data() and "初期状態" in bs_both.get_load_notice(),
 		"本体も .bak も壊れている場合は初期状態で安全に起動する")
 
-	# 未知の将来版スキーマ保護（上書きしない）
+	# JSON 構文は正しいが型が壊れているデータの安全な読み込み・拒否（指摘 1-4）
+	var bad_schemas: Array[String] = [
+		"{\"schema_version\": 0}",
+		"{\"schema_version\": 1.5}",
+		"{\"schema_version\": true}",
+		"{\"schema_version\": 1e30}",
+		"{\"schema_version\": 1, \"courses\": []}",
+	]
+	for idx_bad: int in range(bad_schemas.size()):
+		var bad_type_path: String = "%s/bad_schema_%d/progress.json" % [TEST_PROGRESS_DIR, idx_bad]
+		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(bad_type_path.get_base_dir()))
+		var st_bad := ProgressStore.new(bad_type_path, clock_fn)
+		var f_bad: FileAccess = FileAccess.open(st_bad.get_global_path(), FileAccess.WRITE)
+		f_bad.store_string(bad_schemas[idx_bad])
+		f_bad.close()
+		check_fn.call(st_bad.load_data() and "初期状態" in st_bad.get_load_notice(),
+			"不正な型スキーマ（ケース %d）は破損扱いで安全に初期化される" % idx_bad)
+
+	var malformed_values_path: String = TEST_PROGRESS_DIR + "/malformed_values/progress.json"
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(malformed_values_path.get_base_dir()))
+	var mv_store := ProgressStore.new(malformed_values_path, clock_fn)
+	var f_mv: FileAccess = FileAccess.open(mv_store.get_global_path(), FileAccess.WRITE)
+	f_mv.store_string(JSON.stringify({
+		"schema_version": 1,
+		"saved_at": null,
+		"last_seen_at": null,
+		"courses": {
+			"python/snake": {
+				"lessons": {
+					"l01-print": {
+						"task_passed": "false",
+						"quiz_passed": true,
+						"cleared": true,
+						"task_attempts": null,
+					},
+					"l02-variables": {
+						"task_passed": false,
+						"quiz_passed": true,
+						"cleared": true,
+					},
+				},
+			},
+		},
+		"review_items": {
+			"python/snake/l01-print/q1-output": {
+				"kind": "lesson_quiz",
+				"language": "python",
+				"genre": "snake",
+				"lesson_id": "l01-print",
+				"quiz_id": "q1-output",
+				"box": null,
+				"due_at": "invalid",
+			},
+		},
+	}))
+	f_mv.close()
+	check_fn.call(mv_store.load_data() and mv_store.get_load_notice() == "",
+		"内部の型が壊れた JSON でもクラッシュせず既定値で正規化して読み込める")
+	var mv_l01: Dictionary = mv_store.get_lesson_status("python", "snake", "l01-print")
+	var mv_l02: Dictionary = mv_store.get_lesson_status("python", "snake", "l02-variables")
+	check_fn.call(not bool(mv_l01["task_passed"]) and bool(mv_l01["quiz_passed"]) and not bool(mv_l01["cleared"])
+		and int(mv_l01["task_attempts"]) == 0,
+		"文字列 \"false\" は true にならず、null も 0 に正規化され cleared が再計算される")
+	check_fn.call(not bool(mv_l02["cleared"]),
+		"task_passed=false なのに cleared=true の不整合データは cleared=false に補正される")
+	var mv_card: Dictionary = mv_store.data["review_items"]["python/snake/l01-print/q1-output"]
+	check_fn.call(int(mv_card["box"]) == 0 and int(mv_card["due_at"]) == 0,
+		"復習カードの box=null や due_at=文字列 も 0 に安全正規化される")
+
+	# 未知の将来版スキーマ保護（上書きしない・record_* / reset_* / load_data なし save_data も保護：指摘 1-2）
 	var future_path: String = TEST_PROGRESS_DIR + "/future.json"
 	var f_store := ProgressStore.new(future_path, clock_fn)
-	var future_raw: String = "{\"schema_version\": 999, \"courses\": {}, \"future_field\": \"keep\"}"
+	var future_raw: String = "{\"schema_version\": 999, \"courses\": {}, \"review_items\": {}, \"future_field\": \"keep\"}"
 	var f_out: FileAccess = FileAccess.open(f_store.get_global_path(), FileAccess.WRITE)
 	f_out.store_string(future_raw)
 	f_out.close()
@@ -478,8 +738,30 @@ static func _test_progress_store(check_fn: Callable) -> void:
 		"将来版 schema_version=999 を読み取り専用で開く")
 	check_fn.call(not f_store.save_data() and FileAccess.get_file_as_string(f_store.get_global_path()) == future_raw,
 		"将来版進捗ファイルは save_data() で上書き破壊されない")
+	var f_data_before: Dictionary = f_store.data.duplicate(true)
+	var f_task_st: Dictionary = f_store.record_task_pass("python", "snake", "l01-print")
+	var f_quiz_st: Dictionary = f_store.record_quiz_session("python", "snake", "l01-print", {
+		"completed": true,
+		"items": [{"quiz_id": "q1-output", "outcome": "first_try", "mistakes": 0}],
+	})
+	f_store.record_practice_result("python", "p1-width", {
+		"error_name": "NameError", "cleared": true, "solved_first_try": true,
+	})
+	f_store.record_error_event("python", "NameError", false)
+	f_store.record_review_answer("python/snake/l01-print/q1-output", "first_try")
+	check_fn.call(not bool(f_task_st["task_passed"]) and not bool(f_quiz_st["quiz_passed"])
+		and f_store.data == f_data_before
+		and FileAccess.get_file_as_string(f_store.get_global_path()) == future_raw,
+		"将来版読み込み後の全 record_* はメモリもファイルも書き換えない")
+	check_fn.call(not f_store.reset_course("python", "snake") and not f_store.reset_all()
+		and FileAccess.get_file_as_string(f_store.get_global_path()) == future_raw,
+		"将来版読み込み後の reset_course / reset_all も拒否される")
+	var f_blind_writer := ProgressStore.new(future_path, clock_fn)
+	check_fn.call(not f_blind_writer.save_data() and f_blind_writer.is_read_only()
+		and FileAccess.get_file_as_string(f_store.get_global_path()) == future_raw,
+		"load_data() なしで別インスタンスから save_data() しても将来版ファイルを上書き破壊しない")
 
-	# 時計の大幅逆行（+5年 → 現在時刻へ戻す）と小幅逆行（-10分）
+	# 時計の大幅逆行（+5年・+10日 → 現在時刻へ戻す）、last_seen_at 欠損未来期限、小幅逆行（-10分）（指摘 1-1）
 	var skew_path: String = TEST_PROGRESS_DIR + "/skew.json"
 	var skew_time: Array[int] = [1750000000 + 5 * 365 * 86400]
 	var skew_clock: Callable = func() -> int: return skew_time[0]
@@ -504,6 +786,54 @@ static func _test_progress_store(check_fn: Callable) -> void:
 	minor_reloaded.load_data()
 	check_fn.call(int(minor_reloaded.data["review_items"][q1_key]["due_at"]) == fixed_due,
 		"10分の小幅な時計逆行では due_at を書き換えない")
+
+	# 1時間超〜30日未満（10日）の時計逆行で box=0（4時間）と box=1（1日）がともに補正される
+	var skew10_path: String = TEST_PROGRESS_DIR + "/skew_10days.json"
+	var skew10_time: Array[int] = [1750000000 + 10 * 86400]
+	var skew10_clock: Callable = func() -> int: return skew10_time[0]
+	var skew10_store := ProgressStore.new(skew10_path, skew10_clock)
+	skew10_store.load_data()
+	skew10_store.record_quiz_session("python", "snake", "l01-print", {
+		"completed": true,
+		"items": [
+			{"quiz_id": "q1-output", "outcome": "first_try", "mistakes": 0},  # box=1 (+1日)
+			{"quiz_id": "q2-choice", "outcome": "retried", "mistakes": 1},    # box=0 (+4時間)
+		],
+	})
+	skew10_time[0] = 1750000000
+	var skew10_reloaded := ProgressStore.new(skew10_path, skew10_clock)
+	skew10_reloaded.load_data()
+	var q2_key: String = ReviewScheduler.make_lesson_quiz_key("python", "snake", "l01-print", "q2-choice")
+	check_fn.call(int(skew10_reloaded.data["review_items"][q1_key]["due_at"]) == skew10_time[0] + 86400
+		and int(skew10_reloaded.data["review_items"][q2_key]["due_at"]) == skew10_time[0] + 14400,
+		"10日の時計逆行でも box=0（+4時間）と box=1（+1日）の due_at が正しく補正される")
+
+	# last_seen_at が欠損（0）でも 30日超先の異常な due_at は無条件で補正される
+	var no_seen_path: String = TEST_PROGRESS_DIR + "/skew_no_last_seen.json"
+	var no_seen_store := ProgressStore.new(no_seen_path, skew10_clock)
+	var f_ns: FileAccess = FileAccess.open(no_seen_store.get_global_path(), FileAccess.WRITE)
+	f_ns.store_string(JSON.stringify({
+		"schema_version": 1,
+		"saved_at": 0,
+		"last_seen_at": 0,
+		"courses": {},
+		"review_items": {
+			q2_key: {
+				"kind": "lesson_quiz",
+				"language": "python",
+				"genre": "snake",
+				"lesson_id": "l01-print",
+				"quiz_id": "q2-choice",
+				"box": 0,
+				"due_at": skew10_time[0] + ReviewScheduler.MAX_INTERVAL_SEC + 9999,
+			},
+		},
+		"error_stats": {},
+	}))
+	f_ns.close()
+	no_seen_store.load_data()
+	check_fn.call(int(no_seen_store.data["review_items"][q2_key]["due_at"]) == skew10_time[0] + 14400,
+		"last_seen_at 欠損時でも 30日超先の異常な due_at は無条件で補正される")
 
 	# コース単位リセット（他コースと ProjectStore のコードファイルは消えない）
 	var proj := ProjectStore.new(TEST_PROJECTS_DIR, "python", "snake", "main.py")

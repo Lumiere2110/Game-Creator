@@ -52,13 +52,13 @@
     {
       "id": "q3-fill",
       "type": "fill_blank",
-      "question": "渡された数を2倍にして返す関数 double(n) が 10 を出力するように、空欄に入る行を選ぼう。",
+      "question": "関数 double(n) が渡された数の2倍を返し、最後の print(double(5)) で 10 が出力されるように、空欄に入る行を選ぼう。",
       "code": "def double(n):\n    ___\n\nprint(double(5))\n",
       "blank": "___",
       "choices": ["return n * 2", "print(n * 2)", "n = n * 2", "pass"],
       "answer": 0,
       "expect_output": "10\n",
-      "explanation": "関数から計算結果を返すには return を使います。print(n * 2) や n = n * 2 や pass では return がないため None が返ります。"
+      "explanation": "関数から計算結果を返すには return を使います。print(n * 2) を入れると 10 のあとに None も出力されます。n = n * 2 や pass でも return がないため None が返ります。"
     },
     {
       "id": "q4-reorder",

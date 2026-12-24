@@ -4,6 +4,7 @@ extends RefCounted
 ## ランナーの起動や長い待機は行わず、偽時計とフレーム送りだけで検証する。
 
 const TEST_PROGRESS_DIR := "user://test_progress_ui"
+const TEST_PROJECTS_DIR := "user://test_progress_ui_projects"
 
 
 static func run_all(tree: SceneTree, check_fn: Callable) -> void:
@@ -14,7 +15,12 @@ static func run_all(tree: SceneTree, check_fn: Callable) -> void:
 	await _test_review_panel_mixed_and_persistence(tree, check_fn)
 	await _test_review_panel_abort_partial(tree, check_fn)
 	_test_review_time_format(check_fn)
+	await _test_main_lesson_clear_and_restart(tree, check_fn)
+	await _test_main_review_entry_and_error_recording(tree, check_fn)
+	await _test_main_reset_with_confirmation(tree, check_fn)
+	await _test_main_corrupt_restore_and_save_failure(tree, check_fn)
 	_remove_dir(TEST_PROGRESS_DIR)
+	_remove_dir(TEST_PROJECTS_DIR)
 
 
 static func _remove_dir(path: String) -> void:
@@ -501,3 +507,413 @@ static func _test_review_time_format(check_fn: Callable) -> void:
 	check_fn.call(ReviewPanel.format_time_until(600) == "約 10 分後", "600秒は「約 10 分後」")
 	check_fn.call(ReviewPanel.format_time_until(14400) == "約 4 時間後", "14400秒は「約 4 時間後」")
 	check_fn.call(ReviewPanel.format_time_until(86400) == "約 1 日後", "86400秒は「約 1 日後」")
+
+
+static func _instantiate_test_main(tree: SceneTree, prog_path: String, clock_fn: Callable) -> Node:
+	var scene: PackedScene = load("res://scenes/main.tscn")
+	var main: Node = scene.instantiate()
+	main.project_root = TEST_PROJECTS_DIR
+	main.progress_path = prog_path
+	main.progress_clock = clock_fn
+	tree.root.add_child(main)
+	await tree.process_frame
+	var langs: Array = main.content.get_languages()
+	var python: Dictionary = langs[0]
+	var genres: Array = main.content.get_genres_for("python")
+	var snake: Dictionary = genres[0]
+	main.show_genre_select(python)
+	main.show_course(snake)
+	return main
+
+
+static func _make_passing_grade_result() -> Dictionary:
+	return {
+		"mode": "grade",
+		"passed": true,
+		"passed_count": 1,
+		"total": 1,
+		"cases": [{"name": "基本出力", "passed": true}],
+	}
+
+
+static func _solve_active_review_card(panel: ReviewPanel) -> void:
+	var card: Dictionary = panel.current_card()
+	var kind: String = str(card.get("kind", ""))
+	if kind == "lesson_quiz" and panel.active_quiz_panel != null:
+		var qp: QuizPanel = panel.active_quiz_panel
+		var q: Dictionary = qp.current_question()
+		var qtype: String = str(q.get("type", ""))
+		if qtype == "predict_output":
+			qp.answer_edit.text = str(q.get("answer", ""))
+			qp.submit_text_answer()
+		elif qtype == "choice" or qtype == "fill_blank" or qtype == "error_cause":
+			var disp: int = qp.find_display_index_for_original(int(q.get("answer", -1)))
+			qp.choose_option(disp)
+		elif qtype == "reorder":
+			_solve_reorder_by_buttons(qp)
+			qp.submit_reorder_answer()
+		qp.next_question()
+	elif kind == "error_practice" and panel.active_practice_panel != null:
+		var pp: PracticePanel = panel.active_practice_panel
+		pp.choose_line(pp.fix_line())
+		pp.choose_fix(int(pp.item.get("answer", -1)))
+		pp.close()
+
+
+static func _test_main_lesson_clear_and_restart(tree: SceneTree, check_fn: Callable) -> void:
+	print("[Main integration: clear & restart]")
+	_remove_dir(TEST_PROGRESS_DIR)
+	_remove_dir(TEST_PROJECTS_DIR)
+	var prog_path: String = TEST_PROGRESS_DIR + "/integration_clear.json"
+	var fake_now: Array[int] = [1780000000]
+	var clock_fn: Callable = func() -> int: return fake_now[0]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 101
+
+	var main: Node = await _instantiate_test_main(tree, prog_path, clock_fn)
+
+	# コース画面の初期表示：ボタン文字は不変・ロックなし・進捗サマリーとバッジ表示
+	var buttons: Array = main._screen_root.find_children("*", "Button", true, false)
+	var btn_texts: Array[String] = []
+	var all_lessons_enabled: bool = true
+	for btn_var: Variant in buttons:
+		var btn: Button = btn_var as Button
+		if btn == null:
+			continue
+		btn_texts.append(btn.text)
+		if btn.text.begins_with("1. ") or btn.text.begins_with("2. ") or btn.text.begins_with("5. "):
+			if btn.disabled:
+				all_lessons_enabled = false
+	check_fn.call("1. 画面に文字を出す" in btn_texts and all_lessons_enabled,
+		"結合：レッスンのボタン文字を変えず、全レッスンをロックなしで開ける")
+	check_fn.call(main.course_summary_label != null and "クリア：0 / 5 レッスン" in main.course_summary_label.text,
+		"結合：コース画面に初期の進捗まとめ（0 / 5）が出る")
+	var badge_l01: Label = main.course_lesson_badges.get("l01-print") as Label
+	check_fn.call(badge_l01 != null and badge_l01.text == "[次のおすすめ]",
+		"結合：最初の未クリアレッスン横に [次のおすすめ] バッジが出る")
+
+	# 1) 採点合格のみ（l01-print）→ クリアにならない
+	main.show_lesson("l01-print")
+	await tree.process_frame
+	var screen1: EditorScreen = main._screen_root.get_child(0) as EditorScreen
+	check_fn.call(screen1 != null and screen1.quiz_button != null and not screen1.quiz_button.disabled,
+		"結合：レッスン画面に「理解度クイズ」ボタンが出る")
+	check_fn.call(screen1.task_status_label.text == "課題：未" and screen1.quiz_status_label.text == "理解度：未",
+		"結合：未着手レッスンの課題・理解度状態が「未」になっている")
+	screen1.show_grade_result(_make_passing_grade_result())
+	var st_l01_task: Dictionary = main.progress_store.get_lesson_status("python", "snake", "l01-print")
+	check_fn.call(bool(st_l01_task.get("task_passed", false))
+		and not bool(st_l01_task.get("quiz_passed", true))
+		and not bool(st_l01_task.get("cleared", true)),
+		"結合：採点合格だけではレッスンクリアにならない")
+	check_fn.call(screen1.task_status_label.text == "課題：合格"
+		and screen1.quiz_status_label.text == "理解度：未"
+		and "理解度クイズ" in screen1.test_view.get_parsed_text(),
+		"結合：採点合格後に課題状態が更新され、次は理解度クイズと案内される")
+	screen1.back_requested.emit()
+	await tree.process_frame
+	badge_l01 = main.course_lesson_badges.get("l01-print") as Label
+	check_fn.call(badge_l01 != null and badge_l01.text == "[課題◎ / クイズ未]"
+		and "クリア：0 / 5 レッスン" in main.course_summary_label.text,
+		"結合：コース画面で採点のみ合格が [課題◎ / クイズ未] になりクリア数は増えない")
+
+	# 2) クイズ合格のみ（l02-variables を順番に関係なく開く）→ クリアにならない
+	main.show_lesson("l02-variables")
+	await tree.process_frame
+	var screen2: EditorScreen = main._screen_root.get_child(0) as EditorScreen
+	screen2.open_quiz(rng)
+	await tree.process_frame
+	_finish_all_questions_correctly(screen2.quiz_panel)
+	screen2.quiz_panel.close()
+	await tree.process_frame
+	var st_l02_quiz: Dictionary = main.progress_store.get_lesson_status("python", "snake", "l02-variables")
+	check_fn.call(not bool(st_l02_quiz.get("task_passed", true))
+		and bool(st_l02_quiz.get("quiz_passed", false))
+		and not bool(st_l02_quiz.get("cleared", true)),
+		"結合：理解度クイズ合格だけではレッスンクリアにならない")
+	check_fn.call(screen2.task_status_label.text == "課題：未" and screen2.quiz_status_label.text == "理解度：合格",
+		"結合：クイズ合格後に理解度状態が「合格」になる")
+	screen2.back_requested.emit()
+	await tree.process_frame
+	var badge_l02: Label = main.course_lesson_badges.get("l02-variables") as Label
+	check_fn.call(badge_l02 != null and badge_l02.text == "[課題未 / クイズ◎]"
+		and "クリア：0 / 5 レッスン" in main.course_summary_label.text,
+		"結合：コース画面でクイズのみ合格が [課題未 / クイズ◎] になりクリア数は増えない")
+
+	# 3) 採点合格済みの l01-print で理解度クイズにも合格 → レッスンクリア！
+	main.show_lesson("l01-print")
+	await tree.process_frame
+	var screen3: EditorScreen = main._screen_root.get_child(0) as EditorScreen
+	screen3.open_quiz(rng)
+	await tree.process_frame
+	_finish_all_questions_correctly(screen3.quiz_panel)
+	check_fn.call("レッスンクリア！" in screen3.quiz_panel.summary_label.text,
+		"結合：課題合格済みのレッスンでクイズに合格するとサマリーに「レッスンクリア！」が出る")
+	screen3.quiz_panel.close()
+	await tree.process_frame
+	var st_l01_clear: Dictionary = main.progress_store.get_lesson_status("python", "snake", "l01-print")
+	check_fn.call(bool(st_l01_clear.get("cleared", false))
+		and "レッスンクリア！" in screen3.clear_status_label.text,
+		"結合：採点合格＋クイズ合格でレッスンクリアになり画面に表示される")
+	screen3.back_requested.emit()
+	await tree.process_frame
+	badge_l01 = main.course_lesson_badges.get("l01-print") as Label
+	check_fn.call(badge_l01 != null and badge_l01.text == "[クリア]"
+		and "クリア：1 / 5 レッスン" in main.course_summary_label.text,
+		"結合：コース画面に [クリア] と「クリア：1 / 5 レッスン」が表示される")
+
+	# 4) 再起動シミュレーション（新しい Main インスタンスで同じ進捗ファイルを読み込む）
+	main.queue_free()
+	await tree.process_frame
+	var restarted: Node = await _instantiate_test_main(tree, prog_path, clock_fn)
+	var r_badge_l01: Label = restarted.course_lesson_badges.get("l01-print") as Label
+	var r_badge_l02: Label = restarted.course_lesson_badges.get("l02-variables") as Label
+	check_fn.call(r_badge_l01 != null and r_badge_l01.text == "[クリア]"
+		and r_badge_l02 != null and r_badge_l02.text == "[課題未 / クイズ◎]"
+		and "クリア：1 / 5 レッスン" in restarted.course_summary_label.text,
+		"結合：再起動後もクリア状態・片方合格状態・進捗まとめが保持される")
+	restarted.show_lesson("l01-print")
+	await tree.process_frame
+	var reopened_screen: EditorScreen = restarted._screen_root.get_child(0) as EditorScreen
+	check_fn.call(reopened_screen.task_status_label.text == "課題：合格"
+		and reopened_screen.quiz_status_label.text == "理解度：合格"
+		and "レッスンクリア！" in reopened_screen.clear_status_label.text,
+		"結合：再起動後にレッスンを開き直してもクリア表示が残る")
+
+	restarted.queue_free()
+	await tree.process_frame
+
+
+static func _test_main_review_entry_and_error_recording(tree: SceneTree, check_fn: Callable) -> void:
+	print("[Main integration: review entry & error/practice]")
+	_remove_dir(TEST_PROGRESS_DIR)
+	_remove_dir(TEST_PROJECTS_DIR)
+	var prog_path: String = TEST_PROGRESS_DIR + "/integration_review.json"
+	var fake_now: Array[int] = [1781000000]
+	var clock_fn: Callable = func() -> int: return fake_now[0]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 202
+
+	var main: Node = await _instantiate_test_main(tree, prog_path, clock_fn)
+	check_fn.call(main.review_button != null and main.review_button.text == "復習する（0 問）",
+		"結合：初期状態のコース画面に「復習する（0 問）」が出る")
+
+	# レッスン内でクイズ合格＋エラー発生→解決→類似問題クリアを記録する
+	main.show_lesson("l01-print")
+	await tree.process_frame
+	var screen: EditorScreen = main._screen_root.get_child(0) as EditorScreen
+	screen.open_quiz(rng)
+	await tree.process_frame
+	_finish_all_questions_correctly(screen.quiz_panel)
+	screen.quiz_panel.close()
+	await tree.process_frame
+
+	screen.show_error({
+		"kind": "runtime",
+		"name": "NameError",
+		"message": "name 'heigth' is not defined",
+		"file": "main.py",
+		"line": 2,
+		"column": null,
+		"traceback": [],
+	})
+	screen.show_no_error()
+	screen.open_practice()
+	await tree.process_frame
+	check_fn.call(screen.practice_panel != null, "結合：エラー解決後に類似問題パネルを開ける")
+	if screen.practice_panel != null:
+		var pp: PracticePanel = screen.practice_panel
+		pp.choose_line(pp.fix_line())
+		pp.choose_fix(int(pp.item.get("answer", -1)))
+		pp.close()
+		await tree.process_frame
+		check_fn.call(str(screen.last_practice_result.get("practice_id", "")) != "",
+			"結合：類似問題の結果に practice_id が付与されて記録される")
+
+	# 偽時計を +2日進めてコース画面へ戻ると、復習待ち件数が表示される
+	fake_now[0] += 172800
+	screen.back_requested.emit()
+	await tree.process_frame
+	var due_before: int = main.progress_store.get_due_review_count("python", "snake", main.content)
+	check_fn.call(due_before >= 2 and main.review_button.text == "復習する（%d 問）" % due_before,
+		"結合：偽時計を進めるとコース画面の「復習する（%d 問）」に復習待ちが出る" % due_before)
+
+	# コース画面の復習入口から ReviewPanel を開き、全問解いて閉じる
+	main.open_review(rng)
+	await tree.process_frame
+	check_fn.call(main.review_panel != null and main.review_panel.stage == ReviewPanel.STAGE_ACTIVE,
+		"結合：コース画面の入口から ReviewPanel を開いて復習を始められる")
+	var guard: int = 0
+	while main.review_panel != null and main.review_panel.stage == ReviewPanel.STAGE_ACTIVE and guard < 10:
+		guard += 1
+		_solve_active_review_card(main.review_panel)
+		await tree.process_frame
+	check_fn.call(main.review_panel != null and main.review_panel.stage == ReviewPanel.STAGE_SUMMARY,
+		"結合：復習セッションを最後まで完了できる")
+	if main.review_panel != null:
+		main.review_panel.close()
+		await tree.process_frame
+	var due_after: int = main.progress_store.get_due_review_count("python", "snake", main.content)
+	check_fn.call(main.review_panel == null
+		and due_after < due_before
+		and main.review_button.text == "復習する（%d 問）" % due_after,
+		"結合：復習完了後にコース画面の復習待ち件数が減る（%d -> %d）" % [due_before, due_after])
+
+	main.queue_free()
+	await tree.process_frame
+
+
+static func _test_main_reset_with_confirmation(tree: SceneTree, check_fn: Callable) -> void:
+	print("[Main integration: reset with confirmation]")
+	_remove_dir(TEST_PROGRESS_DIR)
+	_remove_dir(TEST_PROJECTS_DIR)
+	var prog_path: String = TEST_PROGRESS_DIR + "/integration_reset.json"
+	var fake_now: Array[int] = [1782000000]
+	var clock_fn: Callable = func() -> int: return fake_now[0]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 303
+
+	var main: Node = await _instantiate_test_main(tree, prog_path, clock_fn)
+	main.show_lesson("l01-print")
+	await tree.process_frame
+	var screen: EditorScreen = main._screen_root.get_child(0) as EditorScreen
+	screen.editor.text = "print('keep my code')\n"
+	screen.save_code()
+	screen.show_grade_result(_make_passing_grade_result())
+	screen.open_quiz(rng)
+	await tree.process_frame
+	_finish_all_questions_correctly(screen.quiz_panel)
+	screen.quiz_panel.close()
+	await tree.process_frame
+	screen.back_requested.emit()
+	await tree.process_frame
+
+	check_fn.call("クリア：1 / 5 レッスン" in main.course_summary_label.text,
+		"結合リセット準備：リセット前はクリア 1 / 5")
+
+	# 確認ダイアログを開いてキャンセル → 進捗は消えない
+	main.request_reset_course()
+	await tree.process_frame
+	check_fn.call(main.reset_dialog != null and main.reset_confirm_button != null and main.reset_cancel_button != null,
+		"結合：進捗リセットで確認ダイアログが開く")
+	main.cancel_reset_course()
+	await tree.process_frame
+	check_fn.call(main.reset_dialog == null
+		and bool(main.progress_store.get_lesson_status("python", "snake", "l01-print").get("cleared", false)),
+		"結合：確認ダイアログでキャンセルすると進捗は消えない")
+
+	# 確認ダイアログで確定 → 進捗だけリセットされ、書いたコードは残る
+	main.request_reset_course()
+	await tree.process_frame
+	main.confirm_reset_course()
+	await tree.process_frame
+	var st_after: Dictionary = main.progress_store.get_lesson_status("python", "snake", "l01-print")
+	var badge_after: Label = main.course_lesson_badges.get("l01-print") as Label
+	check_fn.call(main.reset_dialog == null
+		and not bool(st_after.get("cleared", true))
+		and not bool(st_after.get("task_passed", true))
+		and not bool(st_after.get("quiz_passed", true))
+		and "クリア：0 / 5 レッスン" in main.course_summary_label.text
+		and badge_after != null and badge_after.text != "[クリア]",
+		"結合：確認つきリセットでコース進捗とコース画面表示が初期化される")
+
+	var code_store := ProjectStore.new(TEST_PROJECTS_DIR, "python", "snake", "main.py")
+	code_store.slot = "l01-print"
+	check_fn.call(code_store.load_code() == "print('keep my code')\n",
+		"結合：進捗リセット後もプレイヤーが書いたコードは残る")
+
+	main.queue_free()
+	await tree.process_frame
+
+
+static func _test_main_corrupt_restore_and_save_failure(tree: SceneTree, check_fn: Callable) -> void:
+	print("[Main integration: corrupt restore & save failure]")
+	_remove_dir(TEST_PROGRESS_DIR)
+	_remove_dir(TEST_PROJECTS_DIR)
+	var fake_now: Array[int] = [1783000000]
+	var clock_fn: Callable = func() -> int: return fake_now[0]
+
+	# 1) 破損ファイルからの .bak 自動復元通知がコース画面に出る
+	var corrupt_path: String = TEST_PROGRESS_DIR + "/corrupt_restore.json"
+	var seed_store := ProgressStore.new(corrupt_path, clock_fn)
+	seed_store.load_data()
+	seed_store.record_task_pass("python", "snake", "l01-print")
+	seed_store.record_task_pass("python", "snake", "l02-variables")  # 2回目保存で .bak に l01-print が残る
+	var bad_file: FileAccess = FileAccess.open(seed_store.get_global_path(), FileAccess.WRITE)
+	if bad_file != null:
+		bad_file.store_string("{corrupted_json")
+		bad_file.close()
+
+	var main_restored: Node = await _instantiate_test_main(tree, corrupt_path, clock_fn)
+	var restored_badge: Label = main_restored.course_lesson_badges.get("l01-print") as Label
+	check_fn.call(main_restored.course_notice_label != null
+		and "バックアップから復元" in main_restored.course_notice_label.text
+		and restored_badge != null and restored_badge.text == "[課題◎ / クイズ未]",
+		"結合：進捗破損時に .bak から自動復元されコース画面に通知が出る")
+	main_restored.queue_free()
+	await tree.process_frame
+
+	# 2) 将来版スキーマ（読み取り専用）通知と保存失敗通知
+	var future_path: String = TEST_PROGRESS_DIR + "/future_schema.json"
+	var future_global: String = ProjectSettings.globalize_path(future_path)
+	DirAccess.make_dir_recursive_absolute(future_global.get_base_dir())
+	var f_file: FileAccess = FileAccess.open(future_global, FileAccess.WRITE)
+	if f_file != null:
+		f_file.store_string("{\"schema_version\": 999, \"courses\": {}, \"review_items\": {}, \"error_stats\": {}}")
+		f_file.close()
+
+	var main_future: Node = await _instantiate_test_main(tree, future_path, clock_fn)
+	check_fn.call(main_future.course_notice_label != null
+		and "読み取り専用" in main_future.course_notice_label.text,
+		"結合：将来版スキーマの進捗ファイルはコース画面に読み取り専用通知が出る")
+	main_future.request_reset_course()
+	await tree.process_frame
+	main_future.confirm_reset_course()
+	await tree.process_frame
+	check_fn.call(main_future.course_notice_label != null
+		and "リセットできませんでした" in main_future.course_notice_label.text,
+		"結合：読み取り専用状態でリセット失敗すると画面に通知が出る")
+	main_future.queue_free()
+	await tree.process_frame
+
+	# 3) save_data() 失敗時（不正パス）に EditorScreen と ReviewPanel の画面で知らせる
+	var fail_path: String = TEST_PROGRESS_DIR + "/save_fail.json"
+	var main_fail: Node = await _instantiate_test_main(tree, fail_path, clock_fn)
+	main_fail.progress_store.record_quiz_session("python", "snake", "l01-print", {
+		"passed": true,
+		"completed": true,
+		"items": [{"quiz_id": "q1-output", "outcome": "first_try", "mistakes": 0}],
+	})
+	fake_now[0] += 172800
+
+	# 不正な保存先に差し替えて save_data() 失敗を発生させる
+	main_fail.progress_store.storage_path = "res://forbidden/progress.json"
+	main_fail.show_lesson("l01-print")
+	await tree.process_frame
+	var fail_screen: EditorScreen = main_fail._screen_root.get_child(0) as EditorScreen
+	fail_screen.show_grade_result(_make_passing_grade_result())
+	check_fn.call(fail_screen.progress_notice_label.visible
+		and "保存できませんでした" in fail_screen.progress_notice_label.text,
+		"結合：save_data() 失敗時にレッスン画面でエラーを知らせる")
+
+	fail_screen.back_requested.emit()
+	await tree.process_frame
+	check_fn.call(main_fail.course_notice_label != null
+		and "保存できませんでした" in main_fail.course_notice_label.text,
+		"結合：コース画面に戻っても保存失敗の通知が表示される")
+
+	main_fail.open_review()
+	await tree.process_frame
+	check_fn.call(main_fail.review_panel != null and main_fail.review_panel.stage == ReviewPanel.STAGE_ACTIVE,
+		"結合：保存失敗テスト用の復習セッションを開始できる")
+	if main_fail.review_panel != null and main_fail.review_panel.stage == ReviewPanel.STAGE_ACTIVE:
+		_solve_active_review_card(main_fail.review_panel)
+		await tree.process_frame
+		check_fn.call(main_fail.review_panel.last_save_error != ""
+			and "保存できませんでした" in main_fail.review_panel.summary_label.text,
+			"結合：復習中の save_data() 失敗も ReviewPanel 上で知らせる")
+		main_fail.review_panel.close()
+		await tree.process_frame
+
+	main_fail.queue_free()
+	await tree.process_frame

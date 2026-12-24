@@ -5,6 +5,7 @@ extends RefCounted
 
 const DEFAULT_PATH := "user://progress/progress.json"
 const CURRENT_SCHEMA_VERSION := 1
+const MAX_SCHEMA_VERSION := 2147483647
 const CLOCK_SKEW_BACK_THRESHOLD_SEC := 3600
 
 var storage_path: String
@@ -79,10 +80,17 @@ func load_data() -> bool:
 		if FileAccess.file_exists(bak):
 			var bak_check: Dictionary = _parse_and_validate_json_file(bak)
 			if bool(bak_check.get("ok", false)):
-				_load_validated_data(bak_check["data"], now_ts, target)
+				_load_validated_data(bak_check["data"], now_ts, bak)
 				if _load_notice == "":
 					_load_notice = "保存の途中で中断された進捗をバックアップから復元しました。"
+				if not _read_only_future_schema:
+					save_data()
+					last_error = ""
 				return true
+			_quarantine_corrupt_file(bak, now_ts)
+			data = _empty_data(now_ts)
+			_load_notice = "進捗のバックアップファイルが壊れていたため退避し、初期状態から開始しました。"
+			return true
 		data = _empty_data(now_ts)
 		return true
 
@@ -96,9 +104,12 @@ func load_data() -> bool:
 	if FileAccess.file_exists(bak):
 		var bak_res: Dictionary = _parse_and_validate_json_file(bak)
 		if bool(bak_res.get("ok", false)):
-			_load_validated_data(bak_res["data"], now_ts, target)
+			_load_validated_data(bak_res["data"], now_ts, bak)
 			if _load_notice == "":
 				_load_notice = "進捗ファイルが壊れていたため、直前のバックアップから復元しました。"
+			if not _read_only_future_schema:
+				save_data()
+				last_error = ""
 			return true
 
 	data = _empty_data(now_ts)
@@ -117,16 +128,36 @@ func save_data() -> bool:
 		last_error = "進捗の保存先が user:// の外を指しています"
 		return false
 
-	var now_ts: int = now()
-	_apply_clock_skew_fix(now_ts)
-	data["schema_version"] = CURRENT_SCHEMA_VERSION
-	data["saved_at"] = now_ts
-	data["last_seen_at"] = maxi(int(data.get("last_seen_at", 0)), now_ts)
-
 	var target: String = get_global_path()
 	var tmp: String = get_tmp_path()
 	var bak: String = get_backup_path()
 	var bak_tmp: String = bak + ".tmp"
+
+	# load_data() を呼ばずに save_data() した別インスタンスでも将来版ファイルを上書き破壊しない
+	var has_target: bool = FileAccess.file_exists(target)
+	var existing_check: Dictionary = {}
+	if has_target:
+		existing_check = _parse_and_validate_json_file(target)
+		if bool(existing_check.get("ok", false)):
+			var existing_data: Dictionary = existing_check["data"]
+			if _to_int(existing_data.get("schema_version", 0), 0) > CURRENT_SCHEMA_VERSION:
+				_read_only_future_schema = true
+				last_error = "新しいバージョンの進捗ファイルのため、上書き保存しません"
+				return false
+	elif FileAccess.file_exists(bak):
+		var bak_existing: Dictionary = _parse_and_validate_json_file(bak)
+		if bool(bak_existing.get("ok", false)):
+			var bak_data: Dictionary = bak_existing["data"]
+			if _to_int(bak_data.get("schema_version", 0), 0) > CURRENT_SCHEMA_VERSION:
+				_read_only_future_schema = true
+				last_error = "新しいバージョンの進捗ファイルのため、上書き保存しません"
+				return false
+
+	var now_ts: int = now()
+	_apply_clock_skew_fix(now_ts)
+	data["schema_version"] = CURRENT_SCHEMA_VERSION
+	data["saved_at"] = now_ts
+	data["last_seen_at"] = maxi(_to_int(data.get("last_seen_at", 0), 0), now_ts)
 
 	var dir_err: Error = DirAccess.make_dir_recursive_absolute(target.get_base_dir())
 	if dir_err != OK and dir_err != ERR_ALREADY_EXISTS:
@@ -138,8 +169,7 @@ func save_data() -> bool:
 		return false
 
 	# 既存の本体がある場合、本体が正常なときだけ .bak を安全に更新する
-	if FileAccess.file_exists(target):
-		var existing_check: Dictionary = _parse_and_validate_json_file(target)
+	if has_target:
 		if bool(existing_check.get("ok", false)):
 			var existing_text: String = FileAccess.get_file_as_string(target)
 			if not _write_and_verify_tmp(bak_tmp, existing_text):
@@ -165,12 +195,15 @@ func save_data() -> bool:
 
 ## 課題のテスト合格（「動いた」）を記録し、更新後のレッスン状態を返す。
 func record_task_pass(lang: String, genre: String, lesson_id: String) -> Dictionary:
+	if _read_only_future_schema:
+		last_error = "新しいバージョンの進捗ファイルのため、変更を記録しません"
+		return get_lesson_status(lang, genre, lesson_id)
 	var now_ts: int = now()
 	_apply_clock_skew_fix(now_ts)
 	var lesson: Dictionary = _ensure_lesson_entry(lang, genre, lesson_id)
-	lesson["task_attempts"] = int(lesson.get("task_attempts", 0)) + 1
+	lesson["task_attempts"] = _to_int(lesson.get("task_attempts", 0), 0) + 1
 	lesson["task_passed"] = true
-	if int(lesson.get("task_passed_at", 0)) <= 0:
+	if _to_int(lesson.get("task_passed_at", 0), 0) <= 0:
 		lesson["task_passed_at"] = now_ts
 	lesson["last_opened_at"] = now_ts
 	_recompute_lesson_cleared(lesson, now_ts)
@@ -180,12 +213,19 @@ func record_task_pass(lang: String, genre: String, lesson_id: String) -> Diction
 
 ## 理解度クイズの結果（「分かった」）と各問の復習カードを記録し、更新後のレッスン状態を返す。
 func record_quiz_session(lang: String, genre: String, lesson_id: String, session_result: Dictionary) -> Dictionary:
+	if _read_only_future_schema:
+		last_error = "新しいバージョンの進捗ファイルのため、変更を記録しません"
+		return get_lesson_status(lang, genre, lesson_id)
 	var now_ts: int = now()
 	_apply_clock_skew_fix(now_ts)
+
+	var completed: bool = _to_bool(session_result.get("completed", false), false)
+	if not completed:
+		return get_lesson_status(lang, genre, lesson_id)
+
 	var lesson: Dictionary = _ensure_lesson_entry(lang, genre, lesson_id)
 	lesson["last_opened_at"] = now_ts
 
-	var completed: bool = bool(session_result.get("completed", true))
 	var items_var: Variant = session_result.get("items", [])
 	var items_typed: Array[Dictionary] = []
 	if items_var is Array:
@@ -194,61 +234,63 @@ func record_quiz_session(lang: String, genre: String, lesson_id: String, session
 			if elem is Dictionary:
 				items_typed.append(elem)
 
-	if completed:
-		var summary_var: Variant = session_result.get("summary", null)
-		var summary: Dictionary = summary_var if summary_var is Dictionary else QuizEvaluator.summarize_session(items_typed)
-		var passed: bool = bool(session_result.get("passed", summary.get("passed", false)))
-		lesson["quiz_attempts"] = int(lesson.get("quiz_attempts", 0)) + 1
-		lesson["quiz_total"] = int(summary.get("total", items_typed.size()))
-		lesson["quiz_best_first_try"] = maxi(
-			int(lesson.get("quiz_best_first_try", 0)),
-			int(summary.get("first_try_count", 0))
-		)
-		if passed:
-			lesson["quiz_passed"] = true
-			if int(lesson.get("quiz_passed_at", 0)) <= 0:
-				lesson["quiz_passed_at"] = now_ts
-		_recompute_lesson_cleared(lesson, now_ts)
+	# 合否は items から算出した QuizEvaluator.summarize_session を正本とする
+	var summary: Dictionary = QuizEvaluator.summarize_session(items_typed)
+	var passed: bool = bool(summary.get("passed", false))
+	lesson["quiz_attempts"] = _to_int(lesson.get("quiz_attempts", 0), 0) + 1
+	lesson["quiz_total"] = _to_int(summary.get("total", items_typed.size()), items_typed.size())
+	lesson["quiz_best_first_try"] = maxi(
+		_to_int(lesson.get("quiz_best_first_try", 0), 0),
+		_to_int(summary.get("first_try_count", 0), 0)
+	)
+	if passed:
+		lesson["quiz_passed"] = true
+		if _to_int(lesson.get("quiz_passed_at", 0), 0) <= 0:
+			lesson["quiz_passed_at"] = now_ts
+	_recompute_lesson_cleared(lesson, now_ts)
 
-		var review_items: Dictionary = _ensure_review_items()
-		for item_res: Dictionary in items_typed:
-			var quiz_id: String = str(item_res.get("quiz_id", ""))
-			var outcome: String = str(item_res.get("outcome", ""))
-			if quiz_id == "" or outcome == QuizEvaluator.OUTCOME_ABANDONED:
-				continue
-			if outcome != QuizEvaluator.OUTCOME_FIRST_TRY and outcome != QuizEvaluator.OUTCOME_RETRIED and outcome != QuizEvaluator.OUTCOME_REVEALED:
-				continue
-			var key: String = ReviewScheduler.make_lesson_quiz_key(lang, genre, lesson_id, quiz_id)
-			var existing_var: Variant = review_items.get(key, {})
-			var existing: Dictionary = existing_var if existing_var is Dictionary else {}
-			review_items[key] = ReviewScheduler.apply_answer(existing, outcome, now_ts, {
-				"kind": "lesson_quiz",
-				"language": lang,
-				"genre": genre,
-				"lesson_id": lesson_id,
-				"quiz_id": quiz_id,
-			})
-		save_data()
+	var review_items: Dictionary = _ensure_review_items()
+	for item_res: Dictionary in items_typed:
+		var quiz_id: String = _to_string(item_res.get("quiz_id", ""))
+		var outcome: String = _to_string(item_res.get("outcome", ""))
+		if quiz_id == "" or outcome == QuizEvaluator.OUTCOME_ABANDONED:
+			continue
+		if outcome != QuizEvaluator.OUTCOME_FIRST_TRY and outcome != QuizEvaluator.OUTCOME_RETRIED and outcome != QuizEvaluator.OUTCOME_REVEALED:
+			continue
+		var key: String = ReviewScheduler.make_lesson_quiz_key(lang, genre, lesson_id, quiz_id)
+		var existing_var: Variant = review_items.get(key, {})
+		var existing: Dictionary = existing_var if existing_var is Dictionary else {}
+		review_items[key] = ReviewScheduler.apply_answer(existing, outcome, now_ts, {
+			"kind": "lesson_quiz",
+			"language": lang,
+			"genre": genre,
+			"lesson_id": lesson_id,
+			"quiz_id": quiz_id,
+		})
+	save_data()
 
 	return lesson.duplicate(true)
 
 
 ## エラー類似問題（PracticePanel）の結果をエラー統計と復習カードへ記録する。
 func record_practice_result(lang: String, practice_id: String, result: Dictionary) -> void:
+	if _read_only_future_schema:
+		last_error = "新しいバージョンの進捗ファイルのため、変更を記録しません"
+		return
 	var now_ts: int = now()
 	_apply_clock_skew_fix(now_ts)
-	var error_name: String = str(result.get("error_name", ""))
+	var error_name: String = _to_string(result.get("error_name", ""))
 	if error_name == "":
 		return
-	var pid: String = practice_id if practice_id != "" else str(result.get("practice_id", ""))
-	var cleared: bool = bool(result.get("cleared", false))
-	var solved_first_try: bool = bool(result.get("solved_first_try", false))
+	var pid: String = practice_id if practice_id != "" else _to_string(result.get("practice_id", ""))
+	var cleared: bool = _to_bool(result.get("cleared", false), false)
+	var solved_first_try: bool = _to_bool(result.get("solved_first_try", false), false)
 
 	var stat: Dictionary = _ensure_error_stat(lang, error_name)
 	if cleared:
-		stat["practice_cleared_count"] = int(stat.get("practice_cleared_count", 0)) + 1
+		stat["practice_cleared_count"] = _to_int(stat.get("practice_cleared_count", 0), 0) + 1
 		if solved_first_try:
-			stat["practice_first_try_count"] = int(stat.get("practice_first_try_count", 0)) + 1
+			stat["practice_first_try_count"] = _to_int(stat.get("practice_first_try_count", 0), 0) + 1
 	stat["last_seen_at"] = now_ts
 
 	if cleared and pid != "":
@@ -268,34 +310,44 @@ func record_practice_result(lang: String, practice_id: String, result: Dictionar
 
 ## 実コード実行でのエラー発生・解決を記録する。
 ## 既に解決済みのエラーを再発させた場合は、そのエラーの復習カード（box >= 2）を1段下げて前倒しする。
+## 同じエラーが未解決のまま連続発生している間は多重降格しない。
 func record_error_event(lang: String, error_name: String, resolved: bool) -> void:
+	if _read_only_future_schema:
+		last_error = "新しいバージョンの進捗ファイルのため、変更を記録しません"
+		return
 	if lang == "" or error_name == "":
 		return
 	var now_ts: int = now()
 	_apply_clock_skew_fix(now_ts)
 	var stat: Dictionary = _ensure_error_stat(lang, error_name)
 	if resolved:
-		stat["resolved_count"] = int(stat.get("resolved_count", 0)) + 1
+		stat["resolved_count"] = _to_int(stat.get("resolved_count", 0), 0) + 1
+		stat["recurrence_applied"] = false
 	else:
-		var had_resolved: bool = int(stat.get("resolved_count", 0)) > 0
-		stat["seen_count"] = int(stat.get("seen_count", 0)) + 1
-		if had_resolved:
+		var had_resolved: bool = _to_int(stat.get("resolved_count", 0), 0) > 0
+		var already_applied: bool = _to_bool(stat.get("recurrence_applied", false), false)
+		stat["seen_count"] = _to_int(stat.get("seen_count", 0), 0) + 1
+		if had_resolved and not already_applied:
 			var review_items: Dictionary = _ensure_review_items()
 			for key_var: Variant in review_items.keys():
 				var card_var: Variant = review_items[key_var]
 				if not (card_var is Dictionary):
 					continue
 				var card: Dictionary = card_var
-				if (str(card.get("kind", "")) == "error_practice"
-						and str(card.get("language", "")) == lang
-						and str(card.get("error_name", "")) == error_name):
+				if (_to_string(card.get("kind", "")) == "error_practice"
+						and _to_string(card.get("language", "")) == lang
+						and _to_string(card.get("error_name", "")) == error_name):
 					review_items[key_var] = ReviewScheduler.apply_error_recurrence(card, now_ts)
+			stat["recurrence_applied"] = true
 	stat["last_seen_at"] = now_ts
 	save_data()
 
 
 ## 復習画面で1問解答した結果を該当カードへ反映する。
 func record_review_answer(item_key: String, outcome: String) -> void:
+	if _read_only_future_schema:
+		last_error = "新しいバージョンの進捗ファイルのため、変更を記録しません"
+		return
 	if outcome != QuizEvaluator.OUTCOME_FIRST_TRY and outcome != QuizEvaluator.OUTCOME_RETRIED and outcome != QuizEvaluator.OUTCOME_REVEALED:
 		return
 	var now_ts: int = now()
@@ -371,7 +423,8 @@ func get_course_summary(lang: String, genre: String, course: Dictionary) -> Dict
 ## 期限到来の復習問題を最大 limit 件返す。現在の教材に存在しない問題は静かにスキップする。
 func get_due_reviews(lang: String, genre: String, content: ContentDB, limit: int = 5) -> Array[Dictionary]:
 	var now_ts: int = now()
-	_apply_clock_skew_fix(now_ts)
+	if not _read_only_future_schema:
+		_apply_clock_skew_fix(now_ts)
 	var review_items: Dictionary = _ensure_review_items()
 	var resolved_cache: Dictionary = {}
 	var filter: Callable = _make_content_filter(lang, genre, content, resolved_cache)
@@ -382,7 +435,8 @@ func get_due_reviews(lang: String, genre: String, content: ContentDB, limit: int
 ## 期限到来の復習問題が合計何件あるか返す（コース画面の件数表示用）。
 func get_due_review_count(lang: String, genre: String, content: ContentDB) -> int:
 	var now_ts: int = now()
-	_apply_clock_skew_fix(now_ts)
+	if not _read_only_future_schema:
+		_apply_clock_skew_fix(now_ts)
 	var review_items: Dictionary = _ensure_review_items()
 	var resolved_cache: Dictionary = {}
 	var filter: Callable = _make_content_filter(lang, genre, content, resolved_cache)
@@ -401,7 +455,8 @@ func get_due_review_count(lang: String, genre: String, content: ContentDB) -> in
 ## 次に期限が来る復習の時刻を返す。対象がなければ -1。
 func get_next_review_due_at(lang: String, genre: String, content: ContentDB) -> int:
 	var now_ts: int = now()
-	_apply_clock_skew_fix(now_ts)
+	if not _read_only_future_schema:
+		_apply_clock_skew_fix(now_ts)
 	var review_items: Dictionary = _ensure_review_items()
 	var resolved_cache: Dictionary = {}
 	var filter: Callable = _make_content_filter(lang, genre, content, resolved_cache)
@@ -487,8 +542,8 @@ func _attach_resolved_content(selected: Array[Dictionary], resolved_cache: Dicti
 	return result
 
 
-func _load_validated_data(raw: Dictionary, now_ts: int, target_path: String) -> void:
-	var version: int = int(raw.get("schema_version", 0))
+func _load_validated_data(raw: Dictionary, now_ts: int, source_path: String) -> void:
+	var version: int = _to_int(raw.get("schema_version", 0), 0)
 	if version > CURRENT_SCHEMA_VERSION:
 		_read_only_future_schema = true
 		_load_notice = "新しいバージョンの進捗ファイルのため、上書きせず読み取り専用で開きました。"
@@ -496,9 +551,9 @@ func _load_validated_data(raw: Dictionary, now_ts: int, target_path: String) -> 
 		return
 	var working: Dictionary = raw
 	if version < CURRENT_SCHEMA_VERSION:
-		var backup_v_path: String = target_path.get_base_dir().path_join("progress.v%d.bak.json" % version)
-		if FileAccess.file_exists(target_path):
-			_write_text_file(backup_v_path, FileAccess.get_file_as_string(target_path))
+		var backup_v_path: String = source_path.get_base_dir().path_join("progress.v%d.bak.json" % version)
+		if FileAccess.file_exists(source_path):
+			_copy_raw_bytes(source_path, backup_v_path)
 		working = _migrate_data(raw, version)
 	data = _normalize_data(working, now_ts)
 	_apply_clock_skew_fix(now_ts)
@@ -511,21 +566,32 @@ func _migrate_data(raw: Dictionary, _from_version: int) -> Dictionary:
 
 
 func _apply_clock_skew_fix(now_ts: int) -> void:
-	var last_seen: int = int(data.get("last_seen_at", 0))
-	if last_seen > 0 and now_ts < last_seen - CLOCK_SKEW_BACK_THRESHOLD_SEC:
-		var review_items: Dictionary = _ensure_review_items()
-		for key_var: Variant in review_items.keys():
-			var val: Variant = review_items[key_var]
-			if not (val is Dictionary):
-				continue
-			var card: Dictionary = val
-			var box: int = clampi(int(card.get("box", 0)), 0, ReviewScheduler.MAX_BOX)
-			var due_at: int = int(card.get("due_at", 0))
-			if due_at > now_ts + ReviewScheduler.MAX_INTERVAL_SEC:
-				card["due_at"] = now_ts + ReviewScheduler.interval_for_box(box)
-			var last_rev: int = int(card.get("last_reviewed_at", 0))
+	var last_seen: int = _to_int(data.get("last_seen_at", 0), 0)
+	var major_backwards: bool = last_seen > 0 and now_ts < last_seen - CLOCK_SKEW_BACK_THRESHOLD_SEC
+	var review_items: Dictionary = _ensure_review_items()
+	for key_var: Variant in review_items.keys():
+		var val: Variant = review_items[key_var]
+		if not (val is Dictionary):
+			continue
+		var card: Dictionary = val
+		var box: int = clampi(_to_int(card.get("box", 0), 0), 0, ReviewScheduler.MAX_BOX)
+		var box_interval: int = ReviewScheduler.interval_for_box(box)
+		var due_at: int = _to_int(card.get("due_at", 0), 0)
+		if major_backwards:
+			if due_at > now_ts + box_interval:
+				card["due_at"] = now_ts + box_interval
+			var last_rev: int = _to_int(card.get("last_reviewed_at", 0), 0)
 			if last_rev > now_ts:
 				card["last_reviewed_at"] = now_ts
+			if card.has("last_recurrence_at"):
+				var last_rec: int = _to_int(card.get("last_recurrence_at", 0), 0)
+				if last_rec > now_ts:
+					card["last_recurrence_at"] = 0
+		else:
+			# last_seen_at が欠損・リセット済みでも 30日超先の異常な未来期限は無条件で補正する
+			if due_at > now_ts + ReviewScheduler.MAX_INTERVAL_SEC:
+				card["due_at"] = now_ts + box_interval
+	if major_backwards:
 		data["last_seen_at"] = now_ts
 	else:
 		data["last_seen_at"] = maxi(last_seen, now_ts)
@@ -552,7 +618,8 @@ func _parse_and_validate_json_file(path: String) -> Dictionary:
 	if ver_type != TYPE_INT and ver_type != TYPE_FLOAT:
 		return {"ok": false, "data": {}, "error": "schema_version が数値ではありません"}
 	var ver_float: float = float(ver_var)
-	if not is_finite(ver_float) or ver_float < 1.0 or floor(ver_float) != ver_float:
+	if (not is_finite(ver_float) or ver_float < 1.0
+			or ver_float > float(MAX_SCHEMA_VERSION) or floor(ver_float) != ver_float):
 		return {"ok": false, "data": {}, "error": "schema_version が正の整数ではありません"}
 	for dict_key: String in ["courses", "review_items", "error_stats"]:
 		if dict.has(dict_key) and not (dict[dict_key] is Dictionary):
@@ -610,8 +677,51 @@ func _quarantine_corrupt_file(target_path: String, now_ts: int) -> void:
 		suffix += 1
 	var err: Error = DirAccess.rename_absolute(target_path, corrupt_path)
 	if err != OK:
-		_write_text_file(corrupt_path, FileAccess.get_file_as_string(target_path))
-		_safe_remove(target_path)
+		if _copy_raw_bytes(target_path, corrupt_path):
+			_safe_remove(target_path)
+
+
+static func _copy_raw_bytes(src_path: String, dst_path: String) -> bool:
+	var src_file: FileAccess = FileAccess.open(src_path, FileAccess.READ)
+	if src_file == null:
+		return false
+	var length: int = src_file.get_length()
+	var bytes: PackedByteArray = src_file.get_buffer(length)
+	src_file.close()
+	var dst_file: FileAccess = FileAccess.open(dst_path, FileAccess.WRITE)
+	if dst_file == null:
+		return false
+	dst_file.store_buffer(bytes)
+	var write_err: Error = dst_file.get_error()
+	dst_file.flush()
+	dst_file.close()
+	if write_err != OK:
+		_safe_remove(dst_path)
+		return false
+	return FileAccess.file_exists(dst_path) and FileAccess.get_file_as_bytes(dst_path).size() == bytes.size()
+
+
+static func _to_int(val: Variant, default_val: int) -> int:
+	var t: int = typeof(val)
+	if t == TYPE_INT:
+		return int(val)
+	if t == TYPE_FLOAT:
+		var f: float = float(val)
+		if is_finite(f) and f >= -9007199254740992.0 and f <= 9007199254740992.0:
+			return int(f)
+	return default_val
+
+
+static func _to_bool(val: Variant, default_val: bool) -> bool:
+	if typeof(val) == TYPE_BOOL:
+		return bool(val)
+	return default_val
+
+
+static func _to_string(val: Variant, default_val: String = "") -> String:
+	if typeof(val) == TYPE_STRING:
+		return String(val)
+	return default_val
 
 
 static func _safe_remove(path: String) -> void:
@@ -651,29 +761,29 @@ static func _default_lesson_entry() -> Dictionary:
 
 
 static func _normalize_lesson_entry(raw: Dictionary) -> Dictionary:
-	var task_passed: bool = bool(raw.get("task_passed", false))
-	var quiz_passed: bool = bool(raw.get("quiz_passed", false))
+	var task_passed: bool = _to_bool(raw.get("task_passed", false), false)
+	var quiz_passed: bool = _to_bool(raw.get("quiz_passed", false), false)
 	var cleared: bool = task_passed and quiz_passed
 	return {
 		"task_passed": task_passed,
-		"task_passed_at": maxi(0, int(raw.get("task_passed_at", 0))),
-		"task_attempts": maxi(0, int(raw.get("task_attempts", 0))),
+		"task_passed_at": maxi(0, _to_int(raw.get("task_passed_at", 0), 0)),
+		"task_attempts": maxi(0, _to_int(raw.get("task_attempts", 0), 0)),
 		"quiz_passed": quiz_passed,
-		"quiz_passed_at": maxi(0, int(raw.get("quiz_passed_at", 0))),
-		"quiz_attempts": maxi(0, int(raw.get("quiz_attempts", 0))),
-		"quiz_best_first_try": maxi(0, int(raw.get("quiz_best_first_try", 0))),
-		"quiz_total": maxi(0, int(raw.get("quiz_total", 0))),
+		"quiz_passed_at": maxi(0, _to_int(raw.get("quiz_passed_at", 0), 0)),
+		"quiz_attempts": maxi(0, _to_int(raw.get("quiz_attempts", 0), 0)),
+		"quiz_best_first_try": maxi(0, _to_int(raw.get("quiz_best_first_try", 0), 0)),
+		"quiz_total": maxi(0, _to_int(raw.get("quiz_total", 0), 0)),
 		"cleared": cleared,
-		"cleared_at": maxi(0, int(raw.get("cleared_at", 0))) if cleared else 0,
-		"last_opened_at": maxi(0, int(raw.get("last_opened_at", 0))),
+		"cleared_at": maxi(0, _to_int(raw.get("cleared_at", 0), 0)) if cleared else 0,
+		"last_opened_at": maxi(0, _to_int(raw.get("last_opened_at", 0), 0)),
 	}
 
 
 static func _recompute_lesson_cleared(lesson: Dictionary, now_ts: int) -> void:
-	var both: bool = bool(lesson.get("task_passed", false)) and bool(lesson.get("quiz_passed", false))
+	var both: bool = _to_bool(lesson.get("task_passed", false), false) and _to_bool(lesson.get("quiz_passed", false), false)
 	lesson["cleared"] = both
 	if both:
-		if int(lesson.get("cleared_at", 0)) <= 0:
+		if _to_int(lesson.get("cleared_at", 0), 0) <= 0:
 			lesson["cleared_at"] = now_ts
 	else:
 		lesson["cleared_at"] = 0
@@ -681,9 +791,9 @@ static func _recompute_lesson_cleared(lesson: Dictionary, now_ts: int) -> void:
 
 static func _normalize_data(raw: Dictionary, now_ts: int) -> Dictionary:
 	var normalized: Dictionary = {
-		"schema_version": int(raw.get("schema_version", CURRENT_SCHEMA_VERSION)),
-		"saved_at": maxi(0, int(raw.get("saved_at", now_ts))),
-		"last_seen_at": maxi(0, int(raw.get("last_seen_at", now_ts))),
+		"schema_version": _to_int(raw.get("schema_version", CURRENT_SCHEMA_VERSION), CURRENT_SCHEMA_VERSION),
+		"saved_at": maxi(0, _to_int(raw.get("saved_at", now_ts), now_ts)),
+		"last_seen_at": maxi(0, _to_int(raw.get("last_seen_at", now_ts), now_ts)),
 		"courses": {},
 		"review_items": {},
 		"error_stats": {},
@@ -710,9 +820,9 @@ static func _normalize_data(raw: Dictionary, now_ts: int) -> Dictionary:
 			out_courses[str(ckey_var)] = {
 				"lessons": out_lessons,
 				"game_stats": {
-					"played_count": maxi(0, int(raw_game.get("played_count", 0))),
-					"best_score": maxi(0, int(raw_game.get("best_score", 0))),
-					"cleared": bool(raw_game.get("cleared", false)),
+					"played_count": maxi(0, _to_int(raw_game.get("played_count", 0), 0)),
+					"best_score": maxi(0, _to_int(raw_game.get("best_score", 0), 0)),
+					"cleared": _to_bool(raw_game.get("cleared", false), false),
 				},
 			}
 
@@ -726,21 +836,23 @@ static func _normalize_data(raw: Dictionary, now_ts: int) -> Dictionary:
 				continue
 			var rdict: Dictionary = rval
 			var card: Dictionary = {
-				"kind": str(rdict.get("kind", "")),
-				"language": str(rdict.get("language", "")),
-				"box": clampi(int(rdict.get("box", 0)), 0, ReviewScheduler.MAX_BOX),
-				"streak": maxi(0, int(rdict.get("streak", 0))),
-				"lapses": maxi(0, int(rdict.get("lapses", 0))),
-				"attempts": maxi(0, int(rdict.get("attempts", 0))),
-				"first_try_count": maxi(0, int(rdict.get("first_try_count", 0))),
-				"revealed_count": maxi(0, int(rdict.get("revealed_count", 0))),
-				"last_outcome": str(rdict.get("last_outcome", "")),
-				"last_reviewed_at": maxi(0, int(rdict.get("last_reviewed_at", 0))),
-				"due_at": maxi(0, int(rdict.get("due_at", 0))),
+				"kind": _to_string(rdict.get("kind", "")),
+				"language": _to_string(rdict.get("language", "")),
+				"box": clampi(_to_int(rdict.get("box", 0), 0), 0, ReviewScheduler.MAX_BOX),
+				"streak": maxi(0, _to_int(rdict.get("streak", 0), 0)),
+				"lapses": maxi(0, _to_int(rdict.get("lapses", 0), 0)),
+				"attempts": maxi(0, _to_int(rdict.get("attempts", 0), 0)),
+				"first_try_count": maxi(0, _to_int(rdict.get("first_try_count", 0), 0)),
+				"revealed_count": maxi(0, _to_int(rdict.get("revealed_count", 0), 0)),
+				"last_outcome": _to_string(rdict.get("last_outcome", "")),
+				"last_reviewed_at": maxi(0, _to_int(rdict.get("last_reviewed_at", 0), 0)),
+				"due_at": maxi(0, _to_int(rdict.get("due_at", 0), 0)),
 			}
 			for opt_key: String in ["genre", "lesson_id", "quiz_id", "error_name", "practice_id"]:
 				if rdict.has(opt_key):
-					card[opt_key] = str(rdict[opt_key])
+					card[opt_key] = _to_string(rdict[opt_key])
+			if rdict.has("last_recurrence_at"):
+				card["last_recurrence_at"] = maxi(0, _to_int(rdict["last_recurrence_at"], 0))
 			out_reviews[str(rkey_var)] = card
 
 	var raw_errors_var: Variant = raw.get("error_stats", {})
@@ -759,11 +871,12 @@ static func _normalize_data(raw: Dictionary, now_ts: int) -> Dictionary:
 					continue
 				var edict: Dictionary = entry_val
 				out_lang[str(ename_var)] = {
-					"seen_count": maxi(0, int(edict.get("seen_count", 0))),
-					"resolved_count": maxi(0, int(edict.get("resolved_count", 0))),
-					"practice_cleared_count": maxi(0, int(edict.get("practice_cleared_count", 0))),
-					"practice_first_try_count": maxi(0, int(edict.get("practice_first_try_count", 0))),
-					"last_seen_at": maxi(0, int(edict.get("last_seen_at", 0))),
+					"seen_count": maxi(0, _to_int(edict.get("seen_count", 0), 0)),
+					"resolved_count": maxi(0, _to_int(edict.get("resolved_count", 0), 0)),
+					"practice_cleared_count": maxi(0, _to_int(edict.get("practice_cleared_count", 0), 0)),
+					"practice_first_try_count": maxi(0, _to_int(edict.get("practice_first_try_count", 0), 0)),
+					"last_seen_at": maxi(0, _to_int(edict.get("last_seen_at", 0), 0)),
+					"recurrence_applied": _to_bool(edict.get("recurrence_applied", false), false),
 				}
 			out_errors[str(lang_var)] = out_lang
 
@@ -813,5 +926,6 @@ func _ensure_error_stat(lang: String, error_name: String) -> Dictionary:
 			"practice_cleared_count": 0,
 			"practice_first_try_count": 0,
 			"last_seen_at": 0,
+			"recurrence_applied": false,
 		}
 	return lang_stats[error_name]
