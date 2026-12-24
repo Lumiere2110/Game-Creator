@@ -46,6 +46,12 @@ class CatalogTest(unittest.TestCase):
                 path = CONTENT / "languages" / language["id"] / "editor.json"
                 self.assertTrue(path.is_file(), f"{path} がありません")
 
+    def test_available_languages_have_error_catalog(self):
+        for language in self.catalog["languages"]:
+            if language["status"] != "planned":
+                path = CONTENT / "languages" / language["id"] / "errors.json"
+                self.assertTrue(path.is_file(), f"{path} がありません")
+
 
 class PythonEditorConfigTest(unittest.TestCase):
     """エディタの色分け・補完に使う Python の言葉が、実際の Python と食い違っていないか。"""
@@ -78,6 +84,47 @@ class PythonEditorConfigTest(unittest.TestCase):
         result = runner.run_code(self.config["starter_code"])
         self.assertTrue(result["ok"], result["error"])
         self.assertEqual(result["stdout"], "Hello, Game Creator!\n")
+
+
+class PythonErrorCatalogSyncTest(unittest.TestCase):
+    """ランナー独自のエラー名と kind が errors.json と一致しているか。"""
+
+    @classmethod
+    def setUpClass(cls):
+        catalog = json.loads((CONTENT / "languages" / "python" / "errors.json").read_text(encoding="utf-8"))
+        cls.entries = {entry["name"]: entry for entry in catalog["errors"]}
+
+    def assertMatchesCatalog(self, error: dict, expected_name: str):
+        self.assertIsNotNone(error)
+        self.assertEqual(error["name"], expected_name)
+        self.assertIn(expected_name, self.entries, f"{expected_name} が errors.json にありません")
+        entry = self.entries[expected_name]
+        self.assertEqual(entry["kind"], error["kind"])
+        self.assertFalse(entry["python_error"])
+
+    def test_runner_custom_errors_are_registered(self):
+        self.assertMatchesCatalog(
+            runner.run_code("while True:\n    pass\n", timeout=0.2)["error"],
+            "Timeout",
+        )
+        self.assertMatchesCatalog(
+            runner.run_code("data = bytearray(1024 * 1024 * 1024)", memory_bytes=128 * 1024 * 1024)["error"],
+            "MemoryLimit",
+        )
+        self.assertMatchesCatalog(
+            runner.run_code("while True:\n    print('x' * 1000)\n", timeout=5)["error"],
+            "OutputLimit",
+        )
+        self.assertMatchesCatalog(
+            runner.handle_request({"code": "print(1)", "stdin": "x" * (runner.MAX_STDIN_CHARS + 1)})["error"],
+            "InputLimit",
+        )
+        self.assertMatchesCatalog(
+            runner.run_code("import os\n")["error"],
+            "SandboxError",
+        )
+        graded = runner.handle_request({"code": "pass\n", "cases": [{"name": "t", "call": "f", "expect": "1"}]})
+        self.assertMatchesCatalog(graded["cases"][0]["error"], "MissingFunction")
 
 
 if __name__ == "__main__":

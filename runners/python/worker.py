@@ -23,9 +23,11 @@ import json
 import os
 import sys
 import traceback
+import types
 
 FILENAME = "main.py"
-MAX_OUTPUT_CHARS = 100_000
+MAX_OUTPUT_CHARS = 100_000  # 結果として返す文字数
+HARD_OUTPUT_CHARS = 1_000_000  # これを超えて出力したら実行を止める（終わらない print のループ対策）
 
 # プレイヤーが import できるモジュール（標準ライブラリのうち、外の世界に触れないもの）。
 ALLOWED_MODULES = frozenset({
@@ -45,10 +47,91 @@ DENIED_EVENT_PREFIXES = (
     "os.link", "os.truncate", "os.utime", "os.putenv", "os.unsetenv",
     "os.add_dll_directory", "os.setxattr", "os.removexattr",
     "_thread.start_new_thread", "gc.get_objects", "gc.get_referrers", "gc.get_referents",
-    "sys.remote_exec", "webbrowser.", "urllib.", "http.", "ftplib.", "smtplib.",
+    "sys._current_frames", "sys.settrace", "sys.setprofile", "sys.monitoring.",
+    "sys.addaudithook", "sys.remote_exec", "webbrowser.", "urllib.", "http.", "ftplib.", "smtplib.",
 )
 
 _WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_TRUNC
+
+
+class OutputLimitExceeded(BaseException):
+    """出力が多すぎる。except Exception で受け止められないよう BaseException から作る。"""
+
+
+def make_capped_output(keep: int = MAX_OUTPUT_CHARS, hard: int = HARD_OUTPUT_CHARS):
+    """print() の出力を受け取るストリームと、結果を読む関数を返す。
+
+    io.StringIO にため続けると、終わらない print のループでメモリを使い切ってしまうため。
+    状態（parts / kept / total / keep / hard）をクロージャに閉じ込め、
+    属性の書き換えで上限を回避できないようにする。
+    """
+    parts: list = []
+    kept = 0
+    total = 0
+    limit_exc = OutputLimitExceeded
+    _isinstance = isinstance
+    _str = str
+    _type = type
+    _len = len
+
+    class CappedOutput:
+        __slots__ = ()
+
+        @property
+        def encoding(self) -> str:
+            return "utf-8"
+
+        @property
+        def errors(self) -> str:
+            return "strict"
+
+        @property
+        def closed(self) -> bool:
+            return False
+
+        def isatty(self) -> bool:
+            return False
+
+        def readable(self) -> bool:
+            return False
+
+        def seekable(self) -> bool:
+            return False
+
+        def writable(self) -> bool:
+            return True
+
+        def flush(self) -> None:
+            pass
+
+        def write(self, text) -> int:
+            nonlocal kept, total
+            if not _isinstance(text, _str):
+                raise TypeError(f"write() argument must be str, not {_type(text).__name__}")
+            n = _len(text)
+            total += n
+            if kept < keep:
+                piece = text[: keep - kept]
+                parts.append(piece)
+                kept += _len(piece)
+            if total > hard:
+                raise limit_exc()
+            return n
+
+        def writelines(self, lines) -> None:
+            for line in lines:
+                self.write(line)
+
+        def __setattr__(self, name: str, value) -> None:
+            raise AttributeError(f"'{_type(self).__name__}' object attribute '{name}' is read-only")
+
+        def __delattr__(self, name: str) -> None:
+            raise AttributeError(f"'{_type(self).__name__}' object attribute '{name}' is read-only")
+
+    def read() -> tuple[str, bool]:
+        return "".join(parts), total > kept
+
+    return CappedOutput(), read
 
 
 class SandboxViolation(PermissionError):
@@ -59,53 +142,113 @@ class BlockedImport(ImportError):
     """許可リストにないモジュールの import。"""
 
 
+class _BlockedFrame(ValueError):
+    """sys._getframe の禁止。
+
+    collections.namedtuple / typing / enum / dataclasses は内部で sys._getframe() を呼び、
+    ValueError でフォールバックするため、ValueError のサブクラスにする。
+    プレイヤーが直接呼んで捕捉しなかった場合は describe_error で SandboxError として扱う。
+    """
+
+
 def _python_roots() -> tuple:
     roots = {os.path.normcase(os.path.realpath(p)) for p in (sys.base_prefix, sys.base_exec_prefix)}
     return tuple(root.rstrip("\\/") + os.sep for root in roots)
 
 
-def _under(path: object, roots: tuple) -> bool:
-    if isinstance(path, bytes):
-        path = os.fsdecode(path)
-    if not isinstance(path, str):  # ファイル記述子（数値）での open は許可しない
-        return False
-    return os.path.normcase(os.path.abspath(path)).startswith(roots)
+def _make_safe_import():
+    """許可リスト外のモジュールを sys.modules キャッシュ経由でも拒否する __import__ ラッパー。"""
+    real_import = builtins.__import__
+    allowed = ALLOWED_MODULES
+    internal = INTERNAL_MODULES
+    allowed_text = ", ".join(sorted(allowed))
+    blocked_import_cls = BlockedImport
+    _isinstance = isinstance
+    _str = str
+    _type = type
+    _type_error = TypeError
 
+    def safe_import(name, globals=None, locals=None, fromlist=(), level=0):
+        if not _isinstance(name, _str):
+            raise _type_error(f"__import__() argument 1 must be str, not {_type(name).__name__}")
+        if level != 0:
+            raise blocked_import_cls("このゲームでは相対インポートは使えません。")
+        top = name.split(".")[0]
+        if top in allowed or name in internal:
+            return real_import(name, globals, locals, fromlist, level)
+        raise blocked_import_cls(f"このゲームでは '{name}' モジュールは使えません。"
+                                 f"使えるモジュール: {allowed_text}")
 
-def _is_read_only(mode: object, flags: object) -> bool:
-    if isinstance(mode, str):
-        return not any(c in mode for c in "wax+")
-    if isinstance(flags, int):
-        return flags & _WRITE_FLAGS == 0
-    return False
+    return safe_import
 
 
 def install_sandbox() -> None:
-    """監査フックを入れる。一度入れると外せない。"""
+    """監査フックを入れる。一度入れると外せない。
+
+    フックが参照する値・関数・例外クラスはすべてクロージャに束縛し、
+    モジュールグローバルの書き換えで制限が無効化されないようにする。
+    """
     for name in ALLOWED_MODULES | INTERNAL_MODULES:
         __import__(name)  # フックを入れる前に読み込んでおく
+    # 許可モジュールが実行時に遅延 import する内部モジュールも先に読み込んでおく
+    __import__("random").Random().seed("init")
+    __import__("datetime").datetime.strptime("2026-01-01", "%Y-%m-%d")
+
     roots = _python_roots()
+    allowed = ALLOWED_MODULES
+    internal = INTERNAL_MODULES
+    allowed_text = ", ".join(sorted(allowed))
+    denied_prefixes = DENIED_EVENT_PREFIXES
+    write_flags = _WRITE_FLAGS
+    blocked_import_cls = BlockedImport
+    violation_cls = SandboxViolation
+    blocked_frame_cls = _BlockedFrame
+    fsdecode = os.fsdecode
+    abspath = os.path.abspath
+    normcase = os.path.normcase
+    _isinstance = isinstance
+    _bytes = bytes
+    _str = str
+    _int = int
+    _tuple = tuple
+    _any = any
+
+    def is_under(path: object) -> bool:
+        if _isinstance(path, _bytes):
+            path = fsdecode(path)
+        if not _isinstance(path, _str):  # ファイル記述子（数値）での open は許可しない
+            return False
+        return normcase(abspath(path)).startswith(roots)
+
+    def is_read_only(mode: object, flags: object) -> bool:
+        if _isinstance(mode, _str):
+            return not _any(c in mode for c in "wax+")
+        if _isinstance(flags, _int):
+            return flags & write_flags == 0
+        return False
 
     def hook(event: str, args: tuple) -> None:
         if event == "import":
             name = args[0] or ""
             top = name.split(".")[0]
-            if top in ALLOWED_MODULES or name in INTERNAL_MODULES:
+            if top in allowed or name in internal:
                 return
-            raise BlockedImport(f"このゲームでは '{name}' モジュールは使えません。"
-                                f"使えるモジュール: {', '.join(sorted(ALLOWED_MODULES))}")
+            raise blocked_import_cls(f"このゲームでは '{name}' モジュールは使えません。"
+                                     f"使えるモジュール: {allowed_text}")
         if event == "open":
-            path, mode, flags = (tuple(args) + (None, None, None))[:3]
-            if _is_read_only(mode, flags) and _under(path, roots):
+            path, mode, flags = (_tuple(args) + (None, None, None))[:3]
+            if is_read_only(mode, flags) and is_under(path):
                 return
-            raise SandboxViolation("このゲームではファイルを開けません。")
+            raise violation_cls("このゲームではファイルを開けません。")
         if event in ("os.listdir", "os.scandir"):
             path = args[0] if args else "."
-            if _under(path if path is not None else ".", roots):
+            if is_under(path if path is not None else "."):
                 return
-            raise SandboxViolation("このゲームではフォルダの中身を見られません。")
-        if event.startswith(DENIED_EVENT_PREFIXES):
-            raise SandboxViolation(f"このゲームでは使えない操作です（{event}）。")
+            raise violation_cls("このゲームではフォルダの中身を見られません。")
+        if event == "sys._getframe":
+            raise blocked_frame_cls("このゲームでは使えない操作です（sys._getframe）。")
+        if event.startswith(denied_prefixes):
+            raise violation_cls(f"このゲームでは使えない操作です（{event}）。")
 
     sys.addaudithook(hook)
 
@@ -129,9 +272,13 @@ def describe_error(exc: BaseException) -> dict:
             info["column"] = exc.offset
         return info
 
-    if isinstance(exc, (SandboxViolation, BlockedImport)):
+    if isinstance(exc, (SandboxViolation, BlockedImport, _BlockedFrame)):
         info["kind"] = "sandbox"
         info["name"] = "SandboxError"
+    elif isinstance(exc, OutputLimitExceeded):
+        info["kind"] = "limit"
+        info["name"] = "OutputLimit"
+        info["message"] = "出力が多すぎるため実行を止めました。print() が終わらないループの中にないか確認してください。"
     elif isinstance(exc, MemoryError):
         info["kind"] = "limit"
         info["name"] = "MemoryLimit"
@@ -163,65 +310,230 @@ def literal(text: str, what: str) -> object:
         raise ValueError(f"教材の {what} を読めません: {text!r}") from exc
 
 
+def make_values_equal():
+    """2つの値が、タプル・リスト・辞書・集合の中身も含めて型と値が同じかを比べる関数を返す。
+
+    循環参照や深い入れ子でも RecursionError で落ちないよう、明示的なスタックと訪問済みペアで反復比較する。
+    監査フックと同様に、参照する組み込み関数・型・メソッドはすべてクロージャに束縛し、
+    プレイヤーのコードによる builtins 等の書き換えで採点比較が無効化されないようにする。
+    """
+    _type = type
+    _len = len
+    _id = id
+    _list = list
+    _tuple = tuple
+    _dict = dict
+    _set = set
+    _frozenset = frozenset
+    _zip = zip
+    _bool = bool
+    _Exception = Exception
+    _missing = object()
+    _seq_types = (_list, _tuple)
+    _set_types = (_set, _frozenset)
+    _dict_items = dict.items
+    _dict_pop = dict.pop
+    _list_append = list.append
+    _list_extend = list.extend
+    _list_pop = list.pop
+    _set_add = set.add
+
+    def values_equal(actual: object, expected: object) -> bool:
+        stack = [(actual, expected)]
+        seen = _set()
+        while stack:
+            a, e = _list_pop(stack)
+            ta = _type(a)
+            if ta is not _type(e):
+                return False
+            if ta in _seq_types:
+                pair = (_id(a), _id(e))
+                if pair in seen:
+                    continue
+                _set_add(seen, pair)
+                if _len(a) != _len(e):
+                    return False
+                _list_extend(stack, _zip(a, e))
+            elif ta is _dict:
+                pair = (_id(a), _id(e))
+                if pair in seen:
+                    continue
+                _set_add(seen, pair)
+                if _len(a) != _len(e):
+                    return False
+                expected_key_types = {_type(ek) for ek in e}
+                expected_key_map = {ek: ek for ek in e}
+                for ak, av in _list(_dict_items(a)):
+                    if _type(ak) not in expected_key_types:
+                        return False
+                    try:
+                        ek = _dict_pop(expected_key_map, ak, _missing)
+                    except _Exception:
+                        return False
+                    if ek is _missing:
+                        return False
+                    _list_append(stack, (ak, ek))
+                    _list_append(stack, (av, e[ek]))
+            elif ta in _set_types:
+                pair = (_id(a), _id(e))
+                if pair in seen:
+                    continue
+                _set_add(seen, pair)
+                if _len(a) != _len(e):
+                    return False
+                expected_elem_types = {_type(ee) for ee in e}
+                expected_elem_map = {ee: ee for ee in e}
+                for ae in _list(a):
+                    if _type(ae) not in expected_elem_types:
+                        return False
+                    try:
+                        ee = _dict_pop(expected_elem_map, ae, _missing)
+                    except _Exception:
+                        return False
+                    if ee is _missing:
+                        return False
+                    _list_append(stack, (ae, ee))
+            else:
+                try:
+                    same = _bool(a == e)
+                except _Exception:
+                    return False
+                if not same:
+                    return False
+        return True
+
+    return values_equal
+
+
+values_equal = make_values_equal()
+
+
+def _make_safe_repr():
+    """返り値を表示用文字列にする関数を返す（深い入れ子や壊れた __repr__ でも落ちない）。"""
+    _repr = repr
+    _type = type
+    _RecursionError = RecursionError
+    _Exception = Exception
+
+    def safe_repr(value: object) -> str:
+        try:
+            return _repr(value)[:2000]
+        except _RecursionError:
+            return f"<{_type(value).__name__}（入れ子が深すぎるため省略）>"
+        except _Exception:
+            return f"<{_type(value).__name__}（表示できません）>"
+
+    return safe_repr
+
+
+def _make_check_runner(checks: list):
+    """採点用のチェックを事前解釈し、プレイヤーの関数を呼んで採点する関数を返す。
+
+    args / expect の literal_eval と出力ストリームの作成はプレイヤーのコードを実行する前に済ませ、
+    比較に使う組み込み関数・型・メソッドもすべてクロージャに束縛することで、
+    プレイヤーによる builtins や ast の書き換えで採点が壊れないようにする。
+    """
+    parsed = []
+    for check in checks:
+        args_text = check.get("args", "").strip()
+        args = literal(f"({args_text},)", "args") if args_text else ()
+        expected = literal(check["expect"], "expect")
+        parsed.append((check["call"], args, expected, make_capped_output(), make_capped_output()))
+
+    _callable = callable
+    _redirect_stdout = contextlib.redirect_stdout
+    _redirect_stderr = contextlib.redirect_stderr
+    _describe_error = describe_error
+    _values_equal = make_values_equal()
+    _safe_repr = _make_safe_repr()
+    _filename = FILENAME
+    _BaseException = BaseException
+    _dict_get = dict.get
+    _list_append = list.append
+
+    def run_checks_bound(namespace: dict) -> list:
+        results = []
+        for call_name, args, expected, (out, read_out), (err, read_err) in parsed:
+            entry = {"call": call_name, "passed": False, "actual": None,
+                     "stdout": "", "stderr": "", "truncated": False, "error": None}
+            _list_append(results, entry)
+            function = _dict_get(namespace, call_name)
+            if not _callable(function):
+                entry["error"] = {"kind": "grading", "name": "MissingFunction",
+                                  "message": f"関数 {call_name} が見つかりません。名前とつづりを確認してください。",
+                                  "file": _filename, "line": None, "column": None, "traceback": []}
+                continue
+            try:
+                with _redirect_stdout(out), _redirect_stderr(err):
+                    actual = function(*args)
+                    entry["actual"] = _safe_repr(actual)
+                    entry["passed"] = _values_equal(actual, expected)
+            except _BaseException as exc:  # プレイヤーの関数のエラーも採点の結果として返す
+                entry["error"] = _describe_error(exc)
+            entry["stdout"], out_truncated = read_out()
+            entry["stderr"], err_truncated = read_err()
+            entry["truncated"] = out_truncated or err_truncated
+        return results
+
+    return run_checks_bound
+
+
 def run_checks(namespace: dict, checks: list) -> list:
     """プレイヤーの関数を呼んで、返した値を期待した値と比べる。
 
     check: {"call": 関数名, "args": "1, 2", "expect": "(1, 2)"}
-    一致の条件：型が同じで、== が True。3 と 3.0、(1, 2) と [1, 2] は別物として扱う。
+    一致の条件：タプル・リスト・辞書・集合の中身も含めて再帰的に型が同じで値が一致。
+    3 と 3.0、(1, 2) と [1, 2]、(3, 4) と (3.0, 4.0) は別物として扱う。
     """
-    results = []
-    for check in checks:
-        entry = {"call": check["call"], "passed": False, "actual": None, "stdout": "", "error": None}
-        results.append(entry)
-        args_text = check.get("args", "").strip()
-        args = literal(f"({args_text},)", "args") if args_text else ()
-        expected = literal(check["expect"], "expect")
-        function = namespace.get(check["call"])
-        if not callable(function):
-            entry["error"] = {"kind": "grading", "name": "MissingFunction",
-                              "message": f"関数 {check['call']} が見つかりません。名前とつづりを確認してください。",
-                              "file": FILENAME, "line": None, "column": None, "traceback": []}
-            continue
-        out = io.StringIO()
-        try:
-            with contextlib.redirect_stdout(out):
-                actual = function(*args)
-        except BaseException as exc:  # プレイヤーの関数のエラーも採点の結果として返す
-            entry["error"] = describe_error(exc)
-        else:
-            entry["actual"] = repr(actual)[:2000]
-            entry["passed"] = type(actual) is type(expected) and actual == expected
-        entry["stdout"] = out.getvalue()[:MAX_OUTPUT_CHARS]
-    return results
+    return _make_check_runner(checks)(namespace)
 
 
-def run(source: str, checks: list | None = None, grading: bool = False) -> dict:
+def run(source: str, checks: list | None = None, grading: bool = False,
+        namespace: dict | None = None) -> dict:
     result = {"ok": True, "stdout": "", "stderr": "", "truncated": False, "error": None, "exit_code": None}
     if checks:
         result["checks"] = []
-    out, err = io.StringIO(), io.StringIO()
+    out, read_out = make_capped_output()
+    err, read_err = make_capped_output()
     try:
         code = compile(source, FILENAME, "exec")
     except SyntaxError as exc:
         result.update(ok=False, error=describe_error(exc))
         return result
 
-    player_builtins = dict(vars(builtins), input=_grading_input) if grading else builtins
-    namespace = {"__name__": "__main__", "__builtins__": player_builtins}
+    check_runner = _make_check_runner(checks) if checks else None
+    _any = any
+    _isinstance = isinstance
+    _exit_code_types = (int, type(None))
+    _str = str
+    _SystemExit = SystemExit
+    _BaseException = BaseException
+    _describe_error = describe_error
+    _dict_get = dict.get
+
+    player_builtins = dict(vars(builtins))
+    player_builtins["__import__"] = _make_safe_import()
+    if grading:
+        player_builtins["input"] = _grading_input
+    if namespace is None:
+        namespace = {}
+    namespace["__name__"] = "__main__"
+    namespace["__builtins__"] = player_builtins
     try:
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             exec(code, namespace)
-    except SystemExit as exc:
-        result["exit_code"] = exc.code if isinstance(exc.code, (int, type(None))) else str(exc.code)
-    except BaseException as exc:  # プレイヤーのコードのエラーはすべて結果として返す
-        result.update(ok=False, error=describe_error(exc))
-    if checks and result["ok"]:
-        result["checks"] = run_checks(namespace, checks)
+    except _SystemExit as exc:
+        result["exit_code"] = exc.code if _isinstance(exc.code, _exit_code_types) else _str(exc.code)
+    except _BaseException as exc:  # プレイヤーのコードのエラーはすべて結果として返す
+        result.update(ok=False, error=_describe_error(exc))
+    if check_runner is not None and result["ok"]:
+        result["checks"] = check_runner(namespace)
+        if _any(_dict_get(check, "truncated") for check in result["checks"]):
+            result["truncated"] = True
 
-    for key, buffer in (("stdout", out), ("stderr", err)):
-        text = buffer.getvalue()
-        if len(text) > MAX_OUTPUT_CHARS:
-            text = text[:MAX_OUTPUT_CHARS]
+    for key, reader in (("stdout", read_out), ("stderr", read_err)):
+        text, truncated = reader()
+        if truncated:
             result["truncated"] = True
         result[key] = text
     return result
@@ -244,8 +556,11 @@ class EchoInput(io.StringIO):
 def main() -> None:
     request = json.loads(sys.stdin.read())
     source = request["code"]
+    checks = request.get("checks")
     grading = bool(request.get("grading", False))
+    token = request.get("token")
     stdin_text = request.get("stdin", "").replace("\r\n", "\n")
+    del request
     sys.stdin = io.StringIO(stdin_text) if grading else EchoInput(stdin_text)
 
     # 結果を書く出口を確保してから、標準出力（記述子1）を捨て先につなぎ替える。
@@ -258,9 +573,14 @@ def main() -> None:
     channel = os.fdopen(result_fd, "w", encoding="utf-8")  # サンドボックスの後では開けないので先に開く
 
     install_sandbox()
-    result = run(source, request.get("checks"), grading)
+    # sys.modules["__main__"] をプレイヤー用の空モジュールに差し替え、worker.py への到達を防ぐ。
+    player_main = types.ModuleType("__main__")
+    player_main.__file__ = FILENAME
+    sys.modules["__main__"] = player_main
+    result = run(source, checks, grading, namespace=player_main.__dict__)
+    payload = {"token": token, "result": result} if token is not None else result
     with channel:
-        channel.write(json.dumps(result, ensure_ascii=False))
+        channel.write(json.dumps(payload, ensure_ascii=False))
 
 
 if __name__ == "__main__":

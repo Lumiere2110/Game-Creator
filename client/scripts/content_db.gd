@@ -110,3 +110,11 @@ func get_lesson(language_id: String, genre_id: String, lesson_id: String) -> Dic
 
 func _course_dir(language_id: String, genre_id: String) -> String:
 	return root_dir.path_join("curriculum").path_join(language_id).path_join(genre_id)
+
+
+## エラー解説（content/languages/<id>/errors.json）。なければ空の辞書。
+func get_error_catalog(language_id: String) -> Dictionary:
+	if not ProjectStore.is_safe_name(language_id):
+		return {}
+	var data: Variant = read_json(root_dir.path_join("languages").path_join(language_id).path_join("errors.json"))
+	return data if data is Dictionary else {}

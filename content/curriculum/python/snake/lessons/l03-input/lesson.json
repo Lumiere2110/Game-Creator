@@ -10,9 +10,9 @@
     {"type": "code", "code": "a = \"3\"\nb = \"4\"\nprint(a + b)\n", "output": "34\n"},
     {"type": "text", "body": "文字列と整数（int）を + でつなごうとすると、TypeError になります。"},
     {"type": "code", "code": "n = input()\nprint(n + 1)\n", "stdin": "5\n", "error": "TypeError", "error_line": 2},
-    {"type": "text", "body": "int() を使うと、数字だけでできた文字列を整数に変えられます。type() で値の型を調べられます。"},
+    {"type": "text", "body": "int() を使うと、\"5\" や \"-1\" のような整数を表す文字列を整数（int）に変えられます。int(input()) のように書くと、内側の input() が受け取った文字列を、そのまま int() で整数に変えられます。type() で値の型を調べられます。"},
     {"type": "code", "code": "n = int(input())\nprint(n + 1)\nprint(type(n))\n", "stdin": "5\n", "output": "5\n6\n<class 'int'>\n"},
-    {"type": "text", "body": "数字として読めない文字列を int() に渡すと ValueError になります。"},
+    {"type": "text", "body": "整数として読めない文字列（\"three\" や \"3.5\" など）を int() に渡すと ValueError になります。"},
     {"type": "code", "code": "print(int(\"three\"))\n", "error": "ValueError", "error_line": 1}
   ],
   "task": {
@@ -34,9 +34,9 @@
     {
       "type": "predict_output",
       "question": "このプログラムの実行結果は？",
-      "code": "a = \"2\"\nb = 3\nprint(a * b)\n",
-      "answer": "222\n",
-      "explanation": "文字列 × 整数は、その文字列をくり返す操作です。\"2\" を3回くり返して 222 になります。数の掛け算にしたいなら int(a) * b と書きます。"
+      "code": "a = \"2\"\nb = \"3\"\nprint(a + b)\nprint(int(a) + int(b))\n",
+      "answer": "23\n5\n",
+      "explanation": "文字列どうしの + はつなげる操作なので 23 になり、int() で整数に変えてから + すると足し算で 5 になります。"
     },
     {
       "type": "choice",

@@ -13,6 +13,7 @@ const KIND_LABELS := {
 	"runtime": "実行時エラー",
 	"limit": "制限を超えました",
 	"sandbox": "このゲームでは使えない操作",
+	"grading": "採点のエラー",
 	"crash": "実行のしくみの異常",
 }
 

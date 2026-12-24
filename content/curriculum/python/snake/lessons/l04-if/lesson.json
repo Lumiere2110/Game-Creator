@@ -5,9 +5,9 @@
   "review": {"status": "unreviewed"},
   "sections": [
     {"type": "text", "body": "盤面の座標は、左上のマスを (0, 0) とし、x は右へ、y は下へ増えるものとします。幅 20・高さ 15 の盤面なら、x は 0〜19、y は 0〜14 です。"},
-    {"type": "text", "body": "< > <= >= == != で2つの値を比べると、結果は True（正しい）か False（正しくない）になります。この2つの値を真偽値（bool）といいます。「等しい」は = ではなく == です。"},
+    {"type": "text", "body": "<（より小さい）、>（より大きい）、<=（以下）、>=（以上）、==（等しい）、!=（等しくない）で2つの値を比べると、結果は True（正しい）か False（正しくない）になります。この2つの値を真偽値（bool）といいます。「等しい」は = ではなく == です。"},
     {"type": "code", "code": "print(3 < 5)\nprint(3 == 4)\nprint(3 != 4)\n", "output": "True\nFalse\nTrue\n"},
-    {"type": "text", "body": "if の後の条件が True のときだけ、その下の字下げ（インデント）した行を実行します。条件が False のときは elif の条件を上から順に調べ、どれも False なら else の中を実行します。行の終わりの : を忘れないようにしましょう。"},
+    {"type": "text", "body": "if の後の条件が True のときだけ、その下の字下げ（インデント）した行を実行します。条件が False のときは elif の条件を上から順に調べ、最初に True になったところだけを実行します。どれも False なら else の中を実行します。if・elif・else の行の終わりの : を忘れないようにしましょう。"},
     {"type": "code", "code": "x = 25\nif x < 0:\n    print(\"左の外\")\nelif x >= 20:\n    print(\"右の外\")\nelse:\n    print(\"中\")\n", "output": "右の外\n"},
     {"type": "text", "body": "and は「両方とも True」、or は「どちらか一方でも True」のときに True になります。Python では 0 <= x < 20 のように比較をつなげて書くこともでき、これは 0 <= x and x < 20 と同じ意味です。"},
     {"type": "code", "code": "x = 5\nprint(0 <= x < 20)\nprint(x < 0 or x >= 20)\n", "output": "True\nFalse\n"},
@@ -27,12 +27,16 @@
       {"name": "右の端の外", "stdin": "20\n5\n20\n15\n", "stdout": "OUT\n"},
       {"name": "下の端の外", "stdin": "5\n15\n20\n15\n", "stdout": "OUT\n"},
       {"name": "左の外", "stdin": "-1\n3\n20\n15\n", "stdout": "OUT\n"},
-      {"name": "上の外", "stdin": "3\n-1\n20\n15\n", "stdout": "OUT\n"}
+      {"name": "上の外", "stdin": "3\n-1\n20\n15\n", "stdout": "OUT\n"},
+      {"name": "小さい盤面の中", "stdin": "9\n7\n10\n8\n", "stdout": "IN\n"},
+      {"name": "小さい盤面の外", "stdin": "10\n5\n10\n8\n", "stdout": "OUT\n"},
+      {"name": "大きい盤面の中", "stdin": "25\n20\n30\n25\n", "stdout": "IN\n"}
     ],
     "wrong_solutions": [
-      {"file": "wrong_off_by_one.py", "why": "<= にすると、幅や高さと同じ値（盤面のすぐ外）まで中だと判定してしまう", "fails": ["右の端の外", "下の端の外"]},
+      {"file": "wrong_off_by_one.py", "why": "<= にすると、幅や高さと同じ値（盤面のすぐ外）まで中だと判定してしまう", "fails": ["右の端の外", "下の端の外", "小さい盤面の外"]},
       {"file": "wrong_no_negative.py", "why": "0 より小さい場合を調べていない", "fails": ["左の外", "上の外"]},
-      {"file": "wrong_or.py", "why": "and の代わりに or を使うと、x と y のどちらかが中なら IN になってしまう", "fails": ["右の端の外", "下の端の外", "左の外", "上の外"]}
+      {"file": "wrong_or.py", "why": "and の代わりに or を使うと、x と y のどちらかが中なら IN になってしまう", "fails": ["右の端の外", "下の端の外", "左の外", "上の外", "小さい盤面の外"]},
+      {"file": "wrong_hardcoded_size.py", "why": "幅 20・高さ 15 を直接書くと、違う大きさの盤面で正しく判定できない", "fails": ["小さい盤面の外", "大きい盤面の中"]}
     ]
   },
   "quiz": [

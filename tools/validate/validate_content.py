@@ -9,6 +9,8 @@
 - 課題：正解コードが全テストに通る／最初のコードは通らない／
          わざと間違えたコードは、書いてあるとおりのテストで落ちる
 - 理解度クイズ：出力予想の答えが実際の出力と一致する。選択問題は verify_code があれば答えを確かめる
+- エラー解説（content/languages/<言語>/errors.json）：例のコードを動かすと、書いてあるエラー名・行になり、
+  書いてあるパターン（メッセージの正規表現）に当たる。類似問題は、正解の選択肢だけで直る
 - 書き方：必要な項目がある、id が重複しない、知らない項目がない
 
 人の目での確認（review.status）がまだのレッスンは、エラーではなく一覧として報告する。
@@ -17,6 +19,7 @@
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -28,10 +31,18 @@ import runner  # noqa: E402
 
 EXAMPLE_TIMEOUT = 5
 LESSON_KEYS = {"id", "title", "concepts", "review", "sections", "task", "quiz"}
-SECTION_KEYS = {"type", "body", "code", "stdin", "output", "error", "error_line"}
+TEXT_SECTION_KEYS = {"type", "body"}
+CODE_SECTION_KEYS = {"type", "code", "stdin", "output", "error", "error_line"}
 TASK_KEYS = {"prompt", "starter", "solution", "tests", "wrong_solutions"}
 QUIZ_KEYS = {"type", "question", "code", "stdin", "answer", "choices", "explanation", "verify_code"}
 REVIEW_STATUSES = {"unreviewed", "reviewed"}
+ERROR_KEYS = {"name", "kind", "python_error", "title", "meaning", "concepts", "hints", "cause", "fix",
+              "patterns", "examples", "practice"}
+ERROR_KINDS = {"syntax", "runtime", "limit", "sandbox", "grading"}
+PATTERN_KEYS = {"id", "match", "cause", "fix", "hints"}
+PRACTICE_KEYS = {"code", "fix_line", "choices", "answer", "expect_output", "explanation",
+                 "error_line", "stdin", "timeout", "check"}
+PLACEHOLDER = re.compile(r"\{(\w+)\}")
 
 
 class Report:
@@ -81,15 +92,16 @@ def check_section(section: dict, report: Report, where: str) -> None:
     if not isinstance(section, dict):
         report.error(where, "辞書ではありません")
         return
-    warn_unknown(section, SECTION_KEYS, report, where)
     kind = section.get("type")
     if kind == "text":
+        warn_unknown(section, TEXT_SECTION_KEYS, report, where)
         if not is_text(section.get("body")):
             report.error(where, "text には body（文章）が必要です")
         return
     if kind != "code":
         report.error(where, f"type は text か code にしてください（{kind!r}）")
         return
+    warn_unknown(section, CODE_SECTION_KEYS, report, where)
     if not is_text(section.get("code")):
         report.error(where, "code がありません")
         return
@@ -179,6 +191,8 @@ def check_task(task: dict, lesson_dir: Path, report: Report, where: str) -> None
         if not isinstance(wrong, dict) or not require(wrong, ["file", "why", "fails"], report, wwhere):
             continue
         warn_unknown(wrong, {"file", "why", "fails"}, report, wwhere)
+        if not is_text(wrong["why"]):
+            report.error(wwhere, "why（間違いの理由）が空です")
         expected = set(wrong["fails"]) if isinstance(wrong["fails"], list) else set()
         if not expected:
             report.error(wwhere, "fails（落ちるはずのテスト名）を1つ以上書いてください")
@@ -234,7 +248,7 @@ def check_quiz(item: dict, report: Report, where: str) -> None:
         if "verify_code" not in item:
             report.warn(where, "選択問題の答えをコードで確かめていません（verify_code がない）。人の目で確認してください")
             return
-        result = runner.run_code(item["verify_code"], EXAMPLE_TIMEOUT)
+        result = runner.run_code(item["verify_code"], EXAMPLE_TIMEOUT, stdin=item.get("stdin", ""))
         report.verified += 1
         output = grader.normalize_output(result.get("stdout", ""))
         matches = [i for i, choice in enumerate(choices) if grader.normalize_output(choice) == output]
@@ -337,6 +351,210 @@ def check_course(course_path: Path, catalog: dict, report: Report) -> None:
             report.warn(where, f"course.json に載っていないレッスンがあります: {orphan}")
 
 
+# --- エラー解説 -------------------------------------------------------------------
+
+def resolve_pattern(entry: dict, message: str):
+    """ゲーム（ErrorHelp）と同じ規則：上から順に、最初にメッセージに当たったパターン。"""
+    for pattern in entry.get("patterns", []):
+        if not isinstance(pattern, dict) or not isinstance(pattern.get("match"), str):
+            continue
+        try:
+            if re.search(pattern["match"], message):
+                return pattern
+        except re.error:
+            continue
+    return None
+
+
+def check_placeholders(texts: list, allowed: set, report: Report, where: str) -> None:
+    for text in texts:
+        for name in PLACEHOLDER.findall(text if isinstance(text, str) else ""):
+            if name not in allowed:
+                report.error(where, f"{{{name}}} に入る値がありません（パターンの名前付きグループにない）")
+
+
+def run_for_error(code: str, item: dict):
+    if "check" in item:
+        return runner.run_code(code, item.get("timeout", EXAMPLE_TIMEOUT),
+                               stdin=item.get("stdin", ""), checks=[item["check"]], grading=True)
+    return runner.run_code(code, item.get("timeout", EXAMPLE_TIMEOUT), stdin=item.get("stdin", ""))
+
+
+def check_practice(item: dict, entry: dict, report: Report, where: str) -> None:
+    if not isinstance(item, dict):
+        report.error(where, "辞書ではありません")
+        return
+    warn_unknown(item, PRACTICE_KEYS, report, where)
+    if not require(item, ["code", "fix_line", "choices", "answer", "expect_output", "explanation"], report, where):
+        return
+    if not is_text(item["code"]):
+        report.error(where, "code が空です")
+        return
+    if not is_text(item["explanation"]):
+        report.error(where, "explanation が空です")
+    if not isinstance(item["expect_output"], str):
+        report.error(where, "expect_output は文字列にしてください")
+        return
+    if "check" in item:
+        if not isinstance(item["check"], dict):
+            report.error(where, "check は辞書にしてください")
+            return
+        problems = grader.check_cases([dict(item["check"], name="practice")])
+        if problems:
+            for problem in problems:
+                report.error(where, f"check が正しくありません: {problem}")
+            return
+    lines = item["code"].split("\n")
+    visible_lines = item["code"].rstrip("\r\n").split("\n")
+    fix_line, choices, answer = item["fix_line"], item["choices"], item["answer"]
+    if isinstance(fix_line, bool) or not isinstance(fix_line, int) or not 1 <= fix_line <= len(visible_lines):
+        report.error(where, f"fix_line は 1〜{len(visible_lines)} の行番号にしてください")
+        return
+    if (not isinstance(choices, list) or len(choices) < 2
+            or not all(isinstance(c, str) for c in choices) or len(set(choices)) != len(choices)):
+        report.error(where, "choices は2つ以上の、違う文字列にしてください")
+        return
+    if isinstance(answer, bool) or not isinstance(answer, int) or not 0 <= answer < len(choices):
+        report.error(where, "answer が選択肢の番号になっていません")
+        return
+    original = run_for_error(item["code"], item)
+    report.verified += 1
+    if "check" in item:
+        check_res = (original.get("checks") or [{}])[0]
+        error = original.get("error") or check_res.get("error") or {}
+    else:
+        error = original.get("error") or {}
+    if error.get("name") != entry["name"]:
+        report.error(where, f"直す前のコードが {entry['name']} ではなく {error.get('name') or 'エラーなし'} になります")
+    elif "error_line" in item and error.get("line") != item["error_line"]:
+        report.error(where, f"エラーの行が違います。書いてある行 {item['error_line']} / 実際 {error.get('line')}")
+    for i, choice in enumerate(choices):
+        fixed = lines[:fix_line - 1] + [choice] + lines[fix_line:]
+        result = run_for_error("\n".join(fixed), item)
+        report.verified += 1
+        if "check" in item:
+            check_res = (result.get("checks") or [{}])[0]
+            works = result.get("error") is None and check_res.get("error") is None and bool(check_res.get("passed"))
+            detail = (result.get("error") or check_res.get("error") or {}).get("name") or f"結果 {check_res.get('actual')!r}"
+        else:
+            works = result.get("error") is None and result["stdout"] == item["expect_output"]
+            detail = (result.get("error") or {}).get("name") or f"出力 {result['stdout']!r}"
+        if i == answer and not works:
+            report.error(where, f"正解の選択肢 {choice!r} で直りません（{detail}）")
+        elif i != answer and works:
+            report.error(where, f"間違いのはずの選択肢 {choice!r} でも直ってしまいます")
+
+
+def check_error_entry(entry: dict, report: Report, where: str) -> None:
+    warn_unknown(entry, ERROR_KEYS, report, where)
+    if not require(entry, ["name", "kind", "python_error", "title", "meaning", "concepts", "hints", "cause", "fix"],
+                   report, where):
+        return
+    if entry["kind"] not in ERROR_KINDS:
+        report.error(where, f"kind は {sorted(ERROR_KINDS)} のどれかにしてください")
+    if not isinstance(entry["python_error"], bool):
+        report.error(where, "python_error は true か false にしてください")
+    if not isinstance(entry["concepts"], list) or not all(is_text(c) for c in entry["concepts"]):
+        report.error(where, "concepts は文字列のリストにしてください")
+    for key in ("title", "meaning", "cause", "fix"):
+        if not is_text(entry[key]):
+            report.error(where, f"{key} が空です")
+    if not isinstance(entry["hints"], list) or len(entry["hints"]) < 2 or not all(is_text(h) for h in entry["hints"]):
+        report.error(where, "hints（段階的なヒント）を2つ以上書いてください")
+    check_placeholders([entry["meaning"], entry["cause"], entry["fix"], *entry["hints"]], set(), report, where)
+
+    pattern_ids = set()
+    for pattern in entry.get("patterns", []):
+        if not isinstance(pattern, dict):
+            report.error(where, "パターンが辞書ではありません")
+            continue
+        pwhere = f"{where} パターン {pattern.get('id')}"
+        warn_unknown(pattern, PATTERN_KEYS, report, pwhere)
+        if not require(pattern, ["id", "match", "cause", "fix"], report, pwhere):
+            continue
+        for key in ("id", "match", "cause", "fix"):
+            if not is_text(pattern[key]):
+                report.error(pwhere, f"{key} が空です")
+        if pattern["id"] in pattern_ids:
+            report.error(pwhere, "id が重複しています")
+        pattern_ids.add(pattern["id"])
+        try:
+            groups = set(re.compile(pattern["match"]).groupindex) if isinstance(pattern["match"], str) else set()
+        except re.error as exc:
+            report.error(pwhere, f"正規表現が正しくありません: {exc}")
+            continue
+        hints = []
+        if "hints" in pattern:
+            raw_hints = pattern["hints"]
+            if not isinstance(raw_hints, list) or len(raw_hints) < 2 or not all(is_text(h) for h in raw_hints):
+                report.error(pwhere, "hints を書くなら2つ以上の文字列にしてください")
+            else:
+                hints = raw_hints
+        check_placeholders([pattern["cause"], pattern["fix"], *hints], groups, report, pwhere)
+
+    examples = entry.get("examples", [])
+    tested_patterns = set()
+    if not examples and entry["kind"] != "grading" and entry["name"] != "InputLimit":
+        report.error(where, "examples（実際にこのエラーになるコード）を1つ以上書いてください")
+    for i, example in enumerate(examples):
+        ewhere = f"{where} 例{i + 1}"
+        if not isinstance(example, dict):
+            report.error(ewhere, "辞書ではありません")
+            continue
+        warn_unknown(example, {"code", "line", "pattern", "stdin", "timeout"}, report, ewhere)
+        if not require(example, ["code", "line"], report, ewhere):
+            continue
+        result = run_for_error(example["code"], example)
+        report.verified += 1
+        error = result.get("error") or {}
+        if error.get("name") != entry["name"]:
+            report.error(ewhere, f"{entry['name']} のはずが {error.get('name') or 'エラーなし'} になりました")
+            continue
+        if error.get("kind") != entry["kind"]:
+            report.error(ewhere, f"kind が違います。書いてある {entry['kind']} / 実際 {error.get('kind')}")
+        if error.get("line") != example["line"]:
+            report.error(ewhere, f"行が違います。書いてある行 {example['line']} / 実際 {error.get('line')}")
+        matched = resolve_pattern(entry, error.get("message", ""))
+        matched_id = matched["id"] if matched else None
+        if matched_id != example.get("pattern"):
+            report.error(ewhere, f"メッセージ {error.get('message')!r} に当たるパターンが違います。"
+                                 f"書いてある {example.get('pattern')} / 実際 {matched_id}")
+        if matched_id:
+            tested_patterns.add(matched_id)
+    for untested in sorted(pattern_ids - tested_patterns):
+        report.error(where, f"パターン {untested} を確かめる例がありません。実際のメッセージに当たるか確かめられません")
+
+    practice = entry.get("practice", [])
+    if entry["python_error"] and not practice:
+        report.error(where, "practice（類似問題）を1つ以上書いてください")
+    for i, item in enumerate(practice):
+        check_practice(item, entry, report, f"{where} 類似問題{i + 1}")
+
+
+def check_error_catalog(path: Path, report: Report) -> None:
+    where = str(path.relative_to(path.parents[2]))
+    catalog = load_json(path, report, where)
+    if not isinstance(catalog, dict) or not require(catalog, ["version", "language", "errors"], report, where):
+        return
+    warn_unknown(catalog, {"version", "language", "python_version", "errors"}, report, where)
+    if catalog["language"] != path.parent.name:
+        report.error(where, "language がフォルダ名と違います")
+    if catalog["language"] == "python" and "python_version" in catalog:
+        running = f"{sys.version_info.major}.{sys.version_info.minor}"
+        if str(catalog["python_version"]) != running:
+            report.warn(where, f"エラー解説は Python {catalog['python_version']} 向けですが、検証は {running} で動かしました")
+    names = set()
+    for entry in catalog["errors"]:
+        if not isinstance(entry, dict):
+            report.error(where, "エラー解説が辞書ではありません")
+            continue
+        name = entry.get("name")
+        if name in names:
+            report.error(where, f"{name} が重複しています")
+        names.add(name)
+        check_error_entry(entry, report, f"{catalog['language']}/errors {name}")
+
+
 def validate(content_dir: Path) -> Report:
     report = Report()
     catalog = load_json(content_dir / "catalog.json", report, "catalog.json")
@@ -345,6 +563,8 @@ def validate(content_dir: Path) -> Report:
     courses = sorted((content_dir / "curriculum").glob("*/*/course.json"))
     for course_path in courses:
         check_course(course_path, catalog, report)
+    for errors_path in sorted((content_dir / "languages").glob("*/errors.json")):
+        check_error_catalog(errors_path, report)
     for genre in catalog.get("genres", []):
         if genre.get("status") == "planned":
             continue

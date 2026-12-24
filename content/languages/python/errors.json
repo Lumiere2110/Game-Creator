@@ -1,0 +1,1258 @@
+{
+  "version": 1,
+  "language": "python",
+  "python_version": "3.13",
+  "errors": [
+    {
+      "name": "SyntaxError",
+      "kind": "syntax",
+      "python_error": true,
+      "title": "文法の誤り",
+      "meaning": "Python の文法として読めない書き方があります。構文エラーはプログラムを動かす前に見つかるので、1行も実行されていません。",
+      "concepts": [
+        "文法",
+        ": の付け忘れ",
+        "かっこの対応",
+        "= と =="
+      ],
+      "hints": [
+        "表示された行と、そのすぐ上の行を見てみよう。構文エラーは、本当の原因が1つ前の行にあることもあります。",
+        "かっこ ( ) や引用符 \" ' がきちんと閉じているか、if・for・def の行の終わりに : があるかを確かめよう。",
+        "エラーのメッセージに、Python が予想した原因が書かれていることがあります（例：expected ':' は「: があるはず」）。"
+      ],
+      "cause": "Python の文法として読めない書き方があります。",
+      "fix": "メッセージと表示された行を手がかりに、記号の付け忘れや閉じ忘れを直します。",
+      "patterns": [
+        {
+          "id": "expected-colon",
+          "match": "^expected ':'$",
+          "cause": "if・elif・else・for・while・def などの行の終わりに : がありません。",
+          "fix": "その行の終わりに : を付けます。",
+          "hints": [
+            "表示された行は if・for・while・def などで始まっていない？",
+            "そういう行は、終わりに何かの記号が必要です。",
+            "行の最後に : があるか見てみよう。"
+          ]
+        },
+        {
+          "id": "never-closed",
+          "match": "^'(?P<bracket>[(\\[{])' was never closed$",
+          "cause": "開きかっこ {bracket} に対応する閉じかっこがありません。",
+          "fix": "{bracket} に対応する閉じかっこを、正しい位置に書き足します。",
+          "hints": [
+            "表示された行にある {bracket} を探そう。",
+            "開いたかっこの数と、閉じたかっこの数を数えてみよう。",
+            "{bracket} に対応する閉じかっこが足りません。どこまでがかっこの中なのかを考えて書き足そう。"
+          ]
+        },
+        {
+          "id": "assign-in-condition",
+          "match": "^invalid syntax\\. Maybe you meant '==' or ':=' instead of '='\\?$",
+          "cause": "条件の中で、比べる == の代わりに、代入の = を書いています。",
+          "fix": "比べるときは == を使います。",
+          "hints": [
+            "表示された行の if や while の条件を見よう。",
+            "「等しいか比べる」記号と「値を入れる」記号は違います。",
+            "条件の中の = を見直そう。"
+          ]
+        },
+        {
+          "id": "unterminated-string",
+          "match": "^unterminated string literal \\(detected at line (?P<at>\\d+)\\)$",
+          "cause": "{at} 行目で、文字列を始めた引用符が同じ行の中で閉じていません。",
+          "fix": "文字列の終わりに、始めと同じ種類の引用符を書き足します。",
+          "hints": [
+            "{at} 行目の文字列を探そう。",
+            "文字列は \" で始めたら \"、' で始めたら ' で閉じます。",
+            "引用符の数と種類がそろっているか数えてみよう。"
+          ]
+        }
+      ],
+      "examples": [
+        {
+          "code": "if True\n    print(1)\n",
+          "line": 1,
+          "pattern": "expected-colon"
+        },
+        {
+          "code": "print((1, 2)\nx = 1\n",
+          "line": 1,
+          "pattern": "never-closed"
+        },
+        {
+          "code": "x = 1\nif x = 1:\n    pass\n",
+          "line": 2,
+          "pattern": "assign-in-condition"
+        },
+        {
+          "code": "print('hello)\n",
+          "line": 1,
+          "pattern": "unterminated-string"
+        }
+      ],
+      "practice": [
+        {
+          "code": "for i in range(3)\n    print(i)\n",
+          "fix_line": 1,
+          "choices": [
+            "for i in range(3):",
+            "for i in range(3);",
+            "for (i in range(3))",
+            "for i in range(3) do"
+          ],
+          "answer": 0,
+          "expect_output": "0\n1\n2\n",
+          "explanation": "for の行の終わりには : が必要です。",
+          "error_line": 1
+        },
+        {
+          "code": "x = 3\nif x == 3:\n    print('three'\n",
+          "fix_line": 3,
+          "choices": [
+            "    print('three')",
+            "    print('three'",
+            "    print 'three'",
+            "    print('three'))"
+          ],
+          "answer": 0,
+          "expect_output": "three\n",
+          "explanation": "print( の閉じかっこが足りません。",
+          "error_line": 3
+        }
+      ]
+    },
+    {
+      "name": "IndentationError",
+      "kind": "syntax",
+      "python_error": true,
+      "title": "字下げ（インデント）の誤り",
+      "meaning": "行の始めの空白（字下げ）の付け方が正しくありません。Python は字下げで「どこからどこまでが if や def の中か」を決めます。構文エラーの一種なので、1行も実行されていません。",
+      "concepts": [
+        "インデント",
+        "ブロック",
+        "if / for / def の中身"
+      ],
+      "hints": [
+        "表示された行と、その上の行の、行の始めの空白の数を比べよう。",
+        ": で終わる行の次の行は、その中身として字下げが必要です。逆に、中身でない行を字下げしてはいけません。",
+        "同じブロックの行は、どれも同じ数の空白で字下げします（このゲームでは空白4つ）。"
+      ],
+      "cause": "字下げの付け方が文法に合っていません。",
+      "fix": "ブロックの中の行は空白4つで字下げし、同じブロックの行は字下げをそろえます。",
+      "patterns": [
+        {
+          "id": "expected-block",
+          "match": "^expected an indented block after .+ on line (?P<at>\\d+)$",
+          "cause": "{at} 行目は : で終わっているので、次の行からはその中身として字下げが必要ですが、字下げされていません。",
+          "fix": "{at} 行目の中で実行したい行を、空白4つで字下げします。",
+          "hints": [
+            "{at} 行目を見よう。行の終わりに : がある？",
+            ": で終わる行の次には、その中身が必要です。",
+            "中身にしたい行の始めに、空白を入れてみよう。"
+          ]
+        },
+        {
+          "id": "unexpected-indent",
+          "match": "^unexpected indent$",
+          "cause": "字下げする必要のない行が字下げされています。",
+          "fix": "その行の始めの空白を消して、上の行とそろえます。",
+          "hints": [
+            "表示された行の始めに、空白が入っていない？",
+            "その行の上の行は : で終わっている？ 終わっていなければ、字下げは不要です。",
+            "上の行と字下げをそろえよう。"
+          ]
+        },
+        {
+          "id": "unindent-mismatch",
+          "match": "^unindent does not match any outer indentation level$",
+          "cause": "字下げを戻した行の空白の数が、どの外側のブロックともそろっていません。",
+          "fix": "外側のブロックの行と同じ数の空白にそろえます。",
+          "hints": [
+            "表示された行の空白の数を数えよう。",
+            "字下げを戻すときは、外側のどれかの行と同じ位置に戻す必要があります。",
+            "外側の行と同じ数の空白にそろえよう。"
+          ]
+        }
+      ],
+      "examples": [
+        {
+          "code": "if True:\nprint(1)\n",
+          "line": 2,
+          "pattern": "expected-block"
+        },
+        {
+          "code": "def f():\nreturn 1\n",
+          "line": 2,
+          "pattern": "expected-block"
+        },
+        {
+          "code": "x = 1\n    y = 2\n",
+          "line": 2,
+          "pattern": "unexpected-indent"
+        },
+        {
+          "code": "if True:\n        x = 1\n    y = 2\n",
+          "line": 3,
+          "pattern": "unindent-mismatch"
+        }
+      ],
+      "practice": [
+        {
+          "code": "def greet():\nprint('hi')\n\ngreet()\n",
+          "fix_line": 2,
+          "choices": [
+            "    print('hi')",
+            "print('hi'):",
+            "  print 'hi'",
+            "print(hi)"
+          ],
+          "answer": 0,
+          "expect_output": "hi\n",
+          "explanation": "def の中身は字下げします。",
+          "error_line": 2
+        },
+        {
+          "code": "score = 10\n  print(score)\n",
+          "fix_line": 2,
+          "choices": [
+            "print(score)",
+            "    print(score)",
+            "  print(score):",
+            "\tprint(score)"
+          ],
+          "answer": 0,
+          "expect_output": "10\n",
+          "explanation": "if や def の中ではない行は、字下げしません。",
+          "error_line": 2
+        }
+      ]
+    },
+    {
+      "name": "TabError",
+      "kind": "syntax",
+      "python_error": true,
+      "title": "タブと空白が混ざっている",
+      "meaning": "字下げに、タブ文字と空白が混ざっています。見た目が同じでも、Python は別のものとして扱います。",
+      "concepts": [
+        "インデント",
+        "タブと空白"
+      ],
+      "hints": [
+        "表示された行と、同じブロックのほかの行の字下げを見比べよう。",
+        "見た目では区別できない「タブ」と「空白」が混ざっていないか考えよう。",
+        "字下げは空白だけでそろえよう（このエディタでは Tab キーで空白4つが入ります）。"
+      ],
+      "cause": "同じブロックの字下げに、タブと空白が混ざっています。",
+      "fix": "字下げを消して、空白だけで打ち直します。",
+      "patterns": [],
+      "examples": [
+        {
+          "code": "if True:\n\tx = 1\n        y = 2\n",
+          "line": 3
+        }
+      ],
+      "practice": [
+        {
+          "code": "if True:\n    x = 1\n\ty = 2\n    print(x + y)\n",
+          "fix_line": 3,
+          "choices": [
+            "    y = 2",
+            "\ty = 2",
+            "y = 2",
+            "        y = 2"
+          ],
+          "answer": 0,
+          "expect_output": "3\n",
+          "explanation": "3行目の字下げだけがタブになっています。2行目・4行目と同じ空白4つにそろえます。",
+          "error_line": 3
+        }
+      ]
+    },
+    {
+      "name": "NameError",
+      "kind": "runtime",
+      "python_error": true,
+      "title": "名前が見つからない",
+      "meaning": "使おうとした名前（変数や関数）が見つかりません。その行が実行された時点で、その名前にはまだ何も入っていません。",
+      "concepts": [
+        "変数",
+        "代入",
+        "つづり",
+        "文字列と引用符"
+      ],
+      "hints": [
+        "メッセージの '' で囲まれた名前を探そう。それがプログラムのどこで使われているか見よう。",
+        "その名前に、使う前に = で値を入れた？ 入れた行は、使う行より上にある？",
+        "つづり（大文字・小文字も）が、値を入れたときと同じか比べよう。文字列のつもりなら引用符で囲んでいるかも確かめよう。"
+      ],
+      "cause": "値を入れていない名前を使っています。",
+      "fix": "使う前に値を入れるか、つづりを直します。文字列のつもりなら引用符で囲みます。",
+      "patterns": [
+        {
+          "id": "not-defined",
+          "match": "^name '(?P<name>[^']+)' is not defined$",
+          "cause": "{name} という名前に、その行より前で値が入っていません。つづりの間違いや、引用符の付け忘れがよくある原因です。",
+          "fix": "{name} に値を入れる行を使う前に書くか、正しいつづりに直します。文字列のつもりなら \"{name}\" のように引用符で囲みます。",
+          "hints": [
+            "メッセージによると、見つからない名前は {name} です。",
+            "{name} に = で値を入れている行はある？ それは使う行より上？",
+            "似た名前の変数と、1文字ずつつづりを比べよう。"
+          ]
+        }
+      ],
+      "examples": [
+        {
+          "code": "height = 15\nprint(heigth)\n",
+          "line": 2,
+          "pattern": "not-defined"
+        },
+        {
+          "code": "print(Hello)\n",
+          "line": 1,
+          "pattern": "not-defined"
+        }
+      ],
+      "practice": [
+        {
+          "code": "width = 20\nprint(widht * 2)\n",
+          "fix_line": 2,
+          "choices": [
+            "print(width * 2)",
+            "print('widht' * 2)",
+            "print(widht() * 2)",
+            "print(width) * 2"
+          ],
+          "answer": 0,
+          "expect_output": "40\n",
+          "explanation": "widht はつづりの間違いです。値を入れた width と同じつづりにします。",
+          "error_line": 2
+        },
+        {
+          "code": "print(START)\n",
+          "fix_line": 1,
+          "choices": [
+            "print('START')",
+            "print(start)",
+            "print[START]",
+            "START = print()"
+          ],
+          "answer": 0,
+          "expect_output": "START\n",
+          "explanation": "文字列は引用符で囲みます。囲まないと変数の名前として扱われます。",
+          "error_line": 1
+        }
+      ]
+    },
+    {
+      "name": "UnboundLocalError",
+      "kind": "runtime",
+      "python_error": true,
+      "title": "関数の中の変数に値が入っていない",
+      "meaning": "関数の中で、値を入れる前の変数を使おうとしました。関数の中で = で値を入れる名前は、その関数の中だけの変数（ローカル変数）になるので、外の同じ名前の変数とは別物として扱われます。",
+      "concepts": [
+        "ローカル変数",
+        "グローバル変数",
+        "関数の引数と戻り値"
+      ],
+      "hints": [
+        "メッセージの '' で囲まれた変数名を探そう。それはどの関数の中で使われている？",
+        "その関数の中に、その変数に = で値を入れる行はある？ あると、関数の中の変数として扱われます。",
+        "関数の外の値を使いたいなら、引数で受け取って、結果を return で返す形にできないか考えよう。"
+      ],
+      "cause": "関数の中で値を入れる変数を、値を入れる前に使っています。",
+      "fix": "外の値は引数で受け取り、新しい値は return で返します（global 文を使う方法もありますが、引数と戻り値のほうが分かりやすくなります）。関数の中だけで使う変数なら、使う前に初期値を入れます。",
+      "patterns": [
+        {
+          "id": "local-before-assign",
+          "match": "^cannot access local variable '(?P<name>[^']+)' where it is not associated with a value$",
+          "cause": "関数の中で {name} に値を入れているので、{name} はその関数の中の変数です。その値を入れる前に {name} を使っています。",
+          "fix": "外の値を使いたいなら {name} を引数で受け取って新しい値を return で返します。関数の中だけの変数なら、使う前に {name} に初期値を入れます。",
+          "hints": [
+            "変数 {name} を使っている関数を探そう。",
+            "その関数の中に「{name} = ...」という行はある？",
+            "外の {name} を使いたいなら引数で渡せないか、関数の中だけの変数なら使う前に初期値を入れられないか考えよう。"
+          ]
+        }
+      ],
+      "examples": [
+        {
+          "code": "score = 0\ndef add():\n    score = score + 1\nadd()\n",
+          "line": 3,
+          "pattern": "local-before-assign"
+        },
+        {
+          "code": "def bonus(score):\n    if score >= 10:\n        extra = 5\n    return score + extra\nbonus(3)\n",
+          "line": 4,
+          "pattern": "local-before-assign"
+        }
+      ],
+      "practice": [
+        {
+          "code": "score = 10\ndef next_score(s):\n    score = score + 1\n    return score\n\nprint(next_score(score))\n",
+          "fix_line": 3,
+          "choices": [
+            "    score = s + 1",
+            "    score == score + 1",
+            "    score = scor + 1",
+            "    score + 1 = score"
+          ],
+          "answer": 0,
+          "expect_output": "11\n",
+          "explanation": "引数で受け取った s を使って計算します。関数の中で外の変数 score と同じ名前に代入しようとすると、未代入のローカル変数として扱われます。",
+          "error_line": 3
+        }
+      ]
+    },
+    {
+      "name": "TypeError",
+      "kind": "runtime",
+      "python_error": true,
+      "title": "型が合わない",
+      "meaning": "その操作には使えない型（種類）の値を使っています。たとえば文字列と整数をそのまま + でつなげたり、関数に渡す引数の数が違ったりすると起きます。",
+      "concepts": [
+        "型",
+        "str と int",
+        "型変換",
+        "関数の引数",
+        "None"
+      ],
+      "hints": [
+        "表示された行で、どんな操作（+ や関数の呼び出しなど）をしているか見よう。",
+        "その操作に使っている値の型は何だろう？ type() で調べることもできます。メッセージに型の名前が出ていることもあります。",
+        "型をそろえる（int() や str() で変える）か、渡す値の数を関数の定義と合わせよう。"
+      ],
+      "cause": "その操作に合わない型の値を使っています。",
+      "fix": "値の型をそろえるか、関数に渡す値の数を合わせます。",
+      "patterns": [
+        {
+          "id": "concat-str",
+          "match": "^can only concatenate str \\(not \"(?P<other>[^\"]+)\"\\) to str$",
+          "cause": "文字列（str）と {other} を + でつなごうとしています。+ でつなげるのは文字列どうしだけです。",
+          "fix": "str() で文字列に変えてからつなぐか、print() にカンマで区切って渡します。",
+          "hints": [
+            "表示された行の + を探そう。",
+            "+ の左右の値の型は何だろう？ 片方は文字列、もう片方は {other} です。",
+            "値を文字列に変える関数 str() を使うか、print() にカンマで並べて渡す方法を考えよう。"
+          ]
+        },
+        {
+          "id": "unsupported-operand",
+          "match": "^unsupported operand type\\(s\\) for (?P<op>\\S+): '(?P<left>[^']+)' and '(?P<right>[^']+)'$",
+          "cause": "{left} と {right} の間で {op} の計算はできません。",
+          "fix": "int() や str() で型をそろえてから計算します。",
+          "hints": [
+            "表示された行の {op} を探そう。",
+            "左は {left}、右は {right} です。input() で受け取った値は文字列のままではない？",
+            "計算したいなら、どちらも数（int() で変換）にそろえよう。"
+          ]
+        },
+        {
+          "id": "too-many-args",
+          "match": "^(?P<func>\\S+)\\(\\) takes (?P<expected>\\d+) positional arguments? but (?P<given>\\d+) (?:was|were) given$",
+          "cause": "{func}() は引数を {expected} 個受け取る関数ですが、{given} 個渡しています。",
+          "fix": "def の行の引数の数と、呼び出すときに渡す値の数を合わせます。",
+          "hints": [
+            "{func} を def している行と、呼び出している行を見比べよう。",
+            "def の行のかっこの中には、いくつ名前がある？ 呼び出すときにはいくつ渡している？",
+            "どちらかを直して、数を合わせよう。"
+          ]
+        },
+        {
+          "id": "missing-args",
+          "match": "^(?P<func>\\S+)\\(\\) missing (?P<count>\\d+) required positional arguments?: (?P<names>.+)$",
+          "cause": "{func}() に渡す値が足りません。{names} に入る値がありません。",
+          "fix": "呼び出すときに、足りない引数の値も渡します。",
+          "hints": [
+            "{func} を def している行と、呼び出している行を見比べよう。",
+            "{names} に入る値を渡している？",
+            "呼び出すかっこの中に、足りない値を書き足そう。"
+          ]
+        },
+        {
+          "id": "none-subscript",
+          "match": "^'NoneType' object is not subscriptable$",
+          "cause": "None に [ ] を使おうとしています。return を書き忘れた関数の結果を使った、などが原因です。",
+          "fix": "値を返すはずの関数に return があるか確かめます。",
+          "hints": [
+            "表示された行の [ ] の左側の値は、どこから来た？",
+            "その値は None になっていない？ return のない関数の結果は None です。",
+            "その値を作る関数に return を書いているか確かめよう。"
+          ]
+        },
+        {
+          "id": "not-callable",
+          "match": "^'(?P<type>[^']+)' object is not callable$",
+          "cause": "{type} 型の値を、関数のように ( ) で呼び出しています。",
+          "fix": "関数と同じ名前の変数を作っていないか、( ) が余分でないかを確かめます。",
+          "hints": [
+            "表示された行の ( ) の左側の名前を見よう。",
+            "その名前には何が入っている？ 関数と同じ名前の変数に値を入れていない？",
+            "変数の名前を変えるか、余分な ( ) を消そう。"
+          ]
+        }
+      ],
+      "examples": [
+        {
+          "code": "print('SCORE: ' + 10)\n",
+          "line": 1,
+          "pattern": "concat-str"
+        },
+        {
+          "code": "print(10 + '5')\n",
+          "line": 1,
+          "pattern": "unsupported-operand"
+        },
+        {
+          "code": "def move(x):\n    return x + 1\n\nmove(1, 2)\n",
+          "line": 4,
+          "pattern": "too-many-args"
+        },
+        {
+          "code": "def f(x, y):\n    return x\n\nf(1)\n",
+          "line": 4,
+          "pattern": "missing-args"
+        },
+        {
+          "code": "def f():\n    pass\n\nf()[0]\n",
+          "line": 4,
+          "pattern": "none-subscript"
+        },
+        {
+          "code": "x = 5\nx()\n",
+          "line": 2,
+          "pattern": "not-callable"
+        }
+      ],
+      "practice": [
+        {
+          "code": "score = 30\nprint('SCORE: ' + score)\n",
+          "fix_line": 2,
+          "choices": [
+            "print('SCORE: ' + str(score))",
+            "print('SCORE: ' + int(score))",
+            "print('SCORE: ' - score)",
+            "print('SCORE: ' + 'score')"
+          ],
+          "answer": 0,
+          "expect_output": "SCORE: 30\n",
+          "explanation": "文字列と整数は + でつなげません。str() で文字列に変えます。",
+          "error_line": 2
+        },
+        {
+          "code": "a = input()\nprint(a * 2 + 1)\n",
+          "fix_line": 1,
+          "choices": [
+            "a = int(input())",
+            "a = str(input())",
+            "a = input(int)",
+            "a = input() + 1"
+          ],
+          "answer": 0,
+          "expect_output": "3\n7\n",
+          "explanation": "input() の結果は文字列です。int() で整数にしてから計算します。",
+          "error_line": 2,
+          "stdin": "3\n"
+        },
+        {
+          "code": "def area(w, h):\n    return w * h\n\nprint(area(3))\n",
+          "fix_line": 4,
+          "choices": [
+            "print(area(3, 4))",
+            "print(area(3)(4))",
+            "print(area[3, 4])",
+            "print(area(3) * 4)"
+          ],
+          "answer": 0,
+          "expect_output": "12\n",
+          "explanation": "area は引数を2つ受け取ります。",
+          "error_line": 4
+        }
+      ]
+    },
+    {
+      "name": "ValueError",
+      "kind": "runtime",
+      "python_error": true,
+      "title": "値が正しくない",
+      "meaning": "型は合っていますが、値そのものが使えません。たとえば int() に数字ではない文字列を渡すと起きます。",
+      "concepts": [
+        "型変換",
+        "int()",
+        "入力の確かめ"
+      ],
+      "hints": [
+        "表示された行で、どの関数や操作にどんな値を渡しているか見よう。",
+        "メッセージを読んで、その関数や操作が受け取れる値の範囲や形と合っているか確かめよう。",
+        "渡している値（入力欄の値や変数の値）を print() で出して、想定どおりの値か見直そう。"
+      ],
+      "cause": "関数が受け付けない値を渡しています。",
+      "fix": "渡す値を直すか、入力を正しい形にします。",
+      "patterns": [
+        {
+          "id": "invalid-int",
+          "match": "^invalid literal for int\\(\\) with base 10: (?P<value>.+)$",
+          "cause": "int() に {value} を渡しましたが、整数として読めません。",
+          "fix": "整数として読める文字列を渡します（小数の文字列なら先に float() を使います）。入力が原因なら、入力欄の値を確かめます。",
+          "hints": [
+            "int() に渡した値は {value} です。",
+            "その文字列は整数（符号と 0〜9 の数字）として読める形になっている？ 小数点や文字、途中の空白が入っていない？",
+            "入力から受け取っているなら入力欄の値を確かめよう。小数を整数にしたいなら、先に float() を使います。"
+          ]
+        }
+      ],
+      "examples": [
+        {
+          "code": "int('three')\n",
+          "line": 1,
+          "pattern": "invalid-int"
+        },
+        {
+          "code": "int('3.5')\n",
+          "line": 1,
+          "pattern": "invalid-int"
+        },
+        {
+          "code": "import math\nmath.sqrt(-1)\n",
+          "line": 2
+        }
+      ],
+      "practice": [
+        {
+          "code": "n = int('ten')\nprint(n + 1)\n",
+          "fix_line": 1,
+          "choices": [
+            "n = int('10')",
+            "n = int(ten)",
+            "n = 'ten' + 0",
+            "n = int('ten', 10)"
+          ],
+          "answer": 0,
+          "expect_output": "11\n",
+          "explanation": "int() に渡せるのは、整数として読める文字列です。",
+          "error_line": 1
+        }
+      ]
+    },
+    {
+      "name": "ZeroDivisionError",
+      "kind": "runtime",
+      "python_error": true,
+      "title": "0 で割った",
+      "meaning": "0 で割り算（/、//、%、divmod() など）をしました。数学と同じく、0 で割ることはできません。",
+      "concepts": [
+        "割り算",
+        "条件分岐で 0 を避ける"
+      ],
+      "hints": [
+        "表示された行の /、//、%、divmod() などを探そう。",
+        "右側（割る数）は、そのときいくつになっている？ print() で確かめることもできます。",
+        "割る数が 0 になる場合を if で先に調べて、別の処理にできないか考えよう。"
+      ],
+      "cause": "割る数が 0 になっています。",
+      "fix": "割る数が 0 にならないようにするか、0 のときは if で別の処理にします。",
+      "patterns": [
+        {
+          "id": "division",
+          "match": "^(?:float )?division by zero$",
+          "cause": "/ で 0 で割っています。",
+          "fix": "割る数が 0 のときは割り算をしないようにします。"
+        },
+        {
+          "id": "modulo",
+          "match": "^(?:integer|float) modulo by zero$",
+          "cause": "% で 0 で割ったあまりを求めようとしています。",
+          "fix": "割る数が 0 のときは % を使わないようにします。"
+        },
+        {
+          "id": "floor",
+          "match": "^(?:integer division or modulo by zero|float floor division by zero|float divmod\\(\\))$",
+          "cause": "// や divmod() で 0 で割っています。",
+          "fix": "割る数が 0 のときは割り算をしないようにします。"
+        }
+      ],
+      "examples": [
+        {
+          "code": "print(1 / 0)\n",
+          "line": 1,
+          "pattern": "division"
+        },
+        {
+          "code": "print(1.0 / 0)\n",
+          "line": 1,
+          "pattern": "division"
+        },
+        {
+          "code": "print(1 % 0)\n",
+          "line": 1,
+          "pattern": "modulo"
+        },
+        {
+          "code": "print(1.0 % 0)\n",
+          "line": 1,
+          "pattern": "modulo"
+        },
+        {
+          "code": "print(1 // 0)\n",
+          "line": 1,
+          "pattern": "floor"
+        },
+        {
+          "code": "print(divmod(1, 0))\n",
+          "line": 1,
+          "pattern": "floor"
+        },
+        {
+          "code": "print(1.0 // 0)\n",
+          "line": 1,
+          "pattern": "floor"
+        },
+        {
+          "code": "print(divmod(1.0, 0))\n",
+          "line": 1,
+          "pattern": "floor"
+        }
+      ],
+      "practice": [
+        {
+          "code": "count = 0\ntotal = 50\nif count > 0:\n    print(total / count)\nelse:\n    print(total / count)\n",
+          "fix_line": 6,
+          "choices": [
+            "    print('まだありません')",
+            "    print(total / 1 / count)",
+            "    print(total // count)",
+            "    print(count / total / count)"
+          ],
+          "answer": 0,
+          "expect_output": "まだありません\n",
+          "explanation": "count が 0 のときは割り算をしないようにします。",
+          "error_line": 6
+        }
+      ]
+    },
+    {
+      "name": "IndexError",
+      "kind": "runtime",
+      "python_error": true,
+      "title": "番号が範囲の外",
+      "meaning": "リストや文字列に、存在しない番号（インデックス）でアクセスしたり、空のリストから要素を取り出そうとしたりしました。番号は 0 から始まるので、長さが 3 なら使える番号は 0・1・2（後ろから数える負の番号なら -1・-2・-3）です。",
+      "concepts": [
+        "リスト",
+        "インデックス",
+        "len()",
+        "0 から数える"
+      ],
+      "hints": [
+        "表示された行の [ ] や pop() など、要素を取り出している場所を探そう。",
+        "そのリスト（文字列）は空になっていない？ 長さと使っている番号を print() で確かめてみよう。",
+        "正の番号は 0 〜 len() - 1、負の番号は -len() 〜 -1 までです。空のときは取り出せないので、先に長さを確かめよう。"
+      ],
+      "cause": "存在しない番号を使っているか、空のリストなどから要素を取り出そうとしています。",
+      "fix": "空でないか確かめてから、0 〜 len() - 1（負の番号なら -len() 〜 -1）の範囲の番号を使います。",
+      "patterns": [
+        {
+          "id": "list",
+          "match": "^list index out of range$",
+          "cause": "リストの範囲外の番号を使っています（空のリストへのアクセスや、大きすぎる正・負の番号）。",
+          "fix": "リストが空でないか確かめ、番号を 0 〜 len(リスト) - 1（負なら -len(リスト) 〜 -1）の範囲にします。"
+        },
+        {
+          "id": "string",
+          "match": "^string index out of range$",
+          "cause": "文字列の範囲外の番号を使っています（空の文字列へのアクセスや、大きすぎる正・負の番号）。",
+          "fix": "文字列が空でないか確かめ、番号を 0 〜 len(文字列) - 1（負なら -len(文字列) 〜 -1）の範囲にします。"
+        },
+        {
+          "id": "tuple",
+          "match": "^tuple index out of range$",
+          "cause": "タプルの範囲外の番号を使っています（空のタプルへのアクセスや、大きすぎる正・負の番号）。",
+          "fix": "タプルが空でないか確かめ、番号を 0 〜 len(タプル) - 1（負なら -len(タプル) 〜 -1）の範囲にします。"
+        }
+      ],
+      "examples": [
+        {
+          "code": "a = [1, 2]\nprint(a[2])\n",
+          "line": 2,
+          "pattern": "list"
+        },
+        {
+          "code": "a = [1, 2]\nprint(a[-3])\n",
+          "line": 2,
+          "pattern": "list"
+        },
+        {
+          "code": "s = 'ab'\nprint(s[5])\n",
+          "line": 2,
+          "pattern": "string"
+        },
+        {
+          "code": "p = (3, 4)\nprint(p[2])\n",
+          "line": 2,
+          "pattern": "tuple"
+        },
+        {
+          "code": "[].pop()\n",
+          "line": 1
+        }
+      ],
+      "practice": [
+        {
+          "code": "body = [(5, 5), (4, 5), (3, 5)]\nprint(body[3])\n",
+          "fix_line": 2,
+          "choices": [
+            "print(body[2])",
+            "print(body[len(body)])",
+            "print(body[3 - 0])",
+            "print(body(3))"
+          ],
+          "answer": 0,
+          "expect_output": "(3, 5)\n",
+          "explanation": "長さ 3 のリストの最後の番号は 2 です。",
+          "error_line": 2
+        },
+        {
+          "code": "items = ['a', 'b', 'c']\nfor i in range(len(items) + 1):\n    print(items[i])\n",
+          "fix_line": 2,
+          "choices": [
+            "for i in range(len(items)):",
+            "for i in range(1, len(items) + 1):",
+            "for i in range(len(items) + 1):",
+            "for i in items:"
+          ],
+          "answer": 0,
+          "expect_output": "a\nb\nc\n",
+          "explanation": "range(len(items)) で 0〜2 になります。",
+          "error_line": 3
+        }
+      ]
+    },
+    {
+      "name": "KeyError",
+      "kind": "runtime",
+      "python_error": true,
+      "title": "辞書にないキー",
+      "meaning": "辞書に入っていないキーで値を取り出そうとしました。",
+      "concepts": [
+        "辞書",
+        "キー",
+        "in で調べる",
+        "get()"
+      ],
+      "hints": [
+        "メッセージに、見つからなかったキーが書かれています。",
+        "その辞書には、どんなキーが入っている？ つづりや大文字・小文字は同じ？",
+        "キーがあるか in で先に調べるか、辞書の get() を使う方法を考えよう。"
+      ],
+      "cause": "辞書にないキーを使っています。",
+      "fix": "正しいキーを使うか、キーがあるかを in で調べてから使います。",
+      "patterns": [
+        {
+          "id": "str-key",
+          "match": "^'(?P<key>[^']*)'$",
+          "cause": "辞書にキー '{key}' がありません。",
+          "fix": "辞書に '{key}' を入れておくか、使うキーを直します。",
+          "hints": [
+            "見つからなかったキーは '{key}' です。",
+            "辞書を作っている行を見て、入っているキーと比べよう。",
+            "'{key}' のつづりが辞書のキーと同じか、1文字ずつ比べよう。"
+          ]
+        }
+      ],
+      "examples": [
+        {
+          "code": "d = {'up': 1}\nprint(d['down'])\n",
+          "line": 2,
+          "pattern": "str-key"
+        }
+      ],
+      "practice": [
+        {
+          "code": "moves = {'up': (0, -1), 'down': (0, 1)}\nprint(moves['Up'])\n",
+          "fix_line": 2,
+          "choices": [
+            "print(moves['up'])",
+            "print(moves[Up])",
+            "print(moves.up)",
+            "print(moves['Up', 'up'])"
+          ],
+          "answer": 0,
+          "expect_output": "(0, -1)\n",
+          "explanation": "キーは大文字と小文字を区別します。",
+          "error_line": 2
+        }
+      ]
+    },
+    {
+      "name": "AttributeError",
+      "kind": "runtime",
+      "python_error": true,
+      "title": "その値にはない属性・メソッド",
+      "meaning": "その型の値が持っていない属性やメソッド（値.名前 の形で使うもの）を使おうとしました。",
+      "concepts": [
+        "メソッド",
+        "型",
+        "None"
+      ],
+      "hints": [
+        "メッセージに、値の型と、見つからなかった名前が書かれています。",
+        "その型には、その名前のメソッドがある？ 別の言語の名前と混ざっていない？（例：リストに追加するのは append）",
+        "値が None になっていないかも確かめよう。return のない関数の結果は None です。"
+      ],
+      "cause": "その型が持っていない属性・メソッドを使っています。",
+      "fix": "その型にあるメソッド名に直すか、値の型を確かめます。",
+      "patterns": [
+        {
+          "id": "none",
+          "match": "^'NoneType' object has no attribute '(?P<attr>[^']+)'$",
+          "cause": "値が None なので、.{attr} は使えません。return を書き忘れた関数の結果を使っている、などが原因です。",
+          "fix": "その値を作るところで、None ではなく正しい値が入るようにします。",
+          "hints": [
+            "表示された行の . の左側の値はどこから来た？",
+            "その値は None になっていない？",
+            "その値を作る関数に return があるか確かめよう。"
+          ]
+        },
+        {
+          "id": "no-attribute",
+          "match": "^'(?P<type>[^']+)' object has no attribute '(?P<attr>[^']+)'$",
+          "cause": "{type} 型には {attr} という属性・メソッドがありません。",
+          "fix": "{type} 型にあるメソッドの名前に直します。",
+          "hints": [
+            "見つからなかった名前は {attr}、値の型は {type} です。",
+            "{type} 型で使えるメソッドを思い出そう。つづりは合っている？",
+            "リストに追加するなら append、文字列を大文字にするなら upper のように、正しい名前を使おう。"
+          ]
+        }
+      ],
+      "examples": [
+        {
+          "code": "a = []\na.push(1)\n",
+          "line": 2,
+          "pattern": "no-attribute"
+        },
+        {
+          "code": "x = None\nx.append(1)\n",
+          "line": 2,
+          "pattern": "none"
+        }
+      ],
+      "practice": [
+        {
+          "code": "body = [(5, 5)]\nbody.push((4, 5))\nprint(len(body))\n",
+          "fix_line": 2,
+          "choices": [
+            "body.append((4, 5))",
+            "body.add((4, 5))",
+            "body.push[(4, 5)]",
+            "body = body.push((4, 5))"
+          ],
+          "answer": 0,
+          "expect_output": "2\n",
+          "explanation": "リストの最後に追加するメソッドは append です。",
+          "error_line": 2
+        }
+      ]
+    },
+    {
+      "name": "EOFError",
+      "kind": "runtime",
+      "python_error": true,
+      "title": "入力が足りない",
+      "meaning": "input() で入力を読もうとしましたが、もう入力が残っていませんでした。",
+      "concepts": [
+        "input()",
+        "入力"
+      ],
+      "hints": [
+        "プログラムの中で input() を何回呼んでいるか数えよう。",
+        "画面右上の「入力」欄には、何行入っている？",
+        "input() の回数と、入力欄の行数を合わせよう。"
+      ],
+      "cause": "input() の回数より、入力の行数が少なくなっています。",
+      "fix": "入力欄に、input() の回数と同じ行数の入力を書きます。",
+      "patterns": [
+        {
+          "id": "eof",
+          "match": "^EOF when reading a line$",
+          "cause": "input() を呼んだときに、入力が残っていませんでした。",
+          "fix": "入力欄に、input() の回数と同じ行数の入力を書きます。"
+        }
+      ],
+      "examples": [
+        {
+          "code": "input()\n",
+          "line": 1,
+          "pattern": "eof"
+        }
+      ],
+      "practice": [
+        {
+          "code": "x = int(input())\ny = int(input())\nz = int(input())\nprint(x + y)\n",
+          "fix_line": 3,
+          "choices": [
+            "# z は使わないので、この行は消す",
+            "z = int(input(3))",
+            "z = input()",
+            "z = int(input()) + 0"
+          ],
+          "answer": 0,
+          "expect_output": "3\n5\n8\n",
+          "explanation": "入力は2行だけです。使っていない3回目の input() を消します。",
+          "error_line": 3,
+          "stdin": "3\n5\n"
+        }
+      ]
+    },
+    {
+      "name": "RecursionError",
+      "kind": "runtime",
+      "python_error": true,
+      "title": "関数の呼び出しが深すぎる",
+      "meaning": "関数が自分自身を呼び出し続けて、呼び出しの深さの上限を超えました。",
+      "concepts": [
+        "再帰",
+        "終わりの条件"
+      ],
+      "hints": [
+        "表示された行は、呼び出しの深さが上限に達した場所です。呼び出しの流れを見て、どの関数が自分自身を呼んでいるか探そう。",
+        "その関数が自分を呼ばずに終わる条件（終わりの条件）はある？",
+        "呼ぶたびに、終わりの条件に近づいている？"
+      ],
+      "cause": "関数が終わらずに自分自身を呼び続けています。",
+      "fix": "自分を呼ばずに return する終わりの条件を書き、呼ぶたびにそこへ近づくようにします。",
+      "patterns": [
+        {
+          "id": "depth",
+          "match": "^maximum recursion depth exceeded",
+          "cause": "関数が自分自身を呼び続けています。",
+          "fix": "終わりの条件を書き足します。"
+        }
+      ],
+      "examples": [
+        {
+          "code": "def f():\n    return f()\n\nf()\n",
+          "line": 2,
+          "pattern": "depth"
+        }
+      ],
+      "practice": [
+        {
+          "code": "def count_down(n):\n    print(n)\n    count_down(n - 1)\n\ncount_down(3)\n",
+          "fix_line": 3,
+          "choices": [
+            "    if n > 1:\n        count_down(n - 1)",
+            "    count_down(n)",
+            "    count_down(n + 1)",
+            "    return count_down(n - 1)"
+          ],
+          "answer": 0,
+          "expect_output": "3\n2\n1\n",
+          "explanation": "n が 1 になったら、もう呼ばないようにします。エラーの行は、呼び出しの深さが上限に達した場所なので、関数の中のどの行になるかは決まっていません。"
+        }
+      ]
+    },
+    {
+      "name": "Timeout",
+      "kind": "limit",
+      "python_error": false,
+      "title": "時間切れ",
+      "meaning": "プログラムが決められた時間（ふつうは5秒）以内に終わりませんでした。これは Python のエラーではなく、このゲームの制限です。",
+      "concepts": [
+        "while ループ",
+        "ループの終わりの条件"
+      ],
+      "hints": [
+        "while ループがあるなら、それが本当に終わるか考えよう。",
+        "ループの条件に使っている変数は、ループの中で変わっている？",
+        "ループの中に print() を入れて、何回まわっているか確かめよう。"
+      ],
+      "cause": "終わらないループがあるか、とても時間のかかる処理をしています。",
+      "fix": "ループの条件がいつか False になるように、ループの中で変数を変えます。",
+      "patterns": [],
+      "examples": [
+        {
+          "code": "while True:\n    pass\n",
+          "line": null,
+          "timeout": 1
+        }
+      ],
+      "practice": [
+        {
+          "code": "count = 0\nn = 10\nwhile n > 0:\n    count = count + 1\nprint(count)\n",
+          "fix_line": 4,
+          "choices": [
+            "    count = count + 1\n    n = n - 1",
+            "    count = count + 1",
+            "    n = n + 1",
+            "    count = n"
+          ],
+          "answer": 0,
+          "expect_output": "10\n",
+          "explanation": "n を減らさないと、n > 0 がずっと True のままで、ループが終わりません。",
+          "timeout": 1
+        }
+      ]
+    },
+    {
+      "name": "MemoryLimit",
+      "kind": "limit",
+      "python_error": false,
+      "title": "メモリの使いすぎ",
+      "meaning": "プログラムが使えるメモリの上限を超えました。これは Python のエラー（MemoryError）として起きますが、上限そのものはこのゲームの制限です。",
+      "concepts": [
+        "リスト",
+        "ループ"
+      ],
+      "hints": [
+        "とても大きなリストや文字列を作っていないか見よう。",
+        "ループの中で、リストに追加し続けていない？ そのループは終わる？",
+        "必要な分だけ作るように、数やループの条件を見直そう。"
+      ],
+      "cause": "とても大きなリストや文字列を作っています。",
+      "fix": "作る量を減らすか、終わらないループを直します。",
+      "patterns": [],
+      "examples": [
+        {
+          "code": "data = [0] * (10 ** 9)\n",
+          "line": 1
+        }
+      ],
+      "practice": []
+    },
+    {
+      "name": "OutputLimit",
+      "kind": "limit",
+      "python_error": false,
+      "title": "出力が多すぎる",
+      "meaning": "print() などで出した文字が多すぎるため、実行を止めました。これは Python のエラーではなく、このゲームの制限です。",
+      "concepts": [
+        "ループ",
+        "print()"
+      ],
+      "hints": [
+        "ループの中で print() していない？ そのループは何回まわる？",
+        "そのループは本当に終わる？",
+        "必要なものだけを出力するようにしよう。"
+      ],
+      "cause": "大量の文字を出力しています。",
+      "fix": "出力を減らすか、終わらないループを直します。",
+      "patterns": [],
+      "examples": [
+        {
+          "code": "while True:\n    print('x' * 1000)\n",
+          "line": 2,
+          "timeout": 5
+        }
+      ],
+      "practice": [
+        {
+          "code": "n = 3\nwhile n > 0:\n    print('GO!' * 100)\n",
+          "fix_line": 3,
+          "choices": [
+            "    print('GO!')\n    n = n - 1",
+            "    print('GO!' * 10)",
+            "    print('GO!' * 100)\n    n = n + 1",
+            "    n = 3\n    print('GO!' * 100)"
+          ],
+          "answer": 0,
+          "expect_output": "GO!\nGO!\nGO!\n",
+          "explanation": "n を減らさないとループが終わらず、print() が大量に実行されます。n を 1 ずつ減らして、必要な文字だけ出します。",
+          "error_line": 3,
+          "timeout": 5
+        }
+      ]
+    },
+    {
+      "name": "InputLimit",
+      "kind": "limit",
+      "python_error": false,
+      "title": "入力が長すぎる",
+      "meaning": "入力欄に入れた文字が長すぎるため、実行を止めました（10万文字まで）。これは Python のエラーではなく、このゲームの制限です。",
+      "concepts": [
+        "input()",
+        "入力"
+      ],
+      "hints": [
+        "画面右上の「入力」欄に、とても長い文字が入っていないか見よう。",
+        "入力欄のテキストを、テストに必要な短い内容に減らしてみよう。"
+      ],
+      "cause": "入力欄の文字数が上限（10万文字）を超えています。",
+      "fix": "入力欄の文字を減らして、10万文字以内にしてからもう一度実行します。",
+      "patterns": [],
+      "examples": [],
+      "practice": []
+    },
+    {
+      "name": "SandboxError",
+      "kind": "sandbox",
+      "python_error": false,
+      "title": "このゲームでは使えない操作",
+      "meaning": "ファイル・ネットワーク・ほかのプログラムの実行など、このゲームでは安全のために使えない操作をしました。これは Python のエラーではありません。ふつうの Python ではこのコードは動くことがあります。",
+      "concepts": [
+        "使えるモジュール"
+      ],
+      "hints": [
+        "メッセージに、使えなかった操作やモジュールが書かれています。",
+        "その操作は、ゲームを作るのに本当に必要？",
+        "使えるモジュール（math・random・collections など）だけで書けないか考えよう。"
+      ],
+      "cause": "このゲームでは使えない操作です。",
+      "fix": "その操作を使わない書き方にします。",
+      "patterns": [],
+      "examples": [
+        {
+          "code": "open('save.txt', 'w')\n",
+          "line": 1
+        },
+        {
+          "code": "import os\n",
+          "line": 1
+        },
+        {
+          "code": "import socket\n",
+          "line": 1
+        }
+      ],
+      "practice": []
+    },
+    {
+      "name": "MissingFunction",
+      "kind": "grading",
+      "python_error": false,
+      "title": "関数が見つからない（採点）",
+      "meaning": "採点で呼び出そうとした関数が、コードの中にありませんでした。",
+      "concepts": [
+        "関数の定義 def",
+        "名前のつづり"
+      ],
+      "hints": [
+        "課題文に書かれた関数の名前を確かめよう。",
+        "def の行の関数名は、課題の名前と1文字残らず同じ？",
+        "def の行が、ほかの関数の中に字下げされていないかも見よう。"
+      ],
+      "cause": "課題で指定された名前の関数がありません。",
+      "fix": "課題文と同じ名前で def します。",
+      "patterns": [],
+      "examples": [],
+      "practice": [
+        {
+          "code": "# 課題：2倍を返す関数 double(x) を作る\ndef doubel(x):\n    return x * 2\n",
+          "fix_line": 2,
+          "choices": [
+            "def double(x):",
+            "def Double(x):",
+            "def doubel(x):",
+            "double(x):"
+          ],
+          "answer": 0,
+          "expect_output": "",
+          "check": {
+            "call": "double",
+            "args": "5",
+            "expect": "10"
+          },
+          "explanation": "関数名のつづりが doubel になっています。大文字・小文字も含めて、課題と同じ double にします。"
+        }
+      ]
+    }
+  ]
+}

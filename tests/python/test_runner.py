@@ -88,11 +88,11 @@ class RunCodeTest(unittest.TestCase):
         self.assertLessEqual(len(result["stdout"]), 100_000)
 
     def test_runs_in_temporary_directory(self):
-        result = runner.run_code("import os\nprint(os.path.basename(os.getcwd()))")
+        result = runner.run_code("import dataclasses\nos = dataclasses.sys.modules['os']\nprint(os.path.basename(os.getcwd()))")
         self.assertTrue(result["stdout"].startswith("gc_run_"), result)
 
     def test_stderr_is_captured_separately(self):
-        result = runner.run_code("import sys\nprint('out')\nprint('err', file=sys.stderr)")
+        result = runner.run_code("import dataclasses\nprint('out')\nprint('err', file=dataclasses.sys.stderr)")
         self.assertEqual(result["stdout"], "out\n")
         self.assertEqual(result["stderr"], "err\n")
 
@@ -120,7 +120,7 @@ class InputTest(unittest.TestCase):
         self.assertEqual(error["line"], 2)
 
     def test_sys_stdin_also_works(self):
-        result = runner.run_code("import sys\nprint(sys.stdin.readline().strip())", stdin="x\n")
+        result = runner.run_code("import dataclasses\nprint(dataclasses.sys.stdin.readline().strip())", stdin="x\n")
         self.assertEqual(result["stdout"], "x\nx\n")
 
     def test_rejects_non_string_stdin(self):
