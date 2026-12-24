@@ -76,7 +76,7 @@ def _make_capped_output_factory():
     _str = str
     _str_str = str.__str__
     _type = type
-    _type_name_get = type.__name__.__get__
+    _type_name_get = type.__dict__["__name__"].__get__
     _len = len
     _property = property
     _TypeError = TypeError
@@ -187,7 +187,7 @@ def _make_json_encoder(ensure_ascii: bool = True, allow_nan: bool = False):
     _TypeError = TypeError
     _UnicodeEncodeError = UnicodeEncodeError
 
-    _type_name_get = type.__name__.__get__
+    _type_name_get = type.__dict__["__name__"].__get__
     _int_str = int.__str__
     _int_add = int.__add__
     _float_repr = float.__repr__
@@ -837,7 +837,7 @@ def _make_describe_error(max_message_chars: int = MAX_ERROR_MESSAGE_CHARS):
     _sandbox_types = (SandboxViolation, BlockedImport, _BlockedFrame)
     _tb_type = types.TracebackType
     _exc_tb_get = BaseException.__traceback__.__get__
-    _type_name_get = type.__name__.__get__
+    _type_name_get = type.__dict__["__name__"].__get__
     _filename = FILENAME
     _list_append = list.append
     _max_msg = max_message_chars
@@ -1082,7 +1082,7 @@ def _make_safe_repr():
     _str = str
     _str_str = str.__str__
     _sys = sys
-    _type_name_get = type.__name__.__get__
+    _type_name_get = type.__dict__["__name__"].__get__
     _RecursionError = RecursionError
     _BaseException = BaseException
     _make_cap = _make_capped_output_factory()
