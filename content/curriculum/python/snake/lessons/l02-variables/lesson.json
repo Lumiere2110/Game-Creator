@@ -6,9 +6,9 @@
   "sections": [
     {"type": "text", "body": "変数は、値に名前を付けて覚えておく仕組みです。「名前 = 値」と書くと、右の値が左の名前に入ります（代入）。= は「等しい」ではなく「入れる」という意味です。"},
     {"type": "code", "code": "width = 20\nheight = 15\nprint(width, height)\n", "output": "20 15\n"},
-    {"type": "text", "body": "計算には + - * / を使います。/ の割り算の結果は、割り切れても小数（float）になります。"},
+    {"type": "text", "body": "計算には +（足し算）、-（引き算）、*（掛け算）、/（割り算）を使います。/ の割り算の結果は、割り切れても小数（float）になります。"},
     {"type": "code", "code": "print(20 * 15)\nprint(7 / 2)\nprint(6 / 2)\n", "output": "300\n3.5\n3.0\n"},
-    {"type": "text", "body": "// は割り算の結果の小数点以下を切り捨てた整数（int）、% は割り算のあまりです。マス目のように整数で数えるときによく使います。（どちらも正の数どうしの場合の説明です。）"},
+    {"type": "text", "body": "// は割り算の結果の小数点以下を切り捨てた整数（int）、% は割り算のあまりです。マス目のように整数で数えるときによく使います。（どちらも正の整数どうしの場合の説明です。）"},
     {"type": "code", "code": "print(7 // 2)\nprint(7 % 2)\n", "output": "3\n1\n"},
     {"type": "text", "body": "変数の今の値を使って計算し、その結果を同じ変数に入れ直すこともできます。右側が先に計算されます。"},
     {"type": "code", "code": "score = 0\nscore = score + 10\nprint(score)\n", "output": "10\n"},
@@ -16,7 +16,7 @@
     {"type": "code", "code": "height = 15\nprint(heigth)\n", "error": "NameError", "error_line": 2}
   ],
   "task": {
-    "prompt": "盤面の幅は width、高さは height に入っています。次の2行を出力しよう。\n\nマスの数: （幅 × 高さ）\n中央: （幅 // 2） （高さ // 2）\n\nwidth = 20、height = 15 なら、出力は次のとおりです。\n\nマスの数: 300\n中央: 10 7",
+    "prompt": "盤面の幅は width、高さは height に入っています。答えの数を直接書かず、width と height を使って計算し、次の2行を出力しよう。\n\nマスの数: （幅 × 高さ）\n中央: （幅 // 2） （高さ // 2）\n\nwidth = 20、height = 15 なら、出力は次のとおりです。\n\nマスの数: 300\n中央: 10 7",
     "starter": "starter.py",
     "solution": "solution.py",
     "tests": [
@@ -30,9 +30,9 @@
     {
       "type": "predict_output",
       "question": "このプログラムの実行結果は？",
-      "code": "x = 10\nx = x + 5\nprint(x // 4, x % 4)\n",
-      "answer": "3 3\n",
-      "explanation": "x は 15 になります。15 // 4 は 3（小数点以下を切り捨て）、15 % 4 は 3（あまり）です。"
+      "code": "x = 10\nx = x + 4\nprint(x // 4, x % 4)\n",
+      "answer": "3 2\n",
+      "explanation": "x は 14 になります。14 // 4 は 3（小数点以下を切り捨て）、14 % 4 は 2（あまり）です。"
     },
     {
       "type": "choice",
@@ -40,7 +40,7 @@
       "choices": ["4", "4.0", "4.5", "8/2"],
       "answer": 1,
       "verify_code": "print(8 / 2)\n",
-      "explanation": "/ の結果は、割り切れても小数（float）になるので 4.0 です。整数がほしいときは // を使います。"
+      "explanation": "/ の結果は、割り切れても小数（float）になるので 4.0 です。整数どうしの割り算で整数がほしいときは // を使います。"
     }
   ]
 }

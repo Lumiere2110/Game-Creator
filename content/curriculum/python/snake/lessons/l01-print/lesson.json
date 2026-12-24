@@ -4,14 +4,15 @@
   "concepts": ["print()", "文字列"],
   "review": {"status": "unreviewed"},
   "sections": [
-    {"type": "text", "body": "print() は、かっこの中に書いたものを実行結果に出す関数です。文字の並び（文字列）は、\" か ' で囲んで書きます。"},
+    {"type": "text", "body": "print() は、かっこの中に書いたものを実行結果に出す関数です。文字の並び（文字列）は、\"...\" か '...' のように、同じ引用符（\" か '）で前後を囲んで書きます。"},
     {"type": "code", "code": "print(\"GAME START\")\n", "output": "GAME START\n"},
     {"type": "text", "body": "print() を1回呼ぶごとに、最後に改行が入ります。2回呼べば2行になります。"},
     {"type": "code", "code": "print(\"A\")\nprint(\"B\")\n", "output": "A\nB\n"},
     {"type": "text", "body": "カンマで区切って複数のものを渡すと、間に空白を1つ入れて1行に並べます。数はそのまま書けます。"},
     {"type": "code", "code": "print(\"SCORE:\", 0)\n", "output": "SCORE: 0\n"},
-    {"type": "text", "body": "文字列を引用符で囲み忘れると、Python はそれを変数の名前だと考えます。そんな名前の変数はないので NameError になります。"},
-    {"type": "code", "code": "print(Hello)\n", "error": "NameError", "error_line": 1}
+    {"type": "text", "body": "Hello のような1つの言葉を引用符で囲み忘れると、Python はそれを文字列ではなく、プログラムの中で使う名前だと考えます。その名前が見つからないので NameError になります。（空白や記号が混ざっている場合は、書き方のエラーである SyntaxError になります。）"},
+    {"type": "code", "code": "print(Hello)\n", "error": "NameError", "error_line": 1},
+    {"type": "text", "body": "文字列の外で # と書くと、そこから行の終わりまではコメント（メモ）になり、Python は無視して実行しません。最初のコードの説明文にも使われています。"}
   ],
   "task": {
     "prompt": "ゲームの最初に出す2行を出力しよう。\n\nGAME START\nSCORE: 0",
