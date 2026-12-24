@@ -251,8 +251,8 @@ func record_quiz_session(lang: String, genre: String, lesson_id: String, session
 
 	var review_items: Dictionary = _ensure_review_items()
 	for item_res: Dictionary in items_typed:
-		var quiz_id: String = _to_string(item_res.get("quiz_id", ""))
-		var outcome: String = _to_string(item_res.get("outcome", ""))
+		var quiz_id: String = _to_text(item_res.get("quiz_id", ""))
+		var outcome: String = _to_text(item_res.get("outcome", ""))
 		if quiz_id == "" or outcome == QuizEvaluator.OUTCOME_ABANDONED:
 			continue
 		if outcome != QuizEvaluator.OUTCOME_FIRST_TRY and outcome != QuizEvaluator.OUTCOME_RETRIED and outcome != QuizEvaluator.OUTCOME_REVEALED:
@@ -279,10 +279,10 @@ func record_practice_result(lang: String, practice_id: String, result: Dictionar
 		return
 	var now_ts: int = now()
 	_apply_clock_skew_fix(now_ts)
-	var error_name: String = _to_string(result.get("error_name", ""))
+	var error_name: String = _to_text(result.get("error_name", ""))
 	if error_name == "":
 		return
-	var pid: String = practice_id if practice_id != "" else _to_string(result.get("practice_id", ""))
+	var pid: String = practice_id if practice_id != "" else _to_text(result.get("practice_id", ""))
 	var cleared: bool = _to_bool(result.get("cleared", false), false)
 	var solved_first_try: bool = _to_bool(result.get("solved_first_try", false), false)
 
@@ -334,9 +334,9 @@ func record_error_event(lang: String, error_name: String, resolved: bool) -> voi
 				if not (card_var is Dictionary):
 					continue
 				var card: Dictionary = card_var
-				if (_to_string(card.get("kind", "")) == "error_practice"
-						and _to_string(card.get("language", "")) == lang
-						and _to_string(card.get("error_name", "")) == error_name):
+				if (_to_text(card.get("kind", "")) == "error_practice"
+						and _to_text(card.get("language", "")) == lang
+						and _to_text(card.get("error_name", "")) == error_name):
 					review_items[key_var] = ReviewScheduler.apply_error_recurrence(card, now_ts)
 			stat["recurrence_applied"] = true
 	stat["last_seen_at"] = now_ts
@@ -718,7 +718,7 @@ static func _to_bool(val: Variant, default_val: bool) -> bool:
 	return default_val
 
 
-static func _to_string(val: Variant, default_val: String = "") -> String:
+static func _to_text(val: Variant, default_val: String = "") -> String:
 	if typeof(val) == TYPE_STRING:
 		return String(val)
 	return default_val
@@ -836,21 +836,21 @@ static func _normalize_data(raw: Dictionary, now_ts: int) -> Dictionary:
 				continue
 			var rdict: Dictionary = rval
 			var card: Dictionary = {
-				"kind": _to_string(rdict.get("kind", "")),
-				"language": _to_string(rdict.get("language", "")),
+				"kind": _to_text(rdict.get("kind", "")),
+				"language": _to_text(rdict.get("language", "")),
 				"box": clampi(_to_int(rdict.get("box", 0), 0), 0, ReviewScheduler.MAX_BOX),
 				"streak": maxi(0, _to_int(rdict.get("streak", 0), 0)),
 				"lapses": maxi(0, _to_int(rdict.get("lapses", 0), 0)),
 				"attempts": maxi(0, _to_int(rdict.get("attempts", 0), 0)),
 				"first_try_count": maxi(0, _to_int(rdict.get("first_try_count", 0), 0)),
 				"revealed_count": maxi(0, _to_int(rdict.get("revealed_count", 0), 0)),
-				"last_outcome": _to_string(rdict.get("last_outcome", "")),
+				"last_outcome": _to_text(rdict.get("last_outcome", "")),
 				"last_reviewed_at": maxi(0, _to_int(rdict.get("last_reviewed_at", 0), 0)),
 				"due_at": maxi(0, _to_int(rdict.get("due_at", 0), 0)),
 			}
 			for opt_key: String in ["genre", "lesson_id", "quiz_id", "error_name", "practice_id"]:
 				if rdict.has(opt_key):
-					card[opt_key] = _to_string(rdict[opt_key])
+					card[opt_key] = _to_text(rdict[opt_key])
 			if rdict.has("last_recurrence_at"):
 				card["last_recurrence_at"] = maxi(0, _to_int(rdict["last_recurrence_at"], 0))
 			out_reviews[str(rkey_var)] = card
