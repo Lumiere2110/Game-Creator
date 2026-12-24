@@ -11,10 +11,14 @@ extends Control
 signal back_requested
 signal run_finished(result: Dictionary)
 signal practice_finished(result: Dictionary)
+signal game_started(response: Dictionary)
+signal game_tick_processed(response: Dictionary)
+signal game_stopped(reason: String)
 
 const ERROR_LINE_COLOR := Color(1.0, 0.36, 0.48, 0.22)
 ## この文字数以上の単語を打つと補完の候補を出す。
 const MIN_COMPLETION_CHARS := 2
+const MAX_GAME_OUTPUT_CHARS := 20000
 
 var language: Dictionary = {}
 var genre: Dictionary = {}
@@ -23,6 +27,18 @@ var lesson: Dictionary = {}
 var config: Dictionary = {}
 var store: ProjectStore
 var runner := RunnerClient.new()
+
+## ゲームモード（段階5）の関連状態。
+var game_mode: bool = false
+var genre_config: Dictionary = {}
+var game: SnakeGame = null
+var game_panel: GamePanel = null
+var game_session: GameRunnerSession = null
+var pause_button: Button = null
+var step_button: Button = null
+var stop_button: Button = null
+var sample_button: Button = null
+var is_game_paused: bool = false
 
 var editor: CodeEdit
 var input_box: TextEdit
@@ -58,24 +74,43 @@ var last_practice_result: Dictionary = {}
 ## エラー名ごとに、何問目の類似問題を出したか。
 var _practice_counts: Dictionary = {}
 
+var _content_db: ContentDB = null
 var _saved_text := ""
 var _thread: Thread
 var _word_before_caret := RegEx.create_from_string("[A-Za-z_][A-Za-z0-9_]*$")
 var _identifier := RegEx.create_from_string("[A-Za-z_][A-Za-z0-9_]*")
 
+var _game_step_pending: bool = false
+var _tick_accum_msec: float = 0.0
+var _tick_seq: int = 0
+var _last_tick_state: Dictionary = {}
+var _game_succeeded_ticks: int = 0
+
 
 ## add_child の前に呼ぶ。
 func setup(content: ContentDB, p_language: Dictionary, p_genre: Dictionary,
-		project_root: String = ProjectStore.DEFAULT_ROOT, p_lesson: Dictionary = {}) -> void:
+		project_root: String = ProjectStore.DEFAULT_ROOT, p_lesson: Dictionary = {},
+		p_game_mode: bool = false) -> void:
+	_content_db = content
 	language = p_language
 	genre = p_genre
 	lesson = p_lesson
+	game_mode = p_game_mode or bool(lesson.get("game_mode", false))
 	config = content.get_editor_config(str(language.get("id", "")))
 	error_help = ErrorHelp.new(content.get_error_catalog(str(language.get("id", ""))))
 	store = ProjectStore.new(project_root, str(language.get("id", "")), str(genre.get("id", "")),
 		str(config.get("file_name", "main.txt")))
 	if not lesson.is_empty():
 		store.slot = str(lesson.get("id", ""))
+	elif game_mode:
+		store.slot = "game"
+	if game_mode:
+		genre_config = content.get_genre_config(str(genre.get("id", "")))
+		game = SnakeGame.new(genre_config)
+		game_session = GameRunnerSession.new()
+		game_session.session_started.connect(_on_game_session_started)
+		game_session.tick_received.connect(_on_game_tick_received)
+		game_session.session_closed.connect(_on_game_session_closed)
 
 
 func has_lesson() -> bool:
@@ -85,25 +120,60 @@ func has_lesson() -> bool:
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_build_ui()
-	var starter := str(lesson.get("starter_code", "")) if has_lesson() else str(config.get("starter_code", ""))
+	var starter: String = ""
+	if has_lesson():
+		starter = str(lesson.get("starter_code", ""))
+	elif game_mode and _content_db != null:
+		starter = _content_db.get_genre_template(str(genre.get("id", "")), str(language.get("id", "")), "starter")
+		if starter == "":
+			starter = str(config.get("starter_code", ""))
+	else:
+		starter = str(config.get("starter_code", ""))
 	var code := store.load_code() if store.exists() else starter
 	editor.text = code
 	editor.clear_undo_history()
 	_saved_text = code  # 最初のコードも「変更なし」から始める
 	_refresh_dirty()
 	_update_caret_label()
+	if game_mode:
+		_update_game_buttons()
 	editor.grab_focus()
 
 
 func _exit_tree() -> void:
+	if game_session != null:
+		stop_game(false, true)
 	if _thread != null:
 		_thread.wait_to_finish()
 		_thread = null
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_WM_CLOSE_REQUEST and is_dirty:
-		save_code()
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		if game_session != null:
+			stop_game(false, true)
+		if is_dirty:
+			save_code()
+
+
+func _process(delta: float) -> void:
+	if not game_mode or not is_running or game_session == null or game == null:
+		return
+	if not game_session.is_ready() or game_session.is_in_flight():
+		return
+	if game.is_finished():
+		_finish_game_normal()
+		return
+	if is_game_paused:
+		if _game_step_pending:
+			_game_step_pending = false
+			_send_next_tick()
+		return
+	_tick_accum_msec += delta * 1000.0
+	var interval_ms: float = float(game_panel.get_tick_ms()) if game_panel != null else 180.0
+	if _tick_accum_msec >= interval_ms:
+		_tick_accum_msec = 0.0
+		_send_next_tick()
 
 
 func _shortcut_input(event: InputEvent) -> void:
@@ -114,16 +184,36 @@ func _shortcut_input(event: InputEvent) -> void:
 		return
 	var ctrl := key.is_command_or_control_pressed()
 	if key.keycode == KEY_F5 or (ctrl and key.keycode in [KEY_ENTER, KEY_KP_ENTER]):
-		run_code()
+		if game_mode:
+			start_game()
+		else:
+			run_code()
 		get_viewport().set_input_as_handled()
 	elif ctrl and key.keycode == KEY_S:
 		save_code()
 		get_viewport().set_input_as_handled()
 
 
+func _unhandled_input(event: InputEvent) -> void:
+	if not game_mode or not is_running or practice_panel != null or game == null:
+		return
+	if editor != null and editor.has_focus():
+		return
+	var key := event as InputEventKey
+	if key == null or not key.pressed or key.echo or key.is_command_or_control_pressed():
+		return
+	var dir_name: String = GamePanel.keycode_to_direction(key.keycode)
+	if dir_name != "":
+		game.queue_input(dir_name)
+		get_viewport().set_input_as_handled()
+
+
 # --- 実行 -------------------------------------------------------------------
 
 func run_code() -> void:
+	if game_mode:
+		start_game()
+		return
 	_start({
 		"code": editor.text,
 		"stdin": input_box.text,
@@ -377,6 +467,10 @@ static func _non_python_error_note(error: Dictionary, help: Dictionary) -> Strin
 			if "Python のエラー" in meaning or "採点" in meaning:
 				return ""
 			return "（これは Python のエラーではなく、課題の採点チェックです）"
+		"game":
+			if "Python のエラー" in meaning or "ゲームのルール" in meaning:
+				return ""
+			return "（これは Python のエラーではなく、ゲームのルール違反です）"
 		"limit", "sandbox":
 			if "Python のエラー" in meaning or "このゲームの制限" in meaning:
 				return ""
@@ -399,13 +493,18 @@ func _update_help_buttons() -> void:
 	answer_button.disabled = is_running or not can_show_answer() or answer_shown
 	answer_button.tooltip_text = "" if can_show_answer() else "ヒントをすべて見ると、原因と直し方を見られます"
 	practice_button.visible = not practice_offer.is_empty()
-	practice_button.disabled = is_running
+	practice_button.disabled = is_running and not game_mode
 
 
 ## 類似問題を開く。同じエラーの問題を順番に出す。
 func open_practice() -> void:
-	if is_running or practice_offer.is_empty():
+	if practice_offer.is_empty():
 		return
+	if is_running:
+		if game_mode:
+			stop_game(true, false)
+		else:
+			return
 	var items: Array = practice_offer.get("practice", [])
 	if items.is_empty():
 		return
@@ -473,6 +572,302 @@ func clear_error_line() -> void:
 	if error_line >= 0 and error_line < editor.get_line_count():
 		editor.set_line_background_color(error_line, Color(0, 0, 0, 0))
 	error_line = -1
+
+
+# --- ゲーム実行（段階5）-----------------------------------------------------
+
+## ゲームモードで常駐セッションを起動し、ゲームループを開始する。
+func start_game(start_paused: bool = false) -> void:
+	if not game_mode or practice_panel != null or game == null or game_session == null:
+		return
+	if is_running or game_session.is_active():
+		stop_game(false, false)
+
+	save_code()
+	clear_error_line()
+
+	var seed_value: int = game_panel.get_seed_value() if game_panel != null else game.default_seed
+	game.reset(seed_value)
+	is_running = true
+	is_game_paused = start_paused
+	_game_step_pending = start_paused
+	_tick_seq = 0
+	_tick_accum_msec = float(game_panel.get_tick_ms()) if game_panel != null else 180.0
+	_last_tick_state = {}
+	_game_succeeded_ticks = 0
+
+	hint_button.disabled = true
+	answer_button.disabled = true
+	practice_button.disabled = true
+	output_box.text = ""
+	error_view.clear()
+	status_label.text = "ゲームを起動中…"
+	if game_panel != null:
+		game_panel.set_controls_locked(true)
+		game_panel.refresh("")
+	_update_game_buttons()
+
+	var timing_var: Variant = genre_config.get("timing", {})
+	var timing: Dictionary = timing_var if timing_var is Dictionary else {}
+	var opts: Dictionary = {
+		"entry": str(genre_config.get("entry_function", "update")),
+		"init_timeout": float(timing.get("init_timeout_sec", 2.0)),
+		"tick_timeout": float(timing.get("tick_timeout_sec", 0.2)),
+		"session_timeout": float(timing.get("session_timeout_sec", 300.0)),
+		"cpu_limit": float(timing.get("cpu_limit_sec", 30.0)),
+		"memory_bytes": int(timing.get("memory_limit_mb", 256)) * 1024 * 1024,
+	}
+	game_session.start(editor.text, opts)
+
+
+func toggle_pause_game() -> void:
+	if not game_mode or not is_running:
+		return
+	is_game_paused = not is_game_paused
+	_game_step_pending = false
+	status_label.text = "一時停止中（1ステップで進めます）" if is_game_paused else "ゲーム実行中…"
+	_update_game_buttons()
+
+
+## 一時停止中に 1 ティックだけ進める。未起動なら一時停止状態で起動して 1 ティック進める。
+func step_game() -> void:
+	if not game_mode or practice_panel != null or game == null or game_session == null:
+		return
+	if not is_running:
+		start_game(true)
+		return
+	is_game_paused = true
+	_game_step_pending = true
+	_update_game_buttons()
+	if game_session.is_ready() and not game_session.is_in_flight() and not game.is_finished():
+		_game_step_pending = false
+		_send_next_tick()
+
+
+func stop_game(update_ui: bool = true, force_kill: bool = false) -> void:
+	var was_running: bool = is_running
+	is_running = false
+	is_game_paused = false
+	_game_step_pending = false
+	if game_session != null:
+		game_session.stop(force_kill)
+	if update_ui and game_mode:
+		if was_running and game != null and game.status == "running":
+			game.status = "stopped"
+			game.end_reason = "stopped"
+		if game_panel != null:
+			game_panel.set_controls_locked(false)
+			game_panel.refresh("")
+		if was_running:
+			status_label.text = "ゲームを停止しました"
+		_update_game_buttons()
+		_update_help_buttons()
+	if was_running:
+		game_stopped.emit("stopped")
+
+
+## 見本コード（sample）をエディタへ読み込む。
+func load_sample_code() -> void:
+	if not game_mode or _content_db == null or practice_panel != null:
+		return
+	var sample_code: String = _content_db.get_genre_template(
+		str(genre.get("id", "")), str(language.get("id", "")), "sample"
+	)
+	if sample_code == "":
+		status_label.text = "見本コードが見つかりませんでした"
+		return
+	if is_running:
+		stop_game(true, false)
+	editor.text = sample_code
+	_refresh_dirty()
+	clear_error_line()
+	status_label.text = "見本コードを読み込みました（「ゲーム開始」で動かせます）"
+
+
+func _send_next_tick() -> void:
+	if game == null or game_session == null or game.is_finished():
+		return
+	var input_val: Variant = game.consume_input()
+	var state_dict: Dictionary = game.build_state(input_val)
+	_last_tick_state = state_dict
+	game_session.send_tick(_tick_seq, state_dict)
+
+
+func _on_game_session_started(response: Dictionary) -> void:
+	if not game_mode:
+		return
+	last_result = response
+	_append_game_io(response)
+	if not bool(response.get("ok", false)):
+		is_running = false
+		is_game_paused = false
+		_game_step_pending = false
+		if game != null:
+			game.status = "error"
+			game.end_reason = "error"
+		if game_session != null:
+			game_session.stop(false)
+		var err_var: Variant = response.get("error")
+		var err_dict: Dictionary = err_var if err_var is Dictionary else RunnerClient.error_result(
+			"crash", "RunnerCrash", "ゲームの起動に失敗しました。").error
+		if game_panel != null:
+			game_panel.set_controls_locked(false)
+			game_panel.refresh("エラーで停止（起動時）")
+		show_error(err_dict)
+		status_label.text = "ゲームの起動でエラーが起きました"
+		_update_game_buttons()
+		game_started.emit(response)
+		run_finished.emit(response)
+		return
+
+	if game != null:
+		game.status = "running"
+	status_label.text = "一時停止中（1ステップで進めます）" if is_game_paused else "ゲーム実行中…"
+	if game_panel != null:
+		game_panel.refresh("")
+	_update_game_buttons()
+	game_started.emit(response)
+	if not is_game_paused:
+		_tick_accum_msec = 0.0
+		_send_next_tick()
+	elif _game_step_pending:
+		_game_step_pending = false
+		_send_next_tick()
+
+
+func _on_game_tick_received(response: Dictionary) -> void:
+	if not game_mode:
+		return
+	last_result = response
+	_append_game_io(response)
+	if not bool(response.get("ok", false)):
+		var failed_tick: int = int(response.get("seq", _tick_seq))
+		is_running = false
+		is_game_paused = false
+		_game_step_pending = false
+		if game != null:
+			game.status = "error"
+			game.end_reason = "error"
+		if game_session != null:
+			game_session.stop(false)
+		var summary: String = SnakeGame.format_state_summary(_last_tick_state)
+		if summary != "":
+			_append_game_output(summary + "\n")
+		var err_var: Variant = response.get("error")
+		var err_dict: Dictionary = err_var if err_var is Dictionary else RunnerClient.error_result(
+			"crash", "RunnerCrash", "ティック実行でエラーが起きました。").error
+		if game_panel != null:
+			game_panel.set_controls_locked(false)
+			game_panel.refresh("エラーで停止（%d ティック目）" % failed_tick)
+		show_error(err_dict)
+		status_label.text = "エラーで止まりました（%d ティック目）" % failed_tick
+		_update_game_buttons()
+		game_tick_processed.emit(response)
+		run_finished.emit(response)
+		return
+
+	_game_succeeded_ticks += 1
+	if _game_succeeded_ticks == 1:
+		show_no_error()
+
+	var action_str: String = str(response.get("action", ""))
+	if game != null:
+		game.step(action_str)
+	_tick_seq += 1
+	_tick_accum_msec = 0.0
+	if game_panel != null:
+		game_panel.refresh("")
+	game_tick_processed.emit(response)
+
+	if game != null and game.is_finished():
+		_finish_game_normal()
+
+
+func _on_game_session_closed(reason: String) -> void:
+	if not game_mode or not is_running:
+		return
+	is_running = false
+	is_game_paused = false
+	_game_step_pending = false
+	if game != null and game.status == "running":
+		game.status = "stopped"
+		game.end_reason = "stopped"
+	if game_panel != null:
+		game_panel.set_controls_locked(false)
+		game_panel.refresh("")
+	status_label.text = "ゲームプロセスが終了しました（%s）" % reason
+	_update_game_buttons()
+	_update_help_buttons()
+	game_stopped.emit(reason)
+
+
+func _finish_game_normal() -> void:
+	is_running = false
+	is_game_paused = false
+	_game_step_pending = false
+	if game_session != null:
+		game_session.stop(false)
+	if game_panel != null:
+		game_panel.set_controls_locked(false)
+		game_panel.refresh("")
+	if game != null:
+		if game.status == "clear":
+			status_label.text = "クリア！ スコア %d（%d ティック）" % [game.score, game.tick]
+		else:
+			status_label.text = "ゲーム終了（%s）スコア %d（%d ティック）" % [
+				game.end_reason_label(), game.score, game.tick
+			]
+	_update_game_buttons()
+	_update_help_buttons()
+	game_stopped.emit(game.end_reason if game != null else "")
+	run_finished.emit(last_result)
+
+
+func _append_game_io(response: Dictionary) -> void:
+	var piece: String = str(response.get("stdout", "")) + str(response.get("stderr", ""))
+	if bool(response.get("truncated", false)):
+		piece += "\n…（出力が長いため省略しました）\n"
+	if piece != "":
+		_append_game_output(piece)
+
+
+func _append_game_output(piece: String) -> void:
+	if output_box == null:
+		return
+	var combined: String = output_box.text + piece
+	if combined.length() > MAX_GAME_OUTPUT_CHARS:
+		combined = combined.right(MAX_GAME_OUTPUT_CHARS)
+	output_box.text = combined
+	output_box.scroll_vertical = output_box.get_line_count()
+
+
+func _update_game_buttons() -> void:
+	if not game_mode:
+		return
+	if run_button != null:
+		run_button.text = "最初から（F5）" if is_running else "ゲーム開始（F5）"
+		run_button.disabled = false
+	if pause_button != null:
+		pause_button.disabled = not is_running
+		pause_button.text = "再開" if is_game_paused else "一時停止"
+	if step_button != null:
+		step_button.disabled = false
+	if stop_button != null:
+		stop_button.disabled = not is_running
+	if sample_button != null:
+		sample_button.disabled = false
+
+
+func _on_game_seed_changed(new_seed: int) -> void:
+	if game != null and not is_running:
+		game.reset(new_seed)
+		if game_panel != null:
+			game_panel.refresh("")
+
+
+func _on_game_direction_input(dir_name: String) -> void:
+	if game != null and is_running:
+		game.queue_input(dir_name)
 
 
 # --- 保存 -------------------------------------------------------------------
@@ -570,14 +965,31 @@ func _build_ui() -> void:
 	bar.add_theme_constant_override("separation", 10)
 	root.add_child(bar)
 	var title := Label.new()
-	title.text = "%s × %s" % [language.get("name", ""), genre.get("name", "")]
+	if game_mode:
+		title.text = "%s × %s（ゲーム）" % [language.get("name", ""), genre.get("name", "")]
+	else:
+		title.text = "%s × %s" % [language.get("name", ""), genre.get("name", "")]
 	title.add_theme_font_size_override("font_size", 22)
 	title.add_theme_color_override("font_color", SFTheme.ACCENT)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	bar.add_child(title)
-	run_button = _button("実行（F5）", run_code)
-	bar.add_child(run_button)
+	if game_mode:
+		run_button = _button("ゲーム開始（F5）", func() -> void: start_game(false))
+		bar.add_child(run_button)
+		pause_button = _button("一時停止", toggle_pause_game)
+		pause_button.disabled = true
+		bar.add_child(pause_button)
+		step_button = _button("1ステップ", step_game)
+		bar.add_child(step_button)
+		stop_button = _button("停止", func() -> void: stop_game(true, false))
+		stop_button.disabled = true
+		bar.add_child(stop_button)
+		sample_button = _button("見本を読む", load_sample_code)
+		bar.add_child(sample_button)
+	else:
+		run_button = _button("実行（F5）", run_code)
+		bar.add_child(run_button)
 	if has_lesson():
 		grade_button = _button("採点", grade_code)
 		bar.add_child(grade_button)
@@ -599,30 +1011,41 @@ func _build_ui() -> void:
 
 	editor = _build_editor()
 	editor.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	editor.size_flags_stretch_ratio = 1.6
+	editor.size_flags_stretch_ratio = 1.3 if game_mode else 1.6
 	split.add_child(editor)
 
 	var side := VBoxContainer.new()
 	side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	side.size_flags_stretch_ratio = 1.2 if game_mode else 1.0
 	side.add_theme_constant_override("separation", 6)
 	split.add_child(side)
 
-	side.add_child(_caption("入力（input() が上から1行ずつ読みます）"))
-	input_box = TextEdit.new()
-	input_box.custom_minimum_size = Vector2(0, 72)
-	input_box.add_theme_font_override("font", SFTheme.code_font())
-	side.add_child(input_box)
+	if game_mode:
+		game_panel = GamePanel.new()
+		game_panel.size_flags_stretch_ratio = 2.0
+		game_panel.setup(game, genre_config)
+		game_panel.seed_changed.connect(_on_game_seed_changed)
+		game_panel.direction_input.connect(_on_game_direction_input)
+		side.add_child(game_panel)
+	else:
+		side.add_child(_caption("入力（input() が上から1行ずつ読みます）"))
+		input_box = TextEdit.new()
+		input_box.custom_minimum_size = Vector2(0, 72)
+		input_box.add_theme_font_override("font", SFTheme.code_font())
+		side.add_child(input_box)
 
-	side.add_child(_caption("実行結果"))
+	side.add_child(_caption("出力・ログ" if game_mode else "実行結果"))
 	output_box = TextEdit.new()
 	output_box.editable = false
+	output_box.custom_minimum_size = Vector2(0, 72 if game_mode else 0)
 	output_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	output_box.size_flags_stretch_ratio = 0.7 if game_mode else 1.0
 	output_box.add_theme_font_override("font", SFTheme.code_font())
 	side.add_child(output_box)
 
 	side.add_child(_caption("エラー"))
 	error_view = RichTextLabel.new()
-	error_view.custom_minimum_size = Vector2(0, 160)
+	error_view.custom_minimum_size = Vector2(0, 120 if game_mode else 160)
 	error_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	error_view.selection_enabled = true
 	error_view.add_theme_stylebox_override("normal", SFTheme.box(Color(SFTheme.BG, 0.92), SFTheme.ACCENT_DIM))
@@ -783,6 +1206,8 @@ static func build_highlighter(cfg: Dictionary) -> CodeHighlighter:
 
 
 func _on_back_pressed() -> void:
+	if game_session != null:
+		stop_game(false, true)
 	if is_dirty:
 		save_code()
 	back_requested.emit()

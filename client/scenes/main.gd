@@ -83,6 +83,8 @@ func show_course(genre: Dictionary) -> void:
 			button.disabled = lesson.is_empty()
 			column.add_child(button)
 	column.add_child(_spacer(16))
+	if content.has_genre_config(str(genre.get("id", ""))):
+		column.add_child(_button("ゲームを動かす", show_game.bind(genre)))
 	column.add_child(_button("自由に書く", show_editor.bind(genre)))
 	column.add_child(_button("戻る", func() -> void: show_genre_select(selected_language)))
 
@@ -97,14 +99,19 @@ func show_lesson(lesson_id: String) -> void:
 
 ## 自由に書く（レッスンなし）。
 func show_editor(genre: Dictionary) -> void:
-	_open_editor(genre, {})
+	_open_editor(genre, {}, false)
 
 
-func _open_editor(genre: Dictionary, lesson: Dictionary) -> void:
+## ゲームを動かす（ゲームモードのエディタ）。
+func show_game(genre: Dictionary) -> void:
+	_open_editor(genre, {}, true)
+
+
+func _open_editor(genre: Dictionary, lesson: Dictionary, is_game: bool = false) -> void:
 	selected_genre = genre
 	_clear_screen("editor")
 	var screen := EditorScreen.new()
-	screen.setup(content, selected_language, genre, project_root, lesson)
+	screen.setup(content, selected_language, genre, project_root, lesson, is_game)
 	screen.back_requested.connect(func() -> void: show_course(selected_genre))
 	_screen_root.add_child(screen)
 

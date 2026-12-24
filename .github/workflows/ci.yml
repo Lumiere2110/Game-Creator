@@ -53,3 +53,37 @@ jobs:
             echo "::error::Godot reported script errors"; exit 1
           fi
           grep -q "GC_TESTS_PASSED" test.log
+
+  godot-windows:
+    name: Godot (headless, windows)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    env:
+      GODOT_VERSION: 4.8-stable
+      GC_PYTHON: python  # エディタのテストで実際にランナーを動かす
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Download Godot ${{ env.GODOT_VERSION }}
+        run: |
+          curl -fsSL -o godot.zip \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_win64.exe.zip"
+          python -m zipfile -e godot.zip "$RUNNER_TEMP/godot"
+      - name: Import project
+        run: |
+          "$RUNNER_TEMP/godot/Godot_v${GODOT_VERSION}_win64_console.exe" --headless --path client --import 2>&1 | tee import.log
+          if grep -qE "SCRIPT ERROR|Parse Error|ERROR:" import.log; then
+            echo "::error::Godot reported errors while importing"; exit 1
+          fi
+      - name: Run tests
+        run: |
+          "$RUNNER_TEMP/godot/Godot_v${GODOT_VERSION}_win64_console.exe" --headless --path client --script res://tests/run_tests.gd 2>&1 | tee test.log
+          if grep -qE "SCRIPT ERROR|Parse Error" test.log; then
+            echo "::error::Godot reported script errors"; exit 1
+          fi
+          grep -q "GC_TESTS_PASSED" test.log
