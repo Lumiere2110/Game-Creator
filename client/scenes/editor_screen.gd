@@ -10,6 +10,7 @@ extends Control
 
 signal back_requested
 signal run_finished(result: Dictionary)
+signal practice_finished(result: Dictionary)
 
 const ERROR_LINE_COLOR := Color(1.0, 0.36, 0.48, 0.22)
 ## この文字数以上の単語を打つと補完の候補を出す。
@@ -52,6 +53,8 @@ var hints_shown := 0
 var answer_shown := false
 ## 直した後に類似問題を出すエラー（解説の項目）。なければ空。
 var practice_offer: Dictionary = {}
+## 直近に閉じた類似問題の結果（段階6の進捗保存へ渡す用）。
+var last_practice_result: Dictionary = {}
 ## エラー名ごとに、何問目の類似問題を出したか。
 var _practice_counts: Dictionary = {}
 
@@ -104,6 +107,8 @@ func _notification(what: int) -> void:
 
 
 func _shortcut_input(event: InputEvent) -> void:
+	if practice_panel != null:
+		return
 	var key := event as InputEventKey
 	if key == null or not key.pressed or key.echo:
 		return
@@ -138,7 +143,7 @@ func grade_code() -> void:
 
 
 func _start(request: Dictionary, message: String) -> void:
-	if is_running:
+	if is_running or practice_panel != null:
 		return
 	request["code"] = editor.text
 	save_code()
@@ -147,6 +152,9 @@ func _start(request: Dictionary, message: String) -> void:
 	run_button.disabled = true
 	if grade_button != null:
 		grade_button.disabled = true
+	hint_button.disabled = true
+	answer_button.disabled = true
+	practice_button.disabled = true
 	status_label.text = message
 	output_box.text = ""
 	error_view.clear()
@@ -239,7 +247,7 @@ func show_grade_result(result: Dictionary) -> void:
 
 ## エラーを表示する。ヒントは0個から始め、「ヒントを見る」で1つずつ増やす。
 func show_error(error: Dictionary) -> void:
-	var same: bool = current_error.get("name") == error.get("name") and current_error.get("message") == error.get("message")
+	var same := _same_error(current_error, error)
 	current_error = error
 	current_help = error_help.resolve(error)
 	if not same:  # 同じエラーが続くときは、見たヒントをそのまま残す
@@ -251,10 +259,26 @@ func show_error(error: Dictionary) -> void:
 	_render_error()
 
 
+static func _same_error(a: Dictionary, b: Dictionary) -> bool:
+	if a.is_empty() or b.is_empty():
+		return false
+	if str(a.get("name", "")) != str(b.get("name", "")):
+		return false
+	if str(a.get("message", "")) != str(b.get("message", "")):
+		return false
+	var line_a: Variant = a.get("line")
+	var line_b: Variant = b.get("line")
+	if line_a == null or line_b == null:
+		return line_a == null and line_b == null
+	return int(line_a) == int(line_b)
+
+
 ## エラーがないことを表示する。直前にエラーが出ていて類似問題があるなら、挑戦できるようにする。
 func show_no_error(message: String = "エラーはありません。") -> void:
 	if not current_help.is_empty() and not current_help.get("practice", []).is_empty():
 		practice_offer = current_help
+	else:
+		practice_offer = {}
 	current_error = {}
 	current_help = {}
 	hints_shown = 0
@@ -273,6 +297,8 @@ func show_no_error(message: String = "エラーはありません。") -> void:
 
 
 func show_next_hint() -> void:
+	if is_running:
+		return
 	var hints: PackedStringArray = current_help.get("hints", PackedStringArray())
 	if hints_shown < hints.size():
 		hints_shown += 1
@@ -280,6 +306,8 @@ func show_next_hint() -> void:
 
 
 func show_answer() -> void:
+	if is_running:
+		return
 	if can_show_answer():
 		answer_shown = true
 		_render_error()
@@ -306,9 +334,10 @@ func _render_error() -> void:
 	error_view.add_text("■ %s" % str(help.get("title", "")))
 	error_view.pop()
 	error_view.add_text("\n" + str(help.get("meaning", "")))
-	if not help.get("python_error", true):
+	var note := _non_python_error_note(current_error, help)
+	if note != "":
 		error_view.push_color(SFTheme.WARN)
-		error_view.add_text("\n（これは Python のエラーではなく、このゲームの制限です）")
+		error_view.add_text("\n" + note)
 		error_view.pop()
 	var hints: PackedStringArray = help.get("hints", PackedStringArray())
 	for i in hints_shown:
@@ -335,40 +364,74 @@ func _render_error() -> void:
 	_update_help_buttons()
 
 
+## Python 自体のエラーではないときの補足文。meaning に同趣旨の記述がある場合は重複・矛盾を避けて省略する。
+static func _non_python_error_note(error: Dictionary, help: Dictionary) -> String:
+	if bool(help.get("python_error", true)):
+		return ""
+	var meaning := str(help.get("meaning", ""))
+	var kind := str(error.get("kind", ""))
+	if kind == "":
+		kind = str(help.get("kind", ""))
+	match kind:
+		"grading":
+			if "Python のエラー" in meaning or "採点" in meaning:
+				return ""
+			return "（これは Python のエラーではなく、課題の採点チェックです）"
+		"limit", "sandbox":
+			if "Python のエラー" in meaning or "このゲームの制限" in meaning:
+				return ""
+			return "（これは Python のエラーではなく、このゲームの制限です）"
+		"crash":
+			if "実行のしくみ" in meaning:
+				return ""
+			return "（これはプレイヤーのコードではなく、実行のしくみ側の問題です）"
+		_:
+			return ""
+
+
 func _update_help_buttons() -> void:
 	var hints: PackedStringArray = current_help.get("hints", PackedStringArray())
 	hint_button.visible = not current_help.is_empty()
-	hint_button.disabled = hints_shown >= hints.size()
+	hint_button.disabled = is_running or hints_shown >= hints.size()
 	hint_button.text = "ヒントを見る（%d / %d）" % [mini(hints_shown + 1, hints.size()), hints.size()] \
 		if hints_shown < hints.size() else "ヒントはここまで"
 	answer_button.visible = not current_help.is_empty() and str(current_help.get("cause", "")) != ""
-	answer_button.disabled = not can_show_answer() or answer_shown
+	answer_button.disabled = is_running or not can_show_answer() or answer_shown
 	answer_button.tooltip_text = "" if can_show_answer() else "ヒントをすべて見ると、原因と直し方を見られます"
 	practice_button.visible = not practice_offer.is_empty()
+	practice_button.disabled = is_running
 
 
 ## 類似問題を開く。同じエラーの問題を順番に出す。
 func open_practice() -> void:
-	if practice_offer.is_empty():
+	if is_running or practice_offer.is_empty():
 		return
 	var items: Array = practice_offer.get("practice", [])
+	if items.is_empty():
+		return
 	var error_name := str(practice_offer.get("name", ""))
 	var count: int = _practice_counts.get(error_name, 0)
 	_practice_counts[error_name] = count + 1
 	if practice_panel != null:
 		practice_panel.queue_free()
 	practice_panel = PracticePanel.new()
-	practice_panel.setup(practice_offer, items[count % items.size()], build_highlighter(config))
+	var selected_item: Dictionary = items[count % items.size()]
+	practice_panel.setup(practice_offer, selected_item, build_highlighter(config))
 	practice_panel.closed.connect(_on_practice_closed)
 	add_child(practice_panel)
 	practice_offer = {}
 	_update_help_buttons()
 
 
-func _on_practice_closed() -> void:
+func _on_practice_closed(result: Dictionary = {}) -> void:
+	var final_result: Dictionary = result
+	if final_result.is_empty() and practice_panel != null:
+		final_result = practice_panel.get_result()
+	last_practice_result = final_result
 	if practice_panel != null:
 		practice_panel.queue_free()
 		practice_panel = null
+	practice_finished.emit(final_result)
 	editor.grab_focus()
 
 

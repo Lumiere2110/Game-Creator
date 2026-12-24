@@ -6,7 +6,9 @@ extends Control
 ## 2. その行をどう直すか、選択肢から選ぶ
 ## 問題と答えは errors.json の practice にあり、検証ツールで「正解の選択肢だけで直る」ことを確かめてある。
 
-signal closed
+signal closed(result: Dictionary)
+
+const ERROR_LINE_COLOR := Color(1.0, 0.36, 0.48, 0.22)
 
 var entry: Dictionary = {}
 var item: Dictionary = {}
@@ -15,6 +17,8 @@ var mistakes := 0
 ## 1回も間違えずに正解したか。
 var solved_first_try := false
 
+var scroll_container: ScrollContainer
+var intro_label: Label
 var code_view: CodeEdit
 var question_label: Label
 var feedback_label: Label
@@ -35,9 +39,30 @@ func fix_line() -> int:
 	return int(item.get("fix_line", 0))
 
 
+## 現在の結果（理解度の記録へ渡す用）。
+func get_result() -> Dictionary:
+	return {
+		"error_name": str(entry.get("name", "")),
+		"cleared": step == 3,
+		"solved_first_try": solved_first_try,
+		"mistakes": mistakes,
+		"step": step,
+	}
+
+
+## 結果を添えてパネルを閉じる。
+func close() -> void:
+	closed.emit(get_result())
+
+
+## 選択肢のボタン表示用。タブ文字は空白と見分けにくいため [Tab] で可視化する。
+static func format_choice_text(choice: String) -> String:
+	return choice.replace("\t", "[Tab]")
+
+
 ## 行を選ぶ（1 から数える）。正しければ直し方の選択に進む。
 func choose_line(line_number: int) -> bool:
-	if step != 1:
+	if step != 1 or line_number < 1 or line_number > line_buttons.size():
 		return false
 	if line_number == fix_line():
 		step = 2
@@ -57,7 +82,9 @@ func choose_line(line_number: int) -> bool:
 
 ## 直し方を選ぶ（choices の番号）。
 func choose_fix(index: int) -> bool:
-	if step != 2:
+	if step != 2 or index < 0 or index >= choice_buttons.size():
+		return false
+	if choice_buttons[index].disabled:
 		return false
 	if index == int(item.get("answer", -1)):
 		step = 3
@@ -82,9 +109,21 @@ func _build(highlighter: SyntaxHighlighter) -> void:
 	shade.color = Color(0, 0, 0, 0.6)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(shade)
+	scroll_container = ScrollContainer.new()
+	scroll_container.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	scroll_container.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll_container.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	add_child(scroll_container)
+	var margin := MarginContainer.new()
+	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	for edge in ["left", "right", "top", "bottom"]:
+		margin.add_theme_constant_override("margin_" + edge, 24)
+	scroll_container.add_child(margin)
 	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(center)
+	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	margin.add_child(center)
 	var panel := PanelContainer.new()
 	panel.custom_minimum_size = Vector2(760, 0)
 	center.add_child(panel)
@@ -97,22 +136,42 @@ func _build(highlighter: SyntaxHighlighter) -> void:
 	title.add_theme_font_size_override("font_size", 22)
 	title.add_theme_color_override("font_color", SFTheme.ACCENT)
 	column.add_child(title)
-	var intro := Label.new()
-	intro.text = "このコードを実行すると %s になります。" % str(entry.get("name", ""))
+	intro_label = Label.new()
+	intro_label.text = "このコードを実行すると %s になります。" % str(entry.get("name", ""))
+	var err_line: Variant = item.get("error_line")
+	if err_line != null:
+		intro_label.text += "（%d 行目でエラーが表示されます）" % int(err_line)
 	if item.has("stdin"):
-		intro.text += "（入力：%s）" % str(item.stdin).strip_edges().replace("\n", " ⏎ ")
-	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	column.add_child(intro)
+		intro_label.text += "（入力：%s）" % str(item.get("stdin", "")).strip_edges().replace("\n", " ⏎ ")
+	intro_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(intro_label)
+
+	var choices: Array = item.get("choices", [])
+	var code_text := str(item.get("code", "")).strip_edges(false, true)
+	var has_tabs := "\t" in code_text
+	if not has_tabs:
+		for choice in choices:
+			if "\t" in str(choice):
+				has_tabs = true
+				break
+	if has_tabs:
+		intro_label.text += "\n※ タブ文字はコードでは記号、選択肢では [Tab] で表示しています。"
 
 	code_view = CodeEdit.new()
-	code_view.text = str(item.get("code", "")).strip_edges(false, true)
+	code_view.text = code_text
 	code_view.editable = false
 	code_view.gutters_draw_line_numbers = true
-	code_view.custom_minimum_size = Vector2(0, 40 + 26 * code_view.get_line_count())
+	code_view.draw_tabs = true
+	code_view.draw_spaces = has_tabs
+	code_view.custom_minimum_size = Vector2(0, mini(40 + 26 * code_view.get_line_count(), 260))
 	code_view.add_theme_font_override("font", SFTheme.code_font())
 	code_view.add_theme_font_size_override("font_size", 18)
 	if highlighter != null:
 		code_view.syntax_highlighter = highlighter
+	if err_line != null:
+		var err_index := int(err_line) - 1
+		if err_index >= 0 and err_index < code_view.get_line_count():
+			code_view.set_line_background_color(err_index, ERROR_LINE_COLOR)
 	column.add_child(code_view)
 
 	question_label = Label.new()
@@ -132,9 +191,8 @@ func _build(highlighter: SyntaxHighlighter) -> void:
 	_choices_box = VBoxContainer.new()
 	_choices_box.visible = false
 	column.add_child(_choices_box)
-	var choices: Array = item.get("choices", [])
 	for i in choices.size():
-		var button := _button(str(choices[i]))
+		var button := _button(format_choice_text(str(choices[i])))
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		button.add_theme_font_override("font", SFTheme.code_font())
 		button.pressed.connect(choose_fix.bind(i))
@@ -145,7 +203,7 @@ func _build(highlighter: SyntaxHighlighter) -> void:
 	feedback_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(feedback_label)
 	_close_button = _button("あとでやる")
-	_close_button.pressed.connect(func() -> void: closed.emit())
+	_close_button.pressed.connect(close)
 	column.add_child(_close_button)
 
 
