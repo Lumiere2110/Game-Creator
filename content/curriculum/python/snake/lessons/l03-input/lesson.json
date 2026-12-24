@@ -32,6 +32,7 @@
   },
   "quiz": [
     {
+      "id": "q1-output",
       "type": "predict_output",
       "question": "このプログラムの実行結果は？",
       "code": "a = \"2\"\nb = \"3\"\nprint(a + b)\nprint(int(a) + int(b))\n",
@@ -39,12 +40,47 @@
       "explanation": "文字列どうしの + はつなげる操作なので 23 になり、int() で整数に変えてから + すると足し算で 5 になります。"
     },
     {
+      "id": "q2-choice",
       "type": "choice",
       "question": "int(\"7\") + 1 の結果は？",
       "choices": ["71", "8", "エラーになる", "7"],
       "answer": 1,
       "verify_code": "print(int(\"7\") + 1)\n",
       "explanation": "int(\"7\") は整数の 7 になるので、7 + 1 で 8 です。"
+    },
+    {
+      "id": "q3-error",
+      "type": "error_cause",
+      "question": "このコードに 5 を入力して実行すると TypeError になります。原因として正しいものはどれ？",
+      "code": "n = input()\nprint(n + 1)\n",
+      "stdin": "5\n",
+      "expected_error": "TypeError",
+      "expected_line": 2,
+      "show_error_name": true,
+      "choices": [
+        "input() が返す文字列と整数 1 を + で足そうとしている",
+        "変数 n に値を入れる前に使っている",
+        "print() のかっこが閉じていない",
+        "入力が空で読み込めない"
+      ],
+      "answer": 0,
+      "verify_fix": "n = int(input())\nprint(n + 1)\n",
+      "expect_output": "5\n6\n",
+      "explanation": "input() は数字を入力しても常に文字列（str）を返します。整数と足し算する前に int() で整数に変える必要があります。"
+    },
+    {
+      "id": "q4-reorder",
+      "type": "reorder",
+      "question": "入力された数を2倍にして出力するように、3行を正しい順に並べよう。",
+      "lines": [
+        "n = int(input())",
+        "n = n * 2",
+        "print(n)"
+      ],
+      "initial_order": [2, 0, 1],
+      "stdin": "5\n",
+      "expect_output": "5\n10\n",
+      "explanation": "先に input() で受け取って int() で整数に変え、次に n * 2 で2倍し、最後に print(n) で出力します。"
     }
   ]
 }

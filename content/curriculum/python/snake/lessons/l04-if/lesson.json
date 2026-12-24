@@ -41,6 +41,7 @@
   },
   "quiz": [
     {
+      "id": "q1-output",
       "type": "predict_output",
       "question": "このプログラムの実行結果は？",
       "code": "x = 7\nif x > 5:\n    print(\"A\")\nelif x > 3:\n    print(\"B\")\nelse:\n    print(\"C\")\n",
@@ -48,12 +49,43 @@
       "explanation": "条件は上から順に調べ、最初に True になったところだけを実行します。x > 3 も True ですが、その前の x > 5 が True なので B は出ません。"
     },
     {
+      "id": "q2-choice",
       "type": "choice",
       "question": "次の4つの x のうち、0 <= x < 10 が True になるのはどれ？",
       "choices": ["10", "-1", "0", "11"],
       "answer": 2,
       "verify_code": "for x in [10, -1, 0, 11]:\n    if 0 <= x < 10:\n        print(x)\n",
       "explanation": "0 <= x なので 0 は含み、x < 10 なので 10 は含みません。"
+    },
+    {
+      "id": "q3-fill",
+      "type": "fill_blank",
+      "question": "幅 20 の盤面で、x = 20 が盤面の外（False）になるように、空欄に入る比較演算子を選ぼう。",
+      "code": "x = 20\nprint(x ___ 20)\n",
+      "blank": "___",
+      "choices": ["<", "<=", "==", ">="],
+      "answer": 0,
+      "expect_output": "False\n",
+      "explanation": "幅 20 の盤面の x は 0〜19 なので、20 は外になります。x < 20 なら 20 < 20 が False になります。<=、==、>= はすべて True になります。"
+    },
+    {
+      "id": "q4-error",
+      "type": "error_cause",
+      "question": "このコードを実行すると SyntaxError になります。原因として正しいものはどれ？",
+      "code": "x = 5\nif x = 5:\n    print(\"OK\")\n",
+      "expected_error": "SyntaxError",
+      "expected_line": 2,
+      "show_error_name": true,
+      "choices": [
+        "条件の中で等しいか比べる == ではなく、代入の = を書いている",
+        "print(\"OK\") の字下げが多すぎる",
+        "x = 5 の後ろに : が足りない",
+        "5 を引用符で囲んでいない"
+      ],
+      "answer": 0,
+      "verify_fix": "x = 5\nif x == 5:\n    print(\"OK\")\n",
+      "expect_output": "OK\n",
+      "explanation": "等しいか比べるときは == を使います。= は変数に値を入れる代入の記号なので、if の条件に書くと SyntaxError になります。"
     }
   ]
 }

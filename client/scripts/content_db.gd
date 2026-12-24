@@ -182,3 +182,58 @@ static func is_safe_relative_path(rel_path: String) -> bool:
 
 func _genre_dir(genre_id: String) -> String:
 	return root_dir.path_join("genres").path_join(genre_id)
+
+
+## レッスン内のクイズを id で探す。なければ空の辞書。
+func find_lesson_quiz(language_id: String, genre_id: String, lesson_id: String, quiz_id: String) -> Dictionary:
+	if not ProjectStore.is_safe_name(quiz_id):
+		return {}
+	var lesson: Dictionary = get_lesson(language_id, genre_id, lesson_id)
+	if lesson.is_empty():
+		return {}
+	var quiz_var: Variant = lesson.get("quiz", [])
+	if not (quiz_var is Array):
+		return {}
+	var quiz_list: Array = quiz_var
+	for item_var: Variant in quiz_list:
+		if item_var is Dictionary:
+			var item: Dictionary = item_var
+			if str(item.get("id", "")) == quiz_id:
+				return item
+	return {}
+
+
+## エラー解説の項目をエラー名で探す。なければ空の辞書。
+func find_error_entry(language_id: String, error_name: String) -> Dictionary:
+	if not (ProjectStore.is_safe_name(language_id) and ProjectStore.is_safe_name(error_name)):
+		return {}
+	var error_catalog: Dictionary = get_error_catalog(language_id)
+	var errors_var: Variant = error_catalog.get("errors", [])
+	if not (errors_var is Array):
+		return {}
+	var errors_list: Array = errors_var
+	for entry_var: Variant in errors_list:
+		if entry_var is Dictionary:
+			var entry: Dictionary = entry_var
+			if str(entry.get("name", "")) == error_name:
+				return entry
+	return {}
+
+
+## エラーの類似問題をエラー名と practice id で探す。なければ空の辞書。
+func find_error_practice(language_id: String, error_name: String, practice_id: String) -> Dictionary:
+	if not ProjectStore.is_safe_name(practice_id):
+		return {}
+	var entry: Dictionary = find_error_entry(language_id, error_name)
+	if entry.is_empty():
+		return {}
+	var practice_var: Variant = entry.get("practice", [])
+	if not (practice_var is Array):
+		return {}
+	var practice_list: Array = practice_var
+	for item_var: Variant in practice_list:
+		if item_var is Dictionary:
+			var item: Dictionary = item_var
+			if str(item.get("id", "")) == practice_id:
+				return item
+	return {}

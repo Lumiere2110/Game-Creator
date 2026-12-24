@@ -27,6 +27,8 @@ func _run() -> void:
 	_test_genre_content()
 	await _test_game_runner_session()
 	await _test_game_editor_screen()
+	var progress_core_script: GDScript = load("res://tests/test_progress_core.gd")
+	progress_core_script.run_all(_check)
 	print("%d 件中 %d 件失敗" % [_count, _failures])
 	if _failures == 0:
 		print("GC_TESTS_PASSED")

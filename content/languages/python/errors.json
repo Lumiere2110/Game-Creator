@@ -92,6 +92,7 @@
       ],
       "practice": [
         {
+          "id": "p1-for-colon",
           "code": "for i in range(3)\n    print(i)\n",
           "fix_line": 1,
           "choices": [
@@ -106,6 +107,7 @@
           "error_line": 1
         },
         {
+          "id": "p2-close-paren",
           "code": "x = 3\nif x == 3:\n    print('three'\n",
           "fix_line": 3,
           "choices": [
@@ -198,6 +200,7 @@
       ],
       "practice": [
         {
+          "id": "p1-def-indent",
           "code": "def greet():\nprint('hi')\n\ngreet()\n",
           "fix_line": 2,
           "choices": [
@@ -212,6 +215,7 @@
           "error_line": 2
         },
         {
+          "id": "p2-unexpected-indent",
           "code": "score = 10\n  print(score)\n",
           "fix_line": 2,
           "choices": [
@@ -253,6 +257,7 @@
       ],
       "practice": [
         {
+          "id": "p1-mixed-tab",
           "code": "if True:\n    x = 1\n\ty = 2\n    print(x + y)\n",
           "fix_line": 3,
           "choices": [
@@ -314,6 +319,7 @@
       ],
       "practice": [
         {
+          "id": "p1-width",
           "code": "width = 20\nprint(widht * 2)\n",
           "fix_line": 2,
           "choices": [
@@ -328,6 +334,7 @@
           "error_line": 2
         },
         {
+          "id": "p2-quote-string",
           "code": "print(START)\n",
           "fix_line": 1,
           "choices": [
@@ -388,6 +395,7 @@
       ],
       "practice": [
         {
+          "id": "p1-local-score",
           "code": "score = 10\ndef next_score(s):\n    score = score + 1\n    return score\n\nprint(next_score(score))\n",
           "fix_line": 3,
           "choices": [
@@ -525,6 +533,7 @@
       ],
       "practice": [
         {
+          "id": "p1-concat-str",
           "code": "score = 30\nprint('SCORE: ' + score)\n",
           "fix_line": 2,
           "choices": [
@@ -539,6 +548,7 @@
           "error_line": 2
         },
         {
+          "id": "p2-input-int",
           "code": "a = input()\nprint(a * 2 + 1)\n",
           "fix_line": 1,
           "choices": [
@@ -554,6 +564,7 @@
           "stdin": "3\n"
         },
         {
+          "id": "p3-missing-arg",
           "code": "def area(w, h):\n    return w * h\n\nprint(area(3))\n",
           "fix_line": 4,
           "choices": [
@@ -618,6 +629,7 @@
       ],
       "practice": [
         {
+          "id": "p1-int-literal",
           "code": "n = int('ten')\nprint(n + 1)\n",
           "fix_line": 1,
           "choices": [
@@ -714,6 +726,7 @@
       ],
       "practice": [
         {
+          "id": "p1-zero-count",
           "code": "count = 0\ntotal = 50\nif count > 0:\n    print(total / count)\nelse:\n    print(total / count)\n",
           "fix_line": 6,
           "choices": [
@@ -796,6 +809,7 @@
       ],
       "practice": [
         {
+          "id": "p1-last-index",
           "code": "body = [(5, 5), (4, 5), (3, 5)]\nprint(body[3])\n",
           "fix_line": 2,
           "choices": [
@@ -810,6 +824,7 @@
           "error_line": 2
         },
         {
+          "id": "p2-range-len",
           "code": "items = ['a', 'b', 'c']\nfor i in range(len(items) + 1):\n    print(items[i])\n",
           "fix_line": 2,
           "choices": [
@@ -866,6 +881,7 @@
       ],
       "practice": [
         {
+          "id": "p1-key-case",
           "code": "moves = {'up': (0, -1), 'down': (0, 1)}\nprint(moves['Up'])\n",
           "fix_line": 2,
           "choices": [
@@ -937,6 +953,7 @@
       ],
       "practice": [
         {
+          "id": "p1-list-append",
           "code": "body = [(5, 5)]\nbody.push((4, 5))\nprint(len(body))\n",
           "fix_line": 2,
           "choices": [
@@ -986,6 +1003,7 @@
       ],
       "practice": [
         {
+          "id": "p1-extra-input",
           "code": "x = int(input())\ny = int(input())\nz = int(input())\nprint(x + y)\n",
           "fix_line": 3,
           "choices": [
@@ -1036,6 +1054,7 @@
       ],
       "practice": [
         {
+          "id": "p1-base-case",
           "code": "def count_down(n):\n    print(n)\n    count_down(n - 1)\n\ncount_down(3)\n",
           "fix_line": 3,
           "choices": [
@@ -1114,6 +1133,7 @@
       ],
       "practice": [
         {
+          "id": "p1-decrement-loop",
           "code": "count = 0\nn = 10\nwhile n > 0:\n    count = count + 1\nprint(count)\n",
           "fix_line": 4,
           "choices": [
@@ -1182,6 +1202,7 @@
       ],
       "practice": [
         {
+          "id": "p1-stop-print-loop",
           "code": "n = 3\nwhile n > 0:\n    print('GO!' * 100)\n",
           "fix_line": 3,
           "choices": [
@@ -1292,6 +1313,7 @@
       ],
       "practice": [
         {
+          "id": "p1-func-typo",
           "code": "# 課題：2倍を返す関数 double(x) を作る\ndef doubel(x):\n    return x * 2\n",
           "fix_line": 2,
           "choices": [

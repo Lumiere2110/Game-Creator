@@ -28,6 +28,7 @@
   },
   "quiz": [
     {
+      "id": "q1-output",
       "type": "predict_output",
       "question": "このプログラムの実行結果は？",
       "code": "x = 10\nx = x + 4\nprint(x // 4, x % 4)\n",
@@ -35,12 +36,37 @@
       "explanation": "x は 14 になります。14 // 4 は 3（小数点以下を切り捨て）、14 % 4 は 2（あまり）です。"
     },
     {
+      "id": "q2-choice",
       "type": "choice",
       "question": "print(8 / 2) の実行結果は？",
       "choices": ["4", "4.0", "4.5", "8/2"],
       "answer": 1,
       "verify_code": "print(8 / 2)\n",
       "explanation": "/ の結果は、割り切れても小数（float）になるので 4.0 です。整数どうしの割り算で整数がほしいときは // を使います。"
+    },
+    {
+      "id": "q3-fill",
+      "type": "fill_blank",
+      "question": "7 を 2 で割った商の整数部分（3）を出力するように、空欄に入る記号を選ぼう。",
+      "code": "print(7 ___ 2)\n",
+      "blank": "___",
+      "choices": ["//", "/", "%", "*"],
+      "answer": 0,
+      "expect_output": "3\n",
+      "explanation": "// は小数点以下を切り捨てた整数を返す割り算なので 3 になります。/ は 3.5、% はあまりの 1、* は掛け算の 14 になります。"
+    },
+    {
+      "id": "q4-reorder",
+      "type": "reorder",
+      "question": "score に 10 を入れ、5 を足して 15 を出力するように、3行を正しい順に並べよう。",
+      "lines": [
+        "score = 10",
+        "score = score + 5",
+        "print(score)"
+      ],
+      "initial_order": [1, 2, 0],
+      "expect_output": "15\n",
+      "explanation": "最初に score = 10 で値を入れてから、score = score + 5 で 15 に更新し、最後に print(score) で出力します。"
     }
   ]
 }

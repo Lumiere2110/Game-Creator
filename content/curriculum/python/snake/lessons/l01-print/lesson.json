@@ -28,6 +28,7 @@
   },
   "quiz": [
     {
+      "id": "q1-output",
       "type": "predict_output",
       "question": "このプログラムの実行結果は？",
       "code": "print(\"HP\", 3)\nprint(\"END\")\n",
@@ -35,12 +36,45 @@
       "explanation": "カンマで区切ったものは空白1つをはさんで並び、print() ごとに改行が入ります。"
     },
     {
+      "id": "q2-choice",
       "type": "choice",
       "question": "print(\"A\", \"B\") の実行結果は？",
       "choices": ["AB", "A B", "A,B", "\"A\" \"B\""],
       "answer": 1,
       "verify_code": "print(\"A\", \"B\")\n",
       "explanation": "カンマで区切ると、間に空白が1つ入ります。引用符は出力されません。"
+    },
+    {
+      "id": "q3-error",
+      "type": "error_cause",
+      "question": "このコードを実行すると NameError になります。原因として正しいものはどれ？",
+      "code": "print(START)\n",
+      "expected_error": "NameError",
+      "expected_line": 1,
+      "show_error_name": true,
+      "choices": [
+        "文字列の START を引用符で囲んでいないため、未定義の名前として扱われた",
+        "print のつづりが間違っている",
+        "行の最後にセミコロンがない",
+        "大文字の文字は print() で表示できない"
+      ],
+      "answer": 0,
+      "verify_fix": "print(\"START\")\n",
+      "expect_output": "START\n",
+      "explanation": "文字列は \"START\" や 'START' のように引用符で囲みます。囲まないと変数などの名前として探され、見つからないため NameError になります。"
+    },
+    {
+      "id": "q4-reorder",
+      "type": "reorder",
+      "question": "1行目に READY、2行目に GO、3行目に WIN と順に出力するように、3行を正しい順に並べよう。",
+      "lines": [
+        "print(\"READY\")",
+        "print(\"GO\")",
+        "print(\"WIN\")"
+      ],
+      "initial_order": [2, 0, 1],
+      "expect_output": "READY\nGO\nWIN\n",
+      "explanation": "Python のプログラムは上の行から順番に実行されます。READY、GO、WIN の順に出すには、print() もその順に並べます。"
     }
   ]
 }

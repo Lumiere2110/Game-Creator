@@ -190,6 +190,7 @@ class BrokenContentTest(unittest.TestCase):
     def test_choice_verify_code_uses_stdin(self):
         lesson = self.content.lesson()
         lesson["quiz"].append({
+            "id": "q-stdin-choice",
             "type": "choice",
             "question": "入力に 5 を入れたときの出力は？",
             "choices": ["5\n6", "5\n5"],
@@ -197,6 +198,196 @@ class BrokenContentTest(unittest.TestCase):
             "stdin": "5\n",
             "verify_code": "n = int(input())\nprint(n + 1)\n",
             "explanation": "input() で 5 を読み、n + 1 で 6 が出ます。",
+        })
+        self.content.save(lesson)
+        self.assertEqual(self.content.errors(), [])
+
+    def test_quiz_missing_id(self):
+        lesson = self.content.lesson()
+        del lesson["quiz"][0]["id"]
+        self.content.save(lesson)
+        self.assertFinds("必要な項目がありません: id")
+
+    def test_quiz_duplicate_id(self):
+        lesson = self.content.lesson()
+        lesson["quiz"][1]["id"] = lesson["quiz"][0]["id"]
+        self.content.save(lesson)
+        self.assertFinds("クイズの id が重複しています")
+
+    def test_quiz_invalid_id(self):
+        lesson = self.content.lesson()
+        lesson["quiz"][0]["id"] = "q1/bad"
+        self.content.save(lesson)
+        self.assertFinds("英数字・ハイフン・アンダースコア")
+
+    def _sample_fill_blank(self) -> dict:
+        return {
+            "id": "q-fill-test",
+            "type": "fill_blank",
+            "question": "3 を出力するように空欄を選ぼう。",
+            "code": "print(7 ___ 2)\n",
+            "blank": "___",
+            "choices": ["//", "/", "%"],
+            "answer": 0,
+            "expect_output": "3\n",
+            "explanation": "// は小数点以下を切り捨てます。",
+        }
+
+    def test_fill_blank_valid(self):
+        lesson = self.content.lesson()
+        lesson["quiz"].append(self._sample_fill_blank())
+        self.content.save(lesson)
+        self.assertEqual(self.content.errors(), [])
+
+    def test_fill_blank_missing_blank(self):
+        lesson = self.content.lesson()
+        item = self._sample_fill_blank()
+        item["code"] = "print(7 // 2)\n"
+        lesson["quiz"].append(item)
+        self.content.save(lesson)
+        self.assertFinds("ちょうど1回")
+
+    def test_fill_blank_two_blanks(self):
+        lesson = self.content.lesson()
+        item = self._sample_fill_blank()
+        item["code"] = "print(7 ___ 2 ___ 1)\n"
+        lesson["quiz"].append(item)
+        self.content.save(lesson)
+        self.assertFinds("ちょうど1回")
+
+    def test_fill_blank_wrong_answer(self):
+        lesson = self.content.lesson()
+        item = self._sample_fill_blank()
+        item["answer"] = 1
+        lesson["quiz"].append(item)
+        self.content.save(lesson)
+        self.assertFinds("正解の選択肢")
+
+    def test_fill_blank_two_correct_choices(self):
+        lesson = self.content.lesson()
+        item = self._sample_fill_blank()
+        item["code"] = "print(6 ___ 2)\n"
+        item["choices"] = ["//", "// 1 //", "%"]
+        lesson["quiz"].append(item)
+        self.content.save(lesson)
+        self.assertFinds("間違いのはずの選択肢")
+
+    def test_fill_blank_too_few_choices(self):
+        lesson = self.content.lesson()
+        item = self._sample_fill_blank()
+        item["choices"] = ["//", "/"]
+        lesson["quiz"].append(item)
+        self.content.save(lesson)
+        self.assertFinds("3つ以上")
+
+    def test_fill_blank_check_based(self):
+        lesson = self.content.lesson()
+        lesson["quiz"].append({
+            "id": "q-fill-check",
+            "type": "fill_blank",
+            "question": "2倍を返す関数を完成させよう。",
+            "code": "def double(x):\n    ___ x * 2\n",
+            "choices": ["return", "print", "pass"],
+            "answer": 0,
+            "check": {"call": "double", "args": "4", "expect": "8"},
+            "explanation": "return で値を返します。",
+        })
+        self.content.save(lesson)
+        self.assertEqual(self.content.errors(), [])
+
+    def test_error_cause_wrong_error_name(self):
+        lesson = self.content.lesson()
+        lesson["quiz"][2]["expected_error"] = "SyntaxError"
+        self.content.save(lesson)
+        self.assertFinds("code が SyntaxError ではなく NameError")
+
+    def test_error_cause_wrong_line(self):
+        lesson = self.content.lesson()
+        lesson["quiz"][2]["code"] = "x = 1\nprint(START)\n"
+        lesson["quiz"][2]["expected_line"] = 1
+        self.content.save(lesson)
+        self.assertFinds("エラーの行が違います")
+
+    def test_error_cause_broken_verify_fix(self):
+        lesson = self.content.lesson()
+        lesson["quiz"][2]["verify_fix"] = "print(\"END\")\n"
+        self.content.save(lesson)
+        self.assertFinds("verify_fix で期待どおりになりません")
+
+    def test_error_cause_choice_mismatch_with_expected_error(self):
+        lesson = self.content.lesson()
+        lesson["quiz"][2]["choices"] = ["NameError", "TypeError", "ValueError"]
+        lesson["quiz"][2]["answer"] = 1
+        self.content.save(lesson)
+        self.assertFinds("expected_error (NameError) と正解の選択肢")
+
+    def test_reorder_ambiguous_permutation(self):
+        lesson = self.content.lesson()
+        lesson["quiz"].append({
+            "id": "q-reorder-ambig",
+            "type": "reorder",
+            "question": "並べ替えよう。",
+            "lines": ["a = 1", "b = 2", "print(a + b)"],
+            "initial_order": [2, 0, 1],
+            "expect_output": "3\n",
+            "explanation": "順番非依存な行があると別順列でも正解になる。",
+        })
+        self.content.save(lesson)
+        self.assertFinds("別の並べ順")
+
+    def test_reorder_correct_order_fails(self):
+        lesson = self.content.lesson()
+        lesson["quiz"][3]["expect_output"] = "WRONG\n"
+        self.content.save(lesson)
+        self.assertFinds("正解の順で期待どおりになりません")
+
+    def test_reorder_initial_order_matches_answer(self):
+        lesson = self.content.lesson()
+        lesson["quiz"][3]["initial_order"] = [0, 1, 2]
+        self.content.save(lesson)
+        self.assertFinds("initial_order が正解の順と同じです")
+
+    def test_reorder_initial_order_not_permutation(self):
+        lesson = self.content.lesson()
+        lesson["quiz"][3]["initial_order"] = [0, 0, 1]
+        self.content.save(lesson)
+        self.assertFinds("initial_order は 0〜2 の並べ替えにしてください")
+
+    def test_reorder_too_few_lines(self):
+        lesson = self.content.lesson()
+        lesson["quiz"][3]["lines"] = ["print('A')", "print('B')"]
+        lesson["quiz"][3]["initial_order"] = [1, 0]
+        self.content.save(lesson)
+        self.assertFinds("3〜5 行")
+
+    def test_reorder_too_many_lines(self):
+        lesson = self.content.lesson()
+        lesson["quiz"][3]["lines"] = [f"print({i})" for i in range(6)]
+        lesson["quiz"][3]["initial_order"] = [5, 0, 1, 2, 3, 4]
+        self.content.save(lesson)
+        self.assertFinds("3〜5 行")
+
+    def test_reorder_duplicate_lines(self):
+        lesson = self.content.lesson()
+        lesson["quiz"][3]["lines"] = ["print('A')", "print('A')", "print('B')"]
+        self.content.save(lesson)
+        self.assertFinds("lines に同じ行があります")
+
+    def test_reorder_with_prefix_suffix_and_check(self):
+        lesson = self.content.lesson()
+        lesson["quiz"].append({
+            "id": "q-reorder-check",
+            "type": "reorder",
+            "question": "関数の中身を正しく並べよう。",
+            "prefix": "def calc(x):",
+            "lines": [
+                "    y = x + 1",
+                "    y = y * 2",
+                "    return y",
+            ],
+            "initial_order": [2, 0, 1],
+            "check": {"call": "calc", "args": "3", "expect": "8"},
+            "explanation": "1を足してから2倍して返します。",
         })
         self.content.save(lesson)
         self.assertEqual(self.content.errors(), [])
@@ -334,6 +525,18 @@ class BrokenErrorCatalogTest(unittest.TestCase):
     def test_practice_with_empty_explanation(self):
         self.entry()["practice"][0]["explanation"] = ""
         self.assertFinds("explanation が空です")
+
+    def test_practice_missing_id(self):
+        del self.entry()["practice"][0]["id"]
+        self.assertFinds("必要な項目がありません: id")
+
+    def test_practice_invalid_id(self):
+        self.entry()["practice"][0]["id"] = "bad/id"
+        self.assertFinds("英数字・ハイフン・アンダースコア")
+
+    def test_practice_duplicate_id(self):
+        self.entry()["practice"][1]["id"] = self.entry()["practice"][0]["id"]
+        self.assertFinds("類似問題の id が重複しています")
 
     def test_missing_practice(self):
         self.entry()["practice"] = []

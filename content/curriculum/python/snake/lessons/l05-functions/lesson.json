@@ -33,6 +33,7 @@
   },
   "quiz": [
     {
+      "id": "q1-output",
       "type": "predict_output",
       "question": "このプログラムの実行結果は？",
       "code": "def area(w, h):\n    return w * h\n\nprint(area(3, 4) + 1)\n",
@@ -40,12 +41,37 @@
       "explanation": "area(3, 4) は 12 を返すので、12 + 1 で 13 です。"
     },
     {
+      "id": "q2-choice",
       "type": "choice",
       "question": "return を書いていない関数を呼び出すと、返ってくる値は？",
       "choices": ["0", "空の文字列", "None", "エラーになる"],
       "answer": 2,
       "verify_code": "def f():\n    x = 1\n\nprint(f())\n",
       "explanation": "return を通らずに関数が終わると、None が返ります。"
+    },
+    {
+      "id": "q3-fill",
+      "type": "fill_blank",
+      "question": "渡された数を2倍にして返す関数 double(n) が 10 を出力するように、空欄に入る行を選ぼう。",
+      "code": "def double(n):\n    ___\n\nprint(double(5))\n",
+      "blank": "___",
+      "choices": ["return n * 2", "print(n * 2)", "n = n * 2", "pass"],
+      "answer": 0,
+      "expect_output": "10\n",
+      "explanation": "関数から計算結果を返すには return を使います。print(n * 2) や n = n * 2 や pass では return がないため None が返ります。"
+    },
+    {
+      "id": "q4-reorder",
+      "type": "reorder",
+      "question": "関数 step_right(x) を定義してから呼び出し、6 を出力するように3行を正しい順に並べよう。",
+      "lines": [
+        "def step_right(x):",
+        "    return x + 1",
+        "print(step_right(5))"
+      ],
+      "initial_order": [2, 0, 1],
+      "expect_output": "6\n",
+      "explanation": "関数は def の行と字下げした中身の return を先に定義し、そのあとで step_right(5) を呼び出します。"
     }
   ]
 }
