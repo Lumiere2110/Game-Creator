@@ -29,6 +29,8 @@ func _run() -> void:
 	await _test_game_editor_screen()
 	var progress_core_script: GDScript = load("res://tests/test_progress_core.gd")
 	progress_core_script.run_all(_check)
+	var progress_ui_script: GDScript = load("res://tests/test_progress_ui.gd")
+	await progress_ui_script.run_all(self, _check)
 	print("%d 件中 %d 件失敗" % [_count, _failures])
 	if _failures == 0:
 		print("GC_TESTS_PASSED")
