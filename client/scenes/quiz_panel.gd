@@ -9,6 +9,7 @@ extends Control
 ## ・キーボード操作：Tab/矢印キーで移動、選択系は 1〜9 キー、出力予想・並べ替えは Ctrl+Enter で判定
 
 signal quiz_finished(result: Dictionary)
+signal session_completed(result: Dictionary)
 
 const ERROR_LINE_COLOR := Color(1.0, 0.36, 0.48, 0.22)
 const CHOICE_NUMBER_KEYS: Array[Key] = [
@@ -62,6 +63,8 @@ var _force_shuffle_reorder: bool = false
 var _embedded: bool = false
 var _custom_title: String = ""
 var _emitted_finished: bool = false
+var _session_recorded: bool = false
+var _aborted: bool = false
 var _built: bool = false
 
 var _shade: ColorRect
@@ -89,6 +92,8 @@ func setup(
 	_force_shuffle_reorder = p_shuffle_questions
 	_rng = p_rng if p_rng != null else _make_rng()
 	_emitted_finished = false
+	_session_recorded = false
+	_aborted = false
 	_prepare_questions_from_lesson()
 	_ensure_built()
 	_start_session()
@@ -112,6 +117,8 @@ func setup_single_question(
 	_force_shuffle_reorder = true
 	_rng = p_rng if p_rng != null else _make_rng()
 	_emitted_finished = false
+	_session_recorded = false
+	_aborted = false
 	questions = [p_item.duplicate(true)]
 	_ensure_built()
 	_start_session()
@@ -136,7 +143,7 @@ func _shortcut_input(event: InputEvent) -> void:
 		return
 
 	if key.keycode == KEY_ESCAPE:
-		close()
+		close(not is_summary and not questions.is_empty())
 		_mark_input_handled()
 		return
 
@@ -145,7 +152,7 @@ func _shortcut_input(event: InputEvent) -> void:
 			if retry_button != null and retry_button.has_focus():
 				retry()
 			else:
-				close()
+				close(false)
 			_mark_input_handled()
 		return
 
@@ -171,7 +178,8 @@ func _shortcut_input(event: InputEvent) -> void:
 			_mark_input_handled()
 			return
 
-	if not ctrl and (qtype == "choice" or qtype == "fill_blank" or qtype == "error_cause"):
+	if (not ctrl and not key.alt_pressed and not key.shift_pressed
+			and (qtype == "choice" or qtype == "fill_blank" or qtype == "error_cause")):
 		var num_idx: int = _keycode_to_choice_index(key.keycode)
 		if num_idx >= 0 and num_idx < choice_buttons.size():
 			choose_option(num_idx)
@@ -294,7 +302,7 @@ func next_question() -> void:
 		_focus_active_control()
 		return
 	if single_question_mode:
-		close()
+		close(false)
 		return
 	_show_summary()
 
@@ -306,8 +314,15 @@ func retry() -> void:
 	_shuffle_questions = true
 	_force_shuffle_reorder = true
 	_emitted_finished = false
+	_session_recorded = false
+	_aborted = false
 	_prepare_questions_from_lesson()
 	_start_session()
+
+
+## 現在のセッションがすでに session_completed 経由で記録通知済みか返す。
+func is_session_recorded() -> bool:
+	return _session_recorded
 
 
 ## 現在のセッション結果を返す（quiz_finished シグナルの契約形式）。
@@ -330,15 +345,17 @@ func get_result() -> Dictionary:
 		"lesson_id": str(lesson.get("id", "")),
 		"passed": passed,
 		"completed": completed,
+		"aborted": _aborted,
 		"items": results_copy,
 		"summary": summary,
 	}
 
 
 ## パネルの終了を通知する（二重発火しない）。
-func close() -> void:
+func close(p_aborted: bool = false) -> void:
 	if _emitted_finished:
 		return
+	_aborted = p_aborted
 	_emitted_finished = true
 	quiz_finished.emit(get_result())
 
@@ -370,6 +387,8 @@ func _start_session() -> void:
 	current_revealed = false
 	current_solved = false
 	is_summary = false
+	_session_recorded = false
+	_aborted = false
 	item_results = []
 	_update_header_title()
 	_summary_section.visible = false
@@ -493,6 +512,7 @@ func _describe_correct_answer(item: Dictionary) -> String:
 func _ensure_built() -> void:
 	if _built:
 		_shade.visible = not _embedded
+		abort_button.visible = not _embedded
 		return
 	_built = true
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -607,7 +627,8 @@ func _ensure_built() -> void:
 	_action_bar.add_child(spacer)
 
 	abort_button = _make_button("あとでやる")
-	abort_button.pressed.connect(close)
+	abort_button.visible = not _embedded
+	abort_button.pressed.connect(_on_abort_pressed)
 	_action_bar.add_child(abort_button)
 
 	_summary_section = VBoxContainer.new()
@@ -629,7 +650,7 @@ func _ensure_built() -> void:
 	summary_buttons.add_child(retry_button)
 
 	finish_button = _make_button("閉じる")
-	finish_button.pressed.connect(close)
+	finish_button.pressed.connect(func() -> void: close(false))
 	summary_buttons.add_child(finish_button)
 
 
@@ -670,8 +691,9 @@ func _show_empty_quiz() -> void:
 	submit_button.visible = false
 	reveal_button.visible = false
 	next_button.visible = false
+	abort_button.visible = not _embedded
 	abort_button.text = "閉じる"
-	if is_inside_tree():
+	if is_inside_tree() and abort_button.visible:
 		abort_button.grab_focus()
 
 
@@ -698,6 +720,7 @@ func _render_current_question() -> void:
 	reveal_button.disabled = true
 	next_button.visible = false
 	next_button.disabled = true
+	abort_button.visible = not _embedded
 	abort_button.text = "あとでやる"
 
 	match qtype:
@@ -745,6 +768,22 @@ func _configure_meta_and_code(item: Dictionary, qtype: String) -> void:
 			for c: Variant in raw_choices:
 				if "\t" in str(c):
 					has_tabs = true
+					break
+	if not has_tabs and qtype == "reorder":
+		var lines_var: Variant = item.get("lines", [])
+		if lines_var is Array:
+			var raw_lines: Array = lines_var
+			for line_var: Variant in raw_lines:
+				if "\t" in str(line_var):
+					has_tabs = true
+					break
+		if not has_tabs:
+			for fixed_key: String in ["prefix", "suffix"]:
+				for fixed_line: String in _extract_fixed_reorder_lines(item.get(fixed_key, "")):
+					if "\t" in fixed_line:
+						has_tabs = true
+						break
+				if has_tabs:
 					break
 	if has_tabs:
 		meta_parts.append("※ タブ文字は [Tab] で表示しています。")
@@ -850,7 +889,7 @@ func _rebuild_reorder_rows(focus_pos: int, prefer_up: bool) -> void:
 	hint.add_theme_color_override("font_color", SFTheme.MUTED)
 	_answer_container.add_child(hint)
 
-	_add_fixed_reorder_block(item.get("prefix", []), "前の行（固定）")
+	_add_fixed_reorder_block(item.get("prefix", ""), "前の行（固定）")
 
 	var count: int = current_reorder.size()
 	for pos: int in range(count):
@@ -895,7 +934,7 @@ func _rebuild_reorder_rows(focus_pos: int, prefer_up: bool) -> void:
 		reorder_down_buttons.append(down_btn)
 		row.add_child(down_btn)
 
-	_add_fixed_reorder_block(item.get("suffix", []), "後の行（固定）")
+	_add_fixed_reorder_block(item.get("suffix", ""), "後の行（固定）")
 
 	if focus_pos >= 0 and focus_pos < count and is_inside_tree():
 		var target_btn: Button = reorder_up_buttons[focus_pos] if prefer_up else reorder_down_buttons[focus_pos]
@@ -905,10 +944,26 @@ func _rebuild_reorder_rows(focus_pos: int, prefer_up: bool) -> void:
 			target_btn.grab_focus()
 
 
+static func _extract_fixed_reorder_lines(raw_lines_var: Variant) -> PackedStringArray:
+	var out: PackedStringArray = PackedStringArray()
+	if raw_lines_var is String:
+		var text_val: String = String(raw_lines_var).replace("\r\n", "\n").replace("\r", "\n")
+		while text_val.ends_with("\n"):
+			text_val = text_val.substr(0, text_val.length() - 1)
+		if text_val == "":
+			return out
+		for line: String in text_val.split("\n"):
+			out.append(line)
+		return out
+	if raw_lines_var is Array:
+		var raw_lines: Array = raw_lines_var
+		for line_var: Variant in raw_lines:
+			out.append(str(line_var))
+	return out
+
+
 func _add_fixed_reorder_block(raw_lines_var: Variant, caption_text: String) -> void:
-	if not (raw_lines_var is Array):
-		return
-	var raw_lines: Array = raw_lines_var
+	var raw_lines: PackedStringArray = _extract_fixed_reorder_lines(raw_lines_var)
 	if raw_lines.is_empty():
 		return
 	var caption := Label.new()
@@ -918,8 +973,8 @@ func _add_fixed_reorder_block(raw_lines_var: Variant, caption_text: String) -> v
 	_answer_container.add_child(caption)
 
 	var lines_packed: PackedStringArray = PackedStringArray()
-	for line_var: Variant in raw_lines:
-		lines_packed.append(format_choice_text(str(line_var)))
+	for line_text: String in raw_lines:
+		lines_packed.append(format_choice_text(line_text))
 	var block := PanelContainer.new()
 	block.add_theme_stylebox_override("panel", SFTheme.box(Color(SFTheme.PANEL, 0.7), Color(SFTheme.MUTED, 0.5)))
 	_answer_container.add_child(block)
@@ -972,6 +1027,9 @@ func _show_summary() -> void:
 			finish_button.grab_focus()
 		else:
 			retry_button.grab_focus()
+	if not _session_recorded:
+		_session_recorded = true
+		session_completed.emit(get_result())
 
 
 func _clear_answer_container() -> void:
@@ -984,6 +1042,10 @@ func _clear_answer_container() -> void:
 	for child: Node in _answer_container.get_children():
 		_answer_container.remove_child(child)
 		child.queue_free()
+
+
+func _on_abort_pressed() -> void:
+	close(not is_summary and not questions.is_empty())
 
 
 func _on_submit_pressed() -> void:

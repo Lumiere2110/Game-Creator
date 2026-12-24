@@ -646,8 +646,10 @@ static func _test_progress_store(check_fn: Callable) -> void:
 				break
 	check_fn.call(found_bak_corrupt, "本体欠損＋.bak 破損時に壊れた .bak が progress.corrupt.* へ退避される")
 
-	# .bak も壊れているときは空の初期状態で安全起動
-	var both_path: String = TEST_PROGRESS_DIR + "/both_broken.json"
+	# .bak も壊れているときは両方を退避して空の初期状態で安全起動し、再起動で通知を繰り返さない（指摘 6）
+	var both_dir: String = TEST_PROGRESS_DIR + "/both_broken_dir"
+	var both_path: String = both_dir + "/progress.json"
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(both_dir))
 	var bs_both := ProgressStore.new(both_path, clock_fn)
 	var f_m: FileAccess = FileAccess.open(bs_both.get_global_path(), FileAccess.WRITE)
 	f_m.store_string("{bad")
@@ -655,8 +657,21 @@ static func _test_progress_store(check_fn: Callable) -> void:
 	var f_b: FileAccess = FileAccess.open(bs_both.get_backup_path(), FileAccess.WRITE)
 	f_b.store_string("{bad bak")
 	f_b.close()
-	check_fn.call(bs_both.load_data() and "初期状態" in bs_both.get_load_notice(),
-		"本体も .bak も壊れている場合は初期状態で安全に起動する")
+	check_fn.call(bs_both.load_data() and "初期状態" in bs_both.get_load_notice()
+		and not FileAccess.file_exists(bs_both.get_global_path())
+		and not FileAccess.file_exists(bs_both.get_backup_path()),
+		"本体も .bak も壊れている場合は両方を退避して初期状態で安全に起動する")
+	var dir_both: DirAccess = DirAccess.open(both_dir)
+	var both_corrupt_count: int = 0
+	if dir_both != null:
+		for fname: String in dir_both.get_files():
+			if fname.begins_with("progress.corrupt."):
+				both_corrupt_count += 1
+	check_fn.call(both_corrupt_count == 2,
+		"本体と .bak の両方が破損したときに2ファイルとも progress.corrupt.* へ退避される")
+	var bs_both_reopen := ProgressStore.new(both_path, clock_fn)
+	check_fn.call(bs_both_reopen.load_data() and bs_both_reopen.get_load_notice() == "",
+		"両方破損の直後に保存せず再起動しても2回目の破損通知が出ない")
 
 	# JSON 構文は正しいが型が壊れているデータの安全な読み込み・拒否（指摘 1-4）
 	var bad_schemas: Array[String] = [
@@ -760,6 +775,23 @@ static func _test_progress_store(check_fn: Callable) -> void:
 	check_fn.call(not f_blind_writer.save_data() and f_blind_writer.is_read_only()
 		and FileAccess.get_file_as_string(f_store.get_global_path()) == future_raw,
 		"load_data() なしで別インスタンスから save_data() しても将来版ファイルを上書き破壊しない")
+
+	# 本体破損＋.bak が将来版のときも load_data() なし save_data() で将来版 .bak をすり抜けない（指摘 8）
+	var future_bak_dir: String = TEST_PROGRESS_DIR + "/future_bak_broken_main"
+	var future_bak_path: String = future_bak_dir + "/progress.json"
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(future_bak_dir))
+	var f_bak_helper := ProgressStore.new(future_bak_path, clock_fn)
+	var f_broken_main: FileAccess = FileAccess.open(f_bak_helper.get_global_path(), FileAccess.WRITE)
+	f_broken_main.store_string("{corrupt main")
+	f_broken_main.close()
+	var f_future_bak: FileAccess = FileAccess.open(f_bak_helper.get_backup_path(), FileAccess.WRITE)
+	f_future_bak.store_string(future_raw)
+	f_future_bak.close()
+	var f_bak_blind := ProgressStore.new(future_bak_path, clock_fn)
+	check_fn.call(not f_bak_blind.save_data() and f_bak_blind.is_read_only()
+		and FileAccess.get_file_as_string(f_bak_helper.get_backup_path()) == future_raw
+		and FileAccess.get_file_as_string(f_bak_helper.get_global_path()) == "{corrupt main",
+		"本体破損＋将来版 .bak の状態で load_data() なし save_data() しても将来版チェックをすり抜けない")
 
 	# 時計の大幅逆行（+5年・+10日 → 現在時刻へ戻す）、last_seen_at 欠損未来期限、小幅逆行（-10分）（指摘 1-1）
 	var skew_path: String = TEST_PROGRESS_DIR + "/skew.json"

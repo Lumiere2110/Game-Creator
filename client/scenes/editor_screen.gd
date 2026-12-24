@@ -12,6 +12,7 @@ signal back_requested
 signal run_finished(result: Dictionary)
 signal practice_finished(result: Dictionary)
 signal lesson_task_passed(lesson_id: String)
+signal quiz_session_completed(result: Dictionary)
 signal quiz_finished(result: Dictionary)
 signal error_occurred(error_name: String)
 signal error_resolved(error_name: String)
@@ -73,6 +74,7 @@ var last_result: Dictionary = {}
 var error_line := -1  # 色を付けている行（0 から数える）。なければ -1
 var lesson_progress: Dictionary = {}
 var last_quiz_result: Dictionary = {}
+var _last_quiz_already_recorded: bool = false
 var _pending_progress_notice: String = ""
 
 var error_help := ErrorHelp.new()
@@ -89,6 +91,12 @@ var last_practice_result: Dictionary = {}
 var _practice_counts: Dictionary = {}
 
 var _content_db: ContentDB = null
+var _content_root: Control = null
+var _bg_locked: bool = false
+var _saved_focus_controls: Array[Control] = []
+var _saved_focus_modes: Array[Control.FocusMode] = []
+var _saved_buttons: Array[BaseButton] = []
+var _saved_button_disabled: Array[bool] = []
 var _saved_text := ""
 var _thread: Thread
 var _word_before_caret := RegEx.create_from_string("[A-Za-z_][A-Za-z0-9_]*$")
@@ -578,9 +586,12 @@ func open_practice() -> void:
 	add_child(practice_panel)
 	practice_offer = {}
 	_update_help_buttons()
+	_set_background_locked(true)
 
 
 func _on_practice_closed(result: Dictionary = {}) -> void:
+	if practice_panel == null:
+		return
 	var final_result: Dictionary = result.duplicate(true)
 	if final_result.is_empty() and practice_panel != null:
 		final_result = practice_panel.get_result()
@@ -592,6 +603,8 @@ func _on_practice_closed(result: Dictionary = {}) -> void:
 	if practice_panel != null:
 		practice_panel.queue_free()
 		practice_panel = null
+	if quiz_panel == null:
+		_set_background_locked(false)
 	practice_finished.emit(final_result)
 	editor.grab_focus()
 
@@ -609,32 +622,60 @@ func open_quiz(rng: RandomNumberGenerator = null) -> void:
 	var shuffle_q: bool = int(lesson_progress.get("quiz_attempts", 0)) > 0
 	quiz_panel = QuizPanel.new()
 	quiz_panel.setup(lesson, build_highlighter(config), task_ok, shuffle_q, rng)
+	quiz_panel.session_completed.connect(_on_quiz_session_completed)
 	quiz_panel.quiz_finished.connect(_on_quiz_closed)
 	add_child(quiz_panel)
+	_set_background_locked(true)
+
+
+## 直近の quiz_finished 発火対象が、すでに quiz_session_completed で記録通知済みか返す。
+func was_last_quiz_recorded() -> bool:
+	return _last_quiz_already_recorded
+
+
+func _on_quiz_session_completed(result: Dictionary) -> void:
+	var final_result: Dictionary = result.duplicate(true)
+	last_quiz_result = final_result
+	if (quiz_session_completed.get_connections().is_empty()
+			and quiz_finished.get_connections().is_empty()
+			and bool(final_result.get("completed", false))):
+		_apply_local_quiz_progress(final_result)
+	quiz_session_completed.emit(final_result)
 
 
 func _on_quiz_closed(result: Dictionary) -> void:
 	var final_result: Dictionary = result.duplicate(true)
+	var already_recorded: bool = quiz_panel != null and quiz_panel.is_session_recorded()
 	last_quiz_result = final_result
 	if quiz_panel != null:
 		quiz_panel.queue_free()
 		quiz_panel = null
-	if quiz_finished.get_connections().is_empty() and bool(final_result.get("completed", false)):
-		var local_status: Dictionary = lesson_progress.duplicate(true)
-		local_status["quiz_attempts"] = int(local_status.get("quiz_attempts", 0)) + 1
-		if bool(final_result.get("passed", false)):
-			local_status["quiz_passed"] = true
-		local_status["cleared"] = bool(local_status.get("task_passed", false)) and bool(local_status.get("quiz_passed", false))
-		set_lesson_progress(local_status)
+	if practice_panel == null:
+		_set_background_locked(false)
+	if (not already_recorded
+			and quiz_finished.get_connections().is_empty()
+			and bool(final_result.get("completed", false))):
+		_apply_local_quiz_progress(final_result)
+	_last_quiz_already_recorded = already_recorded
 	quiz_finished.emit(final_result)
+	_last_quiz_already_recorded = false
 	if bool(final_result.get("completed", false)):
-		if bool(lesson_progress.get("cleared", false)):
+		if bool(final_result.get("passed", false)) and bool(lesson_progress.get("cleared", false)):
 			status_label.text = "レッスンクリア！課題と理解度クイズの両方に合格しました"
 		elif bool(final_result.get("passed", false)):
 			status_label.text = "理解度クイズに合格しました（あとは「採点」に合格するとレッスンクリアです）"
 		else:
 			status_label.text = "理解度クイズが終わりました（全問1回で正解すると合格です）"
 	editor.grab_focus()
+
+
+func _apply_local_quiz_progress(final_result: Dictionary) -> void:
+	var local_status: Dictionary = lesson_progress.duplicate(true)
+	local_status["quiz_attempts"] = int(local_status.get("quiz_attempts", 0)) + 1
+	if bool(final_result.get("passed", false)):
+		local_status["quiz_passed"] = true
+	local_status["cleared"] = bool(local_status.get("task_passed", false)) and bool(local_status.get("quiz_passed", false))
+	set_lesson_progress(local_status)
 
 
 ## 合格しなかったテストの説明（期待した結果と実際の結果）。
@@ -1086,6 +1127,7 @@ func _update_caret_label() -> void:
 
 func _build_ui() -> void:
 	var margin := MarginContainer.new()
+	_content_root = margin
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	for edge in ["left", "right", "top", "bottom"]:
 		margin.add_theme_constant_override("margin_" + edge, 16)
@@ -1403,6 +1445,48 @@ static func build_highlighter(cfg: Dictionary) -> CodeHighlighter:
 		highlighter.add_color_region(str(region.start), str(region.end), SFTheme.CODE_STRING,
 			bool(region.get("line_only", false)))
 	return highlighter
+
+
+func _set_background_locked(locked: bool) -> void:
+	if _content_root == null:
+		return
+	if locked:
+		if _bg_locked:
+			return
+		_bg_locked = true
+		_saved_focus_controls.clear()
+		_saved_focus_modes.clear()
+		_saved_buttons.clear()
+		_saved_button_disabled.clear()
+		for node_var: Variant in _content_root.find_children("*", "Control", true, false):
+			var ctrl: Control = node_var as Control
+			if ctrl == null:
+				continue
+			if ctrl.focus_mode != Control.FOCUS_NONE:
+				_saved_focus_controls.append(ctrl)
+				_saved_focus_modes.append(ctrl.focus_mode)
+				ctrl.focus_mode = Control.FOCUS_NONE
+			if ctrl is BaseButton:
+				var btn: BaseButton = ctrl as BaseButton
+				_saved_buttons.append(btn)
+				_saved_button_disabled.append(btn.disabled)
+				btn.disabled = true
+	else:
+		if not _bg_locked:
+			return
+		_bg_locked = false
+		for i: int in range(_saved_focus_controls.size()):
+			var ctrl: Control = _saved_focus_controls[i]
+			if is_instance_valid(ctrl):
+				ctrl.focus_mode = _saved_focus_modes[i]
+		for i: int in range(_saved_buttons.size()):
+			var btn: BaseButton = _saved_buttons[i]
+			if is_instance_valid(btn):
+				btn.disabled = _saved_button_disabled[i]
+		_saved_focus_controls.clear()
+		_saved_focus_modes.clear()
+		_saved_buttons.clear()
+		_saved_button_disabled.clear()
 
 
 func _on_back_pressed() -> void:

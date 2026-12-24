@@ -111,6 +111,7 @@ func load_data() -> bool:
 				save_data()
 				last_error = ""
 			return true
+		_quarantine_corrupt_file(bak, now_ts)
 
 	data = _empty_data(now_ts)
 	_load_notice = "進捗ファイルが壊れていたため退避し、初期状態から開始しました。"
@@ -144,7 +145,7 @@ func save_data() -> bool:
 				_read_only_future_schema = true
 				last_error = "新しいバージョンの進捗ファイルのため、上書き保存しません"
 				return false
-	elif FileAccess.file_exists(bak):
+	if (not has_target or not bool(existing_check.get("ok", false))) and FileAccess.file_exists(bak):
 		var bak_existing: Dictionary = _parse_and_validate_json_file(bak)
 		if bool(bak_existing.get("ok", false)):
 			var bak_data: Dictionary = bak_existing["data"]

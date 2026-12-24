@@ -46,6 +46,7 @@ var _highlighter: SyntaxHighlighter = null
 var _rng: RandomNumberGenerator = null
 var _built: bool = false
 var _emitted_finished: bool = false
+var _current_card_recorded: bool = false
 
 var _backdrop: ColorRect
 var _active_layout: VBoxContainer
@@ -82,6 +83,7 @@ func setup(
 	revealed_count = 0
 	last_save_error = ""
 	_emitted_finished = false
+	_current_card_recorded = false
 	_ensure_built()
 	_update_save_notice()
 	_begin_due_session()
@@ -165,6 +167,7 @@ func get_result() -> Dictionary:
 func close() -> void:
 	if _emitted_finished:
 		return
+	_flush_solved_active_card()
 	_emitted_finished = true
 	_clear_active_child()
 	review_finished.emit(get_result())
@@ -232,6 +235,7 @@ func _enter_active_stage() -> void:
 
 func _show_current_card() -> void:
 	_clear_active_child()
+	_current_card_recorded = false
 	while current_index < queue.size():
 		var card: Dictionary = queue[current_index]
 		var kind: String = str(card.get("kind", ""))
@@ -266,7 +270,7 @@ func _mount_lesson_quiz(card: Dictionary) -> bool:
 		_rng,
 		true
 	)
-	quiz_panel.quiz_finished.connect(_on_quiz_item_finished)
+	quiz_panel.quiz_finished.connect(_on_quiz_item_finished.bind(quiz_panel))
 	active_quiz_panel = quiz_panel
 	_backdrop.visible = true
 	_host_container.add_child(quiz_panel)
@@ -280,7 +284,7 @@ func _mount_error_practice(card: Dictionary) -> bool:
 		return false
 	var panel := PracticePanel.new()
 	panel.setup(error_entry, practice_item, _highlighter)
-	panel.closed.connect(_on_practice_item_closed)
+	panel.closed.connect(_on_practice_item_closed.bind(panel))
 	# キーボードだけでステップ1→ステップ2を操作できるよう、行選択後にフォーカスを次へ送る
 	for line_btn: Button in panel.line_buttons:
 		line_btn.pressed.connect(_on_practice_line_pressed.bind(panel))
@@ -303,27 +307,55 @@ func _on_practice_line_pressed(panel: PracticePanel) -> void:
 				return
 
 
-func _on_quiz_item_finished(result: Dictionary) -> void:
+func _on_quiz_item_finished(result: Dictionary, source_panel: QuizPanel = null) -> void:
 	if stage != STAGE_ACTIVE:
 		return
+	if source_panel != null and source_panel != active_quiz_panel:
+		return
 	var completed: bool = bool(result.get("completed", false))
+	var aborted: bool = bool(result.get("aborted", false))
 	if not completed:
 		close()
 		return
-	var items_var: Variant = result.get("items", [])
-	var outcome: String = QuizEvaluator.OUTCOME_RETRIED
-	if items_var is Array:
-		var raw_items: Array = items_var
-		if not raw_items.is_empty() and raw_items[0] is Dictionary:
-			var first_item: Dictionary = raw_items[0]
-			outcome = str(first_item.get("outcome", QuizEvaluator.OUTCOME_RETRIED))
+	var outcome: String = _extract_quiz_outcome(result)
 	_record_card_outcome(outcome)
+	if aborted:
+		close()
+		return
 	current_index += 1
 	_show_current_card()
 
 
-func _on_practice_item_closed(result: Dictionary) -> void:
+func _flush_solved_active_card() -> void:
+	if stage != STAGE_ACTIVE or _current_card_recorded:
+		return
+	if active_quiz_panel != null and active_quiz_panel.current_solved:
+		_record_card_outcome(_extract_quiz_outcome(active_quiz_panel.get_result()))
+		return
+	if active_practice_panel != null and active_practice_panel.step == 3:
+		var p_res: Dictionary = active_practice_panel.get_result()
+		var p_outcome: String = (
+			QuizEvaluator.OUTCOME_FIRST_TRY
+			if bool(p_res.get("solved_first_try", false))
+			else QuizEvaluator.OUTCOME_RETRIED
+		)
+		_record_card_outcome(p_outcome)
+
+
+static func _extract_quiz_outcome(result: Dictionary) -> String:
+	var items_var: Variant = result.get("items", [])
+	if items_var is Array:
+		var raw_items: Array = items_var
+		if not raw_items.is_empty() and raw_items[0] is Dictionary:
+			var first_item: Dictionary = raw_items[0]
+			return str(first_item.get("outcome", QuizEvaluator.OUTCOME_RETRIED))
+	return QuizEvaluator.OUTCOME_RETRIED
+
+
+func _on_practice_item_closed(result: Dictionary, source_panel: PracticePanel = null) -> void:
 	if stage != STAGE_ACTIVE:
+		return
+	if source_panel != null and source_panel != active_practice_panel:
 		return
 	if not bool(result.get("cleared", false)):
 		close()
@@ -335,6 +367,9 @@ func _on_practice_item_closed(result: Dictionary) -> void:
 
 
 func _record_card_outcome(outcome: String) -> void:
+	if _current_card_recorded:
+		return
+	_current_card_recorded = true
 	var card: Dictionary = current_card()
 	var item_key: String = str(card.get("item_key", ""))
 	if progress_store != null and item_key != "":

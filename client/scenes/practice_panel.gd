@@ -27,11 +27,13 @@ var choice_buttons: Array[Button] = []
 var _choices_box: VBoxContainer
 var _lines_box: HFlowContainer
 var _close_button: Button
+var _emitted_closed: bool = false
 
 
 func setup(p_entry: Dictionary, p_item: Dictionary, highlighter: SyntaxHighlighter = null) -> void:
 	entry = p_entry
 	item = p_item
+	_emitted_closed = false
 	_build(highlighter)
 
 
@@ -50,8 +52,11 @@ func get_result() -> Dictionary:
 	}
 
 
-## 結果を添えてパネルを閉じる。
+## 結果を添えてパネルを閉じる（二重発火しない）。
 func close() -> void:
+	if _emitted_closed:
+		return
+	_emitted_closed = true
 	closed.emit(get_result())
 
 

@@ -26,6 +26,11 @@ var reset_course_button: Button = null
 
 var _screen_root: Control
 var _save_error_notice: String = ""
+var _bg_locked: bool = false
+var _saved_focus_controls: Array[Control] = []
+var _saved_focus_modes: Array[Control.FocusMode] = []
+var _saved_buttons: Array[BaseButton] = []
+var _saved_button_disabled: Array[bool] = []
 
 
 func _ready() -> void:
@@ -217,10 +222,11 @@ func show_game(genre: Dictionary) -> void:
 
 ## コース画面から復習セッションを開く。
 func open_review(rng: RandomNumberGenerator = null) -> void:
-	if review_panel != null or progress_store == null:
+	if review_panel != null or reset_dialog != null or progress_store == null:
 		return
 	var lang_id: String = str(selected_language.get("id", ""))
 	var genre_id: String = str(selected_genre.get("id", ""))
+	_set_background_locked(true)
 	review_panel = ReviewPanel.new()
 	review_panel.setup(progress_store, content, lang_id, genre_id, ReviewScheduler.DEFAULT_LIMIT, null, rng)
 	review_panel.review_finished.connect(_on_review_finished)
@@ -231,6 +237,8 @@ func _on_review_finished(result: Dictionary) -> void:
 	if review_panel != null:
 		review_panel.queue_free()
 		review_panel = null
+	if reset_dialog == null:
+		_set_background_locked(false)
 	var save_err: String = str(result.get("save_error", ""))
 	if save_err != "":
 		_save_error_notice = "進捗を保存できませんでした：%s" % save_err
@@ -257,8 +265,9 @@ func _shortcut_input(event: InputEvent) -> void:
 
 ## コース単位の進捗リセット確認ダイアログを開く（書いたコードは残る）。
 func request_reset_course() -> void:
-	if reset_dialog != null:
+	if reset_dialog != null or review_panel != null:
 		return
+	_set_background_locked(true)
 	var overlay := Control.new()
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
@@ -309,6 +318,9 @@ func request_reset_course() -> void:
 
 func cancel_reset_course() -> void:
 	_close_reset_dialog()
+	if (is_inside_tree() and reset_course_button != null
+			and is_instance_valid(reset_course_button) and not reset_course_button.disabled):
+		reset_course_button.grab_focus()
 
 
 func confirm_reset_course() -> void:
@@ -344,6 +356,7 @@ func _open_editor(genre: Dictionary, lesson: Dictionary, is_game: bool = false) 
 			if ro_notice != "":
 				screen.show_progress_notice(ro_notice)
 	screen.lesson_task_passed.connect(_on_editor_lesson_task_passed.bind(screen, lang_id, genre_id))
+	screen.quiz_session_completed.connect(_on_editor_quiz_session_completed.bind(screen, lang_id, genre_id))
 	screen.quiz_finished.connect(_on_editor_quiz_finished.bind(screen, lang_id, genre_id))
 	screen.error_occurred.connect(_on_editor_error_occurred.bind(screen, lang_id))
 	screen.error_resolved.connect(_on_editor_error_resolved.bind(screen, lang_id))
@@ -361,7 +374,17 @@ func _on_editor_lesson_task_passed(lesson_id: String, screen: EditorScreen, lang
 	_handle_save_result(screen)
 
 
+func _on_editor_quiz_session_completed(result: Dictionary, screen: EditorScreen, lang_id: String, genre_id: String) -> void:
+	_record_editor_quiz_result(result, screen, lang_id, genre_id)
+
+
 func _on_editor_quiz_finished(result: Dictionary, screen: EditorScreen, lang_id: String, genre_id: String) -> void:
+	if screen != null and is_instance_valid(screen) and screen.was_last_quiz_recorded():
+		return
+	_record_editor_quiz_result(result, screen, lang_id, genre_id)
+
+
+func _record_editor_quiz_result(result: Dictionary, screen: EditorScreen, lang_id: String, genre_id: String) -> void:
 	if progress_store == null:
 		return
 	var lesson_id: String = str(result.get("lesson_id", ""))
@@ -507,6 +530,7 @@ func _close_overlays() -> void:
 	if review_panel != null:
 		review_panel.queue_free()
 		review_panel = null
+	_set_background_locked(false)
 
 
 func _close_reset_dialog() -> void:
@@ -515,6 +539,50 @@ func _close_reset_dialog() -> void:
 		reset_dialog = null
 	reset_confirm_button = null
 	reset_cancel_button = null
+	if review_panel == null:
+		_set_background_locked(false)
+
+
+func _set_background_locked(locked: bool) -> void:
+	if _screen_root == null:
+		return
+	if locked:
+		if _bg_locked:
+			return
+		_bg_locked = true
+		_saved_focus_controls.clear()
+		_saved_focus_modes.clear()
+		_saved_buttons.clear()
+		_saved_button_disabled.clear()
+		for node_var: Variant in _screen_root.find_children("*", "Control", true, false):
+			var ctrl: Control = node_var as Control
+			if ctrl == null:
+				continue
+			if ctrl.focus_mode != Control.FOCUS_NONE:
+				_saved_focus_controls.append(ctrl)
+				_saved_focus_modes.append(ctrl.focus_mode)
+				ctrl.focus_mode = Control.FOCUS_NONE
+			if ctrl is BaseButton:
+				var btn: BaseButton = ctrl as BaseButton
+				_saved_buttons.append(btn)
+				_saved_button_disabled.append(btn.disabled)
+				btn.disabled = true
+	else:
+		if not _bg_locked:
+			return
+		_bg_locked = false
+		for i: int in range(_saved_focus_controls.size()):
+			var ctrl: Control = _saved_focus_controls[i]
+			if is_instance_valid(ctrl):
+				ctrl.focus_mode = _saved_focus_modes[i]
+		for i: int in range(_saved_buttons.size()):
+			var btn: BaseButton = _saved_buttons[i]
+			if is_instance_valid(btn):
+				btn.disabled = _saved_button_disabled[i]
+		_saved_focus_controls.clear()
+		_saved_focus_modes.clear()
+		_saved_buttons.clear()
+		_saved_button_disabled.clear()
 
 
 func _label(text: String, size: int, color: Color) -> Label:

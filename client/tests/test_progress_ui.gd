@@ -11,13 +11,19 @@ static func run_all(tree: SceneTree, check_fn: Callable) -> void:
 	await _test_quiz_panel_all_five_types(tree, check_fn)
 	await _test_quiz_panel_retry_pass_and_task_clear(tree, check_fn)
 	await _test_quiz_panel_abort_and_keyboard(tree, check_fn)
+	await _test_quiz_panel_reorder_fixed_blocks_and_tabs(tree, check_fn)
 	await _test_review_panel_empty_and_self_study(tree, check_fn)
 	await _test_review_panel_mixed_and_persistence(tree, check_fn)
 	await _test_review_panel_abort_partial(tree, check_fn)
+	await _test_review_panel_abort_during_explanation(tree, check_fn)
+	await _test_practice_double_close_guards(tree, check_fn)
 	_test_review_time_format(check_fn)
 	await _test_main_lesson_clear_and_restart(tree, check_fn)
+	await _test_main_quiz_retry_persistence_and_status(tree, check_fn)
 	await _test_main_review_entry_and_error_recording(tree, check_fn)
+	await _test_main_game_mode_error_and_practice_recording(tree, check_fn)
 	await _test_main_reset_with_confirmation(tree, check_fn)
+	await _test_main_overlay_mutual_exclusion_and_esc(tree, check_fn)
 	await _test_main_corrupt_restore_and_save_failure(tree, check_fn)
 	_remove_dir(TEST_PROGRESS_DIR)
 	_remove_dir(TEST_PROJECTS_DIR)
@@ -262,9 +268,22 @@ static func _test_quiz_panel_abort_and_keyboard(tree: SceneTree, check_fn: Calla
 	panel._shortcut_input(enter_ev)
 	check_fn.call(panel.current_index == 1, "QuizPanel：正解後に Enter で次の問題へ進める")
 
-	# 2問目: 数字キーで選択肢を選ぶ
+	# 2問目: Alt+数字 / Shift+数字 では反応せず、素の数字キーで選択肢を選ぶ
 	var choice_ans: int = int(panel.current_question().get("answer", -1))
 	var choice_disp: int = panel.find_display_index_for_original(choice_ans)
+	var alt_num_ev := InputEventKey.new()
+	alt_num_ev.pressed = true
+	alt_num_ev.alt_pressed = true
+	alt_num_ev.keycode = QuizPanel.CHOICE_NUMBER_KEYS[choice_disp]
+	panel._shortcut_input(alt_num_ev)
+	var shift_num_ev := InputEventKey.new()
+	shift_num_ev.pressed = true
+	shift_num_ev.shift_pressed = true
+	shift_num_ev.keycode = QuizPanel.CHOICE_NUMBER_KEYS[choice_disp]
+	panel._shortcut_input(shift_num_ev)
+	check_fn.call(not panel.current_solved and panel.current_mistakes == 0,
+		"QuizPanel：Alt+数字・Shift+数字では誤って選択肢が選ばれない")
+
 	var num_ev := InputEventKey.new()
 	num_ev.pressed = true
 	num_ev.keycode = QuizPanel.CHOICE_NUMBER_KEYS[choice_disp]
@@ -290,6 +309,55 @@ static func _test_quiz_panel_abort_and_keyboard(tree: SceneTree, check_fn: Calla
 
 	panel.queue_free()
 	abort_panel.queue_free()
+	await tree.process_frame
+
+
+static func _test_quiz_panel_reorder_fixed_blocks_and_tabs(tree: SceneTree, check_fn: Callable) -> void:
+	print("[QuizPanel reorder prefix/suffix & tabs]")
+	var reorder_lesson: Dictionary = {
+		"id": "reorder-fixed-test",
+		"title": "並べ替え固定行テスト",
+		"quiz": [
+			{
+				"id": "q-re-fixed",
+				"type": "reorder",
+				"question": "関数の中身を正しい順に並べよう",
+				"prefix": "def calc(x):\n",
+				"lines": [
+					"\ty = x + 1",
+					"\tz = y * 2",
+					"\treturn z",
+				],
+				"suffix": "print(calc(3))\n",
+				"initial_order": [2, 0, 1],
+				"explanation": "上から計算して返します。",
+			},
+		],
+	}
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 55
+	var panel := QuizPanel.new()
+	panel.setup(reorder_lesson, null, false, false, rng)
+	tree.root.add_child(panel)
+	await tree.process_frame
+
+	var labels: Array = panel.find_children("*", "Label", true, false)
+	var texts: Array[String] = []
+	for lbl_var: Variant in labels:
+		var lbl: Label = lbl_var as Label
+		if lbl != null:
+			texts.append(lbl.text)
+	var has_prefix_caption: bool = "前の行（固定）" in texts
+	var has_prefix_body: bool = "def calc(x):" in texts
+	var has_suffix_caption: bool = "後の行（固定）" in texts
+	var has_suffix_body: bool = "print(calc(3))" in texts
+	var has_tab_visible: bool = "[Tab]y = x + 1" in texts
+	check_fn.call(has_prefix_caption and has_prefix_body and has_suffix_caption and has_suffix_body,
+		"QuizPanel：文字列の prefix / suffix を持つ reorder 問題で固定行が表示される")
+	check_fn.call(has_tab_visible and panel.meta_label.visible and "[Tab]" in panel.meta_label.text,
+		"QuizPanel：タブ文字を含む reorder 問題で [Tab] 表示とタブ注記が出る")
+
+	panel.queue_free()
 	await tree.process_frame
 
 
@@ -501,6 +569,214 @@ static func _test_review_panel_abort_partial(tree: SceneTree, check_fn: Callable
 	await tree.process_frame
 
 
+static func _test_review_panel_abort_during_explanation(tree: SceneTree, check_fn: Callable) -> void:
+	print("[ReviewPanel abort during explanation]")
+	_remove_dir(TEST_PROGRESS_DIR)
+	var db := ContentDB.new()
+	db.load_catalog()
+	var fake_now: Array[int] = [1772000000]
+	var clock_fn: Callable = func() -> int: return fake_now[0]
+
+	# 1) lesson_quiz の1問目正解直後（解説表示中）に Esc を押すと、1問目を記録して2問目へ進まず閉じる
+	var store1 := ProgressStore.new(TEST_PROGRESS_DIR + "/explain_esc.json", clock_fn)
+	store1.load_data()
+	store1.record_quiz_session("python", "snake", "l01-print", {
+		"passed": true,
+		"completed": true,
+		"items": [
+			{"quiz_id": "q1-output", "outcome": "first_try", "mistakes": 0},
+			{"quiz_id": "q2-choice", "outcome": "first_try", "mistakes": 0},
+		],
+	})
+	fake_now[0] += 100000
+
+	var p1 := ReviewPanel.new()
+	p1.setup(store1, db, "python", "snake", 5)
+	var res1: Array[Dictionary] = []
+	p1.review_finished.connect(func(r: Dictionary) -> void: res1.append(r))
+	tree.root.add_child(p1)
+	await tree.process_frame
+
+	var qp1: QuizPanel = p1.active_quiz_panel
+	check_fn.call(qp1 != null and not qp1.abort_button.visible,
+		"ReviewPanel：埋め込み QuizPanel では重複する「あとでやる」ボタンを隠す")
+	var q1_item: Dictionary = qp1.current_question()
+	if str(q1_item.get("type", "")) == "predict_output":
+		qp1.answer_edit.text = str(q1_item.get("answer", ""))
+		qp1.submit_text_answer()
+	else:
+		qp1.choose_option(qp1.find_display_index_for_original(int(q1_item.get("answer", -1))))
+	check_fn.call(qp1.current_solved, "ReviewPanel 解説中Esc準備：1問目に正解して解説表示中")
+	var esc_ev := InputEventKey.new()
+	esc_ev.pressed = true
+	esc_ev.keycode = KEY_ESCAPE
+	qp1._shortcut_input(esc_ev)
+	check_fn.call(res1.size() == 1
+		and int(res1[0].get("completed_count", -1)) == 1
+		and int(res1[0].get("first_try_count", -1)) == 1
+		and store1.get_due_review_count("python", "snake", db) == 1,
+		"ReviewPanel：lesson_quiz 解説表示中の Esc で2問目へ進まず閉じ、1問目の正解は保存される")
+	p1.queue_free()
+	await tree.process_frame
+
+	# 2) lesson_quiz の解説表示中にヘッダー「復習をやめる」（close）を押しても1問目の正解が失われず二重記録もしない
+	var store2 := ProgressStore.new(TEST_PROGRESS_DIR + "/explain_header_quiz.json", clock_fn)
+	store2.load_data()
+	store2.record_quiz_session("python", "snake", "l01-print", {
+		"passed": true,
+		"completed": true,
+		"items": [
+			{"quiz_id": "q1-output", "outcome": "first_try", "mistakes": 0},
+			{"quiz_id": "q2-choice", "outcome": "first_try", "mistakes": 0},
+		],
+	})
+	fake_now[0] += 100000
+	var p2 := ReviewPanel.new()
+	p2.setup(store2, db, "python", "snake", 5)
+	var res2: Array[Dictionary] = []
+	p2.review_finished.connect(func(r: Dictionary) -> void: res2.append(r))
+	tree.root.add_child(p2)
+	await tree.process_frame
+	var qp2: QuizPanel = p2.active_quiz_panel
+	var q2_item: Dictionary = qp2.current_question()
+	if str(q2_item.get("type", "")) == "predict_output":
+		qp2.answer_edit.text = str(q2_item.get("answer", ""))
+		qp2.submit_text_answer()
+	else:
+		qp2.choose_option(qp2.find_display_index_for_original(int(q2_item.get("answer", -1))))
+	p2.close()
+	p2.close()
+	check_fn.call(res2.size() == 1
+		and int(res2[0].get("completed_count", -1)) == 1
+		and int(res2[0].get("first_try_count", -1)) == 1
+		and store2.get_due_review_count("python", "snake", db) == 1,
+		"ReviewPanel：lesson_quiz 解説表示中のヘッダー終了でも1問目の正解が1回だけ保存される")
+	p2.queue_free()
+	await tree.process_frame
+
+	# 3) error_practice（PracticePanel step==3）の解説表示中にヘッダー終了／Escしても正解が保存される
+	var store3 := ProgressStore.new(TEST_PROGRESS_DIR + "/explain_header_practice.json", clock_fn)
+	store3.load_data()
+	store3.record_practice_result("python", "p1-width", {
+		"error_name": "NameError",
+		"cleared": true,
+		"solved_first_try": false,
+		"mistakes": 1,
+		"step": 3,
+	})
+	fake_now[0] += 100000
+	var p3 := ReviewPanel.new()
+	p3.setup(store3, db, "python", "snake", 5)
+	var res3: Array[Dictionary] = []
+	p3.review_finished.connect(func(r: Dictionary) -> void: res3.append(r))
+	tree.root.add_child(p3)
+	await tree.process_frame
+	var pp3: PracticePanel = p3.active_practice_panel
+	check_fn.call(pp3 != null, "ReviewPanel：error_practice の解説中終了テスト準備")
+	if pp3 != null:
+		pp3.choose_line(pp3.fix_line())
+		pp3.choose_fix(int(pp3.item.get("answer", -1)))
+		check_fn.call(pp3.step == 3 and pp3.solved_first_try, "PracticePanel が step==3 の解説表示中になっている")
+		p3._shortcut_input(esc_ev)
+		var p3_key: String = ReviewScheduler.make_error_practice_key("python", "NameError", "p1-width")
+		var p3_card: Dictionary = store3.data["review_items"][p3_key]
+		check_fn.call(res3.size() == 1
+			and int(res3[0].get("completed_count", -1)) == 1
+			and int(res3[0].get("first_try_count", -1)) == 1
+			and store3.get_due_review_count("python", "snake", db) == 0
+			and int(p3_card.get("box", -1)) == 1,
+			"ReviewPanel：PracticePanel の解説表示中（step==3）の Esc 終了でも正解が1回だけ保存される")
+	p3.queue_free()
+	await tree.process_frame
+
+
+static func _test_practice_double_close_guards(tree: SceneTree, check_fn: Callable) -> void:
+	print("[PracticePanel double close guards]")
+	_remove_dir(TEST_PROGRESS_DIR)
+	_remove_dir(TEST_PROJECTS_DIR)
+	var db := ContentDB.new()
+	db.load_catalog()
+	var fake_now: Array[int] = [1775000000]
+	var clock_fn: Callable = func() -> int: return fake_now[0]
+
+	# 1) EditorScreen + Main で PracticePanel.close() を2回連続で呼んでも二重記録されない
+	var prog_path: String = TEST_PROGRESS_DIR + "/double_close_editor.json"
+	var main: Node = await _instantiate_test_main(tree, prog_path, clock_fn)
+	main.show_lesson("l01-print")
+	await tree.process_frame
+	var screen: EditorScreen = main._screen_root.get_child(0) as EditorScreen
+	var pf_count: Array[int] = [0]
+	screen.practice_finished.connect(func(_r: Dictionary) -> void: pf_count[0] += 1)
+	screen.show_error({
+		"kind": "runtime",
+		"name": "NameError",
+		"message": "name 'heigth' is not defined",
+		"file": "main.py",
+		"line": 2,
+		"column": null,
+		"traceback": [],
+	})
+	screen.show_no_error()
+	screen.open_practice()
+	await tree.process_frame
+	var pp: PracticePanel = screen.practice_panel
+	check_fn.call(pp != null, "二重クローズテスト準備：EditorScreen で PracticePanel を開ける")
+	if pp != null:
+		pp.choose_line(pp.fix_line())
+		pp.choose_fix(int(pp.item.get("answer", -1)))
+		pp.close()
+		pp.close()
+		await tree.process_frame
+		var err_stats: Dictionary = main.progress_store.data.get("error_stats", {})
+		var py_stats: Dictionary = err_stats.get("python", {})
+		var name_stat: Dictionary = py_stats.get("NameError", {})
+		check_fn.call(pf_count[0] == 1
+			and int(name_stat.get("practice_cleared_count", -1)) == 1
+			and int(name_stat.get("practice_first_try_count", -1)) == 1,
+			"EditorScreen：PracticePanel.close() を2回呼んでも practice_finished・進捗記録は1回だけ")
+	main.queue_free()
+	await tree.process_frame
+
+	# 2) ReviewPanel で error_practice の close() を2回呼んでも次のカードへ誤記録されない
+	var store := ProgressStore.new(TEST_PROGRESS_DIR + "/double_close_review.json", clock_fn)
+	store.load_data()
+	store.record_practice_result("python", "p1-width", {
+		"error_name": "NameError",
+		"cleared": true,
+		"solved_first_try": false,
+		"mistakes": 1,
+		"step": 3,
+	})
+	store.record_quiz_session("python", "snake", "l01-print", {
+		"passed": true,
+		"completed": true,
+		"items": [{"quiz_id": "q1-output", "outcome": "first_try", "mistakes": 0}],
+	})
+	fake_now[0] += 200000
+	var rpanel := ReviewPanel.new()
+	rpanel.setup(store, db, "python", "snake", 5)
+	tree.root.add_child(rpanel)
+	await tree.process_frame
+	# box=0 の error_practice が1問目、box=1 の lesson_quiz が2問目になる
+	var rpp: PracticePanel = rpanel.active_practice_panel
+	check_fn.call(rpp != null and rpanel.queue.size() == 2,
+		"二重クローズテスト準備：ReviewPanel の1問目に error_practice が表示される")
+	if rpp != null:
+		rpp.choose_line(rpp.fix_line())
+		rpp.choose_fix(int(rpp.item.get("answer", -1)))
+		rpp.close()
+		rpp.close()
+		await tree.process_frame
+		check_fn.call(rpanel.stage == ReviewPanel.STAGE_ACTIVE
+			and rpanel.current_index == 1
+			and rpanel.completed_count == 1
+			and rpanel.active_quiz_panel != null
+			and store.get_due_review_count("python", "snake", db) == 1,
+			"ReviewPanel：PracticePanel.close() を2回呼んでも次のカードへ誤記録されない")
+	rpanel.queue_free()
+	await tree.process_frame
+
+
 static func _test_review_time_format(check_fn: Callable) -> void:
 	print("[ReviewPanel.format_time_until]")
 	check_fn.call(ReviewPanel.format_time_until(0) == "まもなく", "0秒以下は「まもなく」")
@@ -684,6 +960,105 @@ static func _test_main_lesson_clear_and_restart(tree: SceneTree, check_fn: Calla
 	await tree.process_frame
 
 
+static func _test_main_quiz_retry_persistence_and_status(tree: SceneTree, check_fn: Callable) -> void:
+	print("[Main integration: quiz retry persistence & status]")
+	_remove_dir(TEST_PROGRESS_DIR)
+	_remove_dir(TEST_PROJECTS_DIR)
+	var prog_path: String = TEST_PROGRESS_DIR + "/integration_quiz_retry.json"
+	var fake_now: Array[int] = [1780500000]
+	var clock_fn: Callable = func() -> int: return fake_now[0]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 404
+
+	var main: Node = await _instantiate_test_main(tree, prog_path, clock_fn)
+	main.show_lesson("l01-print")
+	await tree.process_frame
+	var screen: EditorScreen = main._screen_root.get_child(0) as EditorScreen
+	screen.show_grade_result(_make_passing_grade_result())
+
+	# 1回目不合格（1問誤答）→ サマリー到達時点で即時保存 → retry() → 2回目全問正解 → close()
+	screen.open_quiz(rng)
+	await tree.process_frame
+	var first_q: Dictionary = screen.quiz_panel.current_question()
+	var wrong_quiz_id: String = str(first_q.get("id", ""))
+	if str(first_q.get("type", "")) == "predict_output":
+		screen.quiz_panel.answer_edit.text = "WRONG"
+		screen.quiz_panel.submit_text_answer()
+	else:
+		var ans_disp: int = screen.quiz_panel.find_display_index_for_original(int(first_q.get("answer", -1)))
+		screen.quiz_panel.choose_option((ans_disp + 1) % screen.quiz_panel.choice_buttons.size())
+	_finish_all_questions_correctly(screen.quiz_panel)
+
+	var st_after_first: Dictionary = main.progress_store.get_lesson_status("python", "snake", "l01-print")
+	var wrong_card_key: String = ReviewScheduler.make_lesson_quiz_key("python", "snake", "l01-print", wrong_quiz_id)
+	var review_items_1: Dictionary = main.progress_store.data.get("review_items", {})
+	var wrong_card_1: Dictionary = review_items_1.get(wrong_card_key, {})
+	check_fn.call(int(st_after_first.get("quiz_attempts", -1)) == 1
+		and not bool(st_after_first.get("quiz_passed", true))
+		and int(wrong_card_1.get("box", -1)) == 0,
+		"結合：1回目不合格サマリー到達時点で即座に試行1回・誤答カード box=0 が保存される")
+
+	# 2回目：retry() から全問1回正解 → サマリー到達時点で保存され、close() で二重記録されない
+	screen.quiz_panel.retry()
+	_finish_all_questions_correctly(screen.quiz_panel)
+	var reloaded_at_summary := ProgressStore.new(prog_path, clock_fn)
+	reloaded_at_summary.load_data()
+	var st_at_summary: Dictionary = reloaded_at_summary.get_lesson_status("python", "snake", "l01-print")
+	check_fn.call(bool(st_at_summary.get("quiz_passed", false))
+		and bool(st_at_summary.get("cleared", false))
+		and int(st_at_summary.get("quiz_attempts", -1)) == 2,
+		"結合：サマリー画面のまま閉じなくてもディスクに2回目の合格とクリアが保存されている")
+
+	screen.quiz_panel.close()
+	await tree.process_frame
+	var st_after_close: Dictionary = main.progress_store.get_lesson_status("python", "snake", "l01-print")
+	var review_items_2: Dictionary = main.progress_store.data.get("review_items", {})
+	var wrong_card_2: Dictionary = review_items_2.get(wrong_card_key, {})
+	check_fn.call(int(st_after_close.get("quiz_attempts", -1)) == 2
+		and bool(st_after_close.get("cleared", false))
+		and int(wrong_card_2.get("box", -1)) == 0,
+		"結合：retry() 後の close() で二重記録されず、1回目誤答カードも box=0 のまま維持される")
+
+	# クリア済みレッスンで再挑戦：1回目合格 → retry() → 2回目途中離脱（Esc）でも合格が失われない
+	screen.open_quiz(rng)
+	await tree.process_frame
+	_finish_all_questions_correctly(screen.quiz_panel)
+	screen.quiz_panel.retry()
+	var esc_ev := InputEventKey.new()
+	esc_ev.pressed = true
+	esc_ev.keycode = KEY_ESCAPE
+	screen.quiz_panel._shortcut_input(esc_ev)
+	await tree.process_frame
+	var st_after_retry_abort: Dictionary = main.progress_store.get_lesson_status("python", "snake", "l01-print")
+	check_fn.call(bool(st_after_retry_abort.get("quiz_passed", false))
+		and bool(st_after_retry_abort.get("cleared", false))
+		and int(st_after_retry_abort.get("quiz_attempts", -1)) == 3,
+		"結合：合格サマリーから retry() して途中離脱しても直前の合格記録が失われない")
+
+	# クリア済みレッスンで再挑戦して不合格で閉じたとき、ステータスが「レッスンクリア！」にならない（指摘 9）
+	screen.open_quiz(rng)
+	await tree.process_frame
+	var retry_q: Dictionary = screen.quiz_panel.current_question()
+	var retry_qtype: String = str(retry_q.get("type", ""))
+	if retry_qtype == "predict_output":
+		screen.quiz_panel.answer_edit.text = "WRONG_AGAIN"
+		screen.quiz_panel.submit_text_answer()
+	elif retry_qtype == "choice" or retry_qtype == "fill_blank" or retry_qtype == "error_cause":
+		var rd: int = screen.quiz_panel.find_display_index_for_original(int(retry_q.get("answer", -1)))
+		screen.quiz_panel.choose_option((rd + 1) % screen.quiz_panel.choice_buttons.size())
+	elif retry_qtype == "reorder":
+		screen.quiz_panel.submit_reorder_answer()
+	_finish_all_questions_correctly(screen.quiz_panel)
+	screen.quiz_panel.close()
+	await tree.process_frame
+	check_fn.call(not ("レッスンクリア！" in screen.status_label.text)
+		and "理解度クイズが終わりました" in screen.status_label.text,
+		"結合：クリア済みレッスンでクイズ再挑戦に失敗したときステータスが「レッスンクリア！」にならない")
+
+	main.queue_free()
+	await tree.process_frame
+
+
 static func _test_main_review_entry_and_error_recording(tree: SceneTree, check_fn: Callable) -> void:
 	print("[Main integration: review entry & error/practice]")
 	_remove_dir(TEST_PROGRESS_DIR)
@@ -763,6 +1138,69 @@ static func _test_main_review_entry_and_error_recording(tree: SceneTree, check_f
 	await tree.process_frame
 
 
+static func _test_main_game_mode_error_and_practice_recording(tree: SceneTree, check_fn: Callable) -> void:
+	print("[Main integration: game mode error & practice recording]")
+	_remove_dir(TEST_PROGRESS_DIR)
+	_remove_dir(TEST_PROJECTS_DIR)
+	var prog_path: String = TEST_PROGRESS_DIR + "/integration_game_mode.json"
+	var fake_now: Array[int] = [1781500000]
+	var clock_fn: Callable = func() -> int: return fake_now[0]
+
+	var main: Node = await _instantiate_test_main(tree, prog_path, clock_fn)
+	var snake: Dictionary = main.content.get_genres_for("python")[0]
+	main.show_game(snake)
+	await tree.process_frame
+	var screen: EditorScreen = main._screen_root.get_child(0) as EditorScreen
+	check_fn.call(screen != null and screen.game_mode and not screen.has_lesson(),
+		"結合ゲームモード：show_game でゲームモードの EditorScreen を開ける")
+
+	# ゲームモードでエラー発生 → 解決 → 類似問題クリアが ProgressStore に保存される
+	screen.show_error({
+		"kind": "runtime",
+		"name": "NameError",
+		"message": "name 'bad_var' is not defined",
+		"file": "main.py",
+		"line": 2,
+		"column": null,
+		"traceback": [],
+	})
+	screen.show_no_error()
+	screen.open_practice()
+	await tree.process_frame
+	check_fn.call(screen.practice_panel != null, "結合ゲームモード：エラー解決後に類似問題を開ける")
+	var recorded_pid: String = ""
+	if screen.practice_panel != null:
+		var pp: PracticePanel = screen.practice_panel
+		recorded_pid = str(pp.item.get("id", ""))
+		pp.choose_line(pp.fix_line())
+		pp.choose_fix(int(pp.item.get("answer", -1)))
+		pp.close()
+		await tree.process_frame
+
+	var err_stats: Dictionary = main.progress_store.data.get("error_stats", {})
+	var py_stats: Dictionary = err_stats.get("python", {})
+	var name_stat: Dictionary = py_stats.get("NameError", {})
+	var p_key: String = ReviewScheduler.make_error_practice_key("python", "NameError", recorded_pid)
+	var review_items: Dictionary = main.progress_store.data.get("review_items", {})
+	check_fn.call(int(name_stat.get("seen_count", 0)) == 1
+		and int(name_stat.get("resolved_count", 0)) == 1
+		and int(name_stat.get("practice_cleared_count", 0)) == 1
+		and int(name_stat.get("practice_first_try_count", 0)) == 1
+		and recorded_pid != ""
+		and review_items.has(p_key),
+		"結合ゲームモード：エラー発生・解決・類似問題クリアが ProgressStore と復習カードへ保存される")
+
+	fake_now[0] += 172800
+	screen.back_requested.emit()
+	await tree.process_frame
+	check_fn.call(main.progress_store.get_due_review_count("python", "snake", main.content) == 1
+		and main.review_button.text == "復習する（1 問）",
+		"結合ゲームモード：偽時計を進めるとコース画面の復習待ち件数に反映される")
+
+	main.queue_free()
+	await tree.process_frame
+
+
 static func _test_main_reset_with_confirmation(tree: SceneTree, check_fn: Callable) -> void:
 	print("[Main integration: reset with confirmation]")
 	_remove_dir(TEST_PROGRESS_DIR)
@@ -821,6 +1259,74 @@ static func _test_main_reset_with_confirmation(tree: SceneTree, check_fn: Callab
 	code_store.slot = "l01-print"
 	check_fn.call(code_store.load_code() == "print('keep my code')\n",
 		"結合：進捗リセット後もプレイヤーが書いたコードは残る")
+
+	main.queue_free()
+	await tree.process_frame
+
+
+static func _test_main_overlay_mutual_exclusion_and_esc(tree: SceneTree, check_fn: Callable) -> void:
+	print("[Main integration: overlay mutual exclusion & Esc]")
+	_remove_dir(TEST_PROGRESS_DIR)
+	_remove_dir(TEST_PROJECTS_DIR)
+	var prog_path: String = TEST_PROGRESS_DIR + "/integration_overlay.json"
+	var fake_now: Array[int] = [1782500000]
+	var clock_fn: Callable = func() -> int: return fake_now[0]
+
+	var main: Node = await _instantiate_test_main(tree, prog_path, clock_fn)
+	main.progress_store.record_task_pass("python", "snake", "l01-print")
+	main.show_course(main.selected_genre)
+	await tree.process_frame
+
+	# 1) review_panel 表示中は request_reset_course() が抑止され、裏ボタンもロックされる
+	main.open_review()
+	await tree.process_frame
+	main.request_reset_course()
+	check_fn.call(main.review_panel != null
+		and main.reset_dialog == null
+		and main.review_button.disabled
+		and main.review_button.focus_mode == Control.FOCUS_NONE,
+		"結合：復習パネル表示中はリセット確認ダイアログが開かず、裏画面ボタンが抑止される")
+	main.review_panel.close()
+	await tree.process_frame
+	check_fn.call(main.review_panel == null and not main.review_button.disabled,
+		"結合：復習パネルを閉じると裏画面ボタンが操作可能に戻る")
+
+	# 2) reset_dialog 表示中は open_review() が抑止され、Esc でキャンセルすると進捗維持＆裏画面復帰
+	main.request_reset_course()
+	await tree.process_frame
+	main.open_review()
+	check_fn.call(main.reset_dialog != null
+		and main.review_panel == null
+		and main.reset_course_button.disabled
+		and main.reset_course_button.focus_mode == Control.FOCUS_NONE,
+		"結合：リセット確認ダイアログ表示中は復習パネルが開かず、裏画面ボタンが抑止される")
+	var esc_ev := InputEventKey.new()
+	esc_ev.pressed = true
+	esc_ev.keycode = KEY_ESCAPE
+	main._shortcut_input(esc_ev)
+	await tree.process_frame
+	check_fn.call(main.reset_dialog == null
+		and not main.reset_course_button.disabled
+		and main.reset_course_button.focus_mode != Control.FOCUS_NONE
+		and bool(main.progress_store.get_lesson_status("python", "snake", "l01-print").get("task_passed", false)),
+		"結合：reset_dialog で Esc を押すとキャンセルされ、進捗が残り裏画面操作が復帰する")
+
+	# 3) EditorScreen で quiz_panel 表示中も裏画面ボタンとフォーカスが抑止され、閉じると復帰する
+	main.show_lesson("l01-print")
+	await tree.process_frame
+	var screen: EditorScreen = main._screen_root.get_child(0) as EditorScreen
+	screen.open_quiz()
+	await tree.process_frame
+	check_fn.call(screen.quiz_panel != null
+		and screen.run_button.disabled
+		and screen.editor.focus_mode == Control.FOCUS_NONE,
+		"結合：EditorScreen の quiz_panel 表示中は裏画面ボタンとエディタのフォーカスが抑止される")
+	screen.quiz_panel.close(true)
+	await tree.process_frame
+	check_fn.call(screen.quiz_panel == null
+		and not screen.run_button.disabled
+		and screen.editor.focus_mode != Control.FOCUS_NONE,
+		"結合：quiz_panel を閉じると EditorScreen の裏画面操作が復帰する")
 
 	main.queue_free()
 	await tree.process_frame
