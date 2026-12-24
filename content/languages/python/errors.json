@@ -59,10 +59,10 @@
         {
           "id": "unterminated-string",
           "match": "^unterminated string literal \\(detected at line (?P<at>\\d+)\\)$",
-          "cause": "文字列を始めた引用符が、同じ行の中で閉じていません。",
+          "cause": "{at} 行目で、文字列を始めた引用符が同じ行の中で閉じていません。",
           "fix": "文字列の終わりに、始めと同じ種類の引用符を書き足します。",
           "hints": [
-            "表示された行の文字列を探そう。",
+            "{at} 行目の文字列を探そう。",
             "文字列は \" で始めたら \"、' で始めたら ' で閉じます。",
             "引用符の数と種類がそろっているか数えてみよう。"
           ]
@@ -253,17 +253,17 @@
       ],
       "practice": [
         {
-          "code": "if True:\n\tx = 1\n        print(x)\n",
-          "fix_line": 2,
+          "code": "if True:\n    x = 1\n\ty = 2\n    print(x + y)\n",
+          "fix_line": 3,
           "choices": [
-            "        x = 1",
-            "\tx = 1",
-            "x = 1",
-            "\t    x = 1"
+            "    y = 2",
+            "\ty = 2",
+            "y = 2",
+            "        y = 2"
           ],
           "answer": 0,
-          "expect_output": "1\n",
-          "explanation": "2行目の字下げがタブになっています。3行目と同じ空白8つにそろえます。",
+          "expect_output": "3\n",
+          "explanation": "3行目の字下げだけがタブになっています。2行目・4行目と同じ空白4つにそろえます。",
           "error_line": 3
         }
       ]
@@ -360,17 +360,17 @@
         "関数の外の値を使いたいなら、引数で受け取って、結果を return で返す形にできないか考えよう。"
       ],
       "cause": "関数の中で値を入れる変数を、値を入れる前に使っています。",
-      "fix": "外の値は引数で受け取り、新しい値は return で返します（global 文を使う方法もありますが、引数と戻り値のほうが分かりやすくなります）。",
+      "fix": "外の値は引数で受け取り、新しい値は return で返します（global 文を使う方法もありますが、引数と戻り値のほうが分かりやすくなります）。関数の中だけで使う変数なら、使う前に初期値を入れます。",
       "patterns": [
         {
           "id": "local-before-assign",
           "match": "^cannot access local variable '(?P<name>[^']+)' where it is not associated with a value$",
           "cause": "関数の中で {name} に値を入れているので、{name} はその関数の中の変数です。その値を入れる前に {name} を使っています。",
-          "fix": "{name} を引数で受け取り、新しい値を return で返す形にします。",
+          "fix": "外の値を使いたいなら {name} を引数で受け取って新しい値を return で返します。関数の中だけの変数なら、使う前に {name} に初期値を入れます。",
           "hints": [
             "変数 {name} を使っている関数を探そう。",
             "その関数の中に「{name} = ...」という行はある？",
-            "関数の外の {name} を使いたいなら、引数として渡せないか考えよう。"
+            "外の {name} を使いたいなら引数で渡せないか、関数の中だけの変数なら使う前に初期値を入れられないか考えよう。"
           ]
         }
       ],
@@ -379,21 +379,26 @@
           "code": "score = 0\ndef add():\n    score = score + 1\nadd()\n",
           "line": 3,
           "pattern": "local-before-assign"
+        },
+        {
+          "code": "def bonus(score):\n    if score >= 10:\n        extra = 5\n    return score + extra\nbonus(3)\n",
+          "line": 4,
+          "pattern": "local-before-assign"
         }
       ],
       "practice": [
         {
-          "code": "score = 0\ndef add():\n    score = score + 1\n    return score\n\nprint(add())\n",
+          "code": "score = 10\ndef next_score(s):\n    score = score + 1\n    return score\n\nprint(next_score(score))\n",
           "fix_line": 3,
           "choices": [
-            "    return score + 1",
+            "    score = s + 1",
             "    score == score + 1",
             "    score = scor + 1",
             "    score + 1 = score"
           ],
           "answer": 0,
-          "expect_output": "1\n",
-          "explanation": "関数の中で score に代入しなければ、score は外の変数として読むだけになります。新しい値は return で返します。",
+          "expect_output": "11\n",
+          "explanation": "引数で受け取った s を使って計算します。関数の中で外の変数 score と同じ名前に代入しようとすると、未代入のローカル変数として扱われます。",
           "error_line": 3
         }
       ]
@@ -427,7 +432,7 @@
           "hints": [
             "表示された行の + を探そう。",
             "+ の左右の値の型は何だろう？ 片方は文字列、もう片方は {other} です。",
-            "数を文字列に変える関数 str() を使うか、print() にカンマで並べて渡す方法を考えよう。"
+            "値を文字列に変える関数 str() を使うか、print() にカンマで並べて渡す方法を考えよう。"
           ]
         },
         {
@@ -576,9 +581,9 @@
         "入力の確かめ"
       ],
       "hints": [
-        "表示された行で、どの関数に何を渡しているか見よう。",
-        "メッセージの最後に、問題の値が書かれています。それは数字として読める？",
-        "入力欄に入れた値や、int() に渡している文字列を見直そう。小数を整数にしたいなら、int() ではなく先に float() を使います。"
+        "表示された行で、どの関数や操作にどんな値を渡しているか見よう。",
+        "メッセージを読んで、その関数や操作が受け取れる値の範囲や形と合っているか確かめよう。",
+        "渡している値（入力欄の値や変数の値）を print() で出して、想定どおりの値か見直そう。"
       ],
       "cause": "関数が受け付けない値を渡しています。",
       "fix": "渡す値を直すか、入力を正しい形にします。",
@@ -587,11 +592,11 @@
           "id": "invalid-int",
           "match": "^invalid literal for int\\(\\) with base 10: (?P<value>.+)$",
           "cause": "int() に {value} を渡しましたが、整数として読めません。",
-          "fix": "整数だけでできた文字列を渡します。入力が原因なら、入力欄の値を確かめます。",
+          "fix": "整数として読める文字列を渡します（小数の文字列なら先に float() を使います）。入力が原因なら、入力欄の値を確かめます。",
           "hints": [
             "int() に渡した値は {value} です。",
-            "その文字列は、0〜9 の数字だけでできている？ 小数点や文字や空白が入っていない？",
-            "入力から受け取っているなら、入力欄の値を確かめよう。"
+            "その文字列は整数（符号と 0〜9 の数字）として読める形になっている？ 小数点や文字、途中の空白が入っていない？",
+            "入力から受け取っているなら入力欄の値を確かめよう。小数を整数にしたいなら、先に float() を使います。"
           ]
         }
       ],
@@ -605,6 +610,10 @@
           "code": "int('3.5')\n",
           "line": 1,
           "pattern": "invalid-int"
+        },
+        {
+          "code": "import math\nmath.sqrt(-1)\n",
+          "line": 2
         }
       ],
       "practice": [
@@ -629,13 +638,13 @@
       "kind": "runtime",
       "python_error": true,
       "title": "0 で割った",
-      "meaning": "0 で割り算（/、//、%）をしました。数学と同じく、0 で割ることはできません。",
+      "meaning": "0 で割り算（/、//、%、divmod() など）をしました。数学と同じく、0 で割ることはできません。",
       "concepts": [
         "割り算",
         "条件分岐で 0 を避ける"
       ],
       "hints": [
-        "表示された行の /、//、% を探そう。",
+        "表示された行の /、//、%、divmod() などを探そう。",
         "右側（割る数）は、そのときいくつになっている？ print() で確かめることもできます。",
         "割る数が 0 になる場合を if で先に調べて、別の処理にできないか考えよう。"
       ],
@@ -644,20 +653,20 @@
       "patterns": [
         {
           "id": "division",
-          "match": "^division by zero$",
+          "match": "^(?:float )?division by zero$",
           "cause": "/ で 0 で割っています。",
           "fix": "割る数が 0 のときは割り算をしないようにします。"
         },
         {
           "id": "modulo",
-          "match": "^integer modulo by zero$",
+          "match": "^(?:integer modulo by zero|float modulo)$",
           "cause": "% で 0 で割ったあまりを求めようとしています。",
           "fix": "割る数が 0 のときは % を使わないようにします。"
         },
         {
           "id": "floor",
-          "match": "^integer division or modulo by zero$",
-          "cause": "// で 0 で割っています。",
+          "match": "^(?:integer division or modulo by zero|float floor division by zero|float divmod\\(\\))$",
+          "cause": "// や divmod() で 0 で割っています。",
           "fix": "割る数が 0 のときは割り算をしないようにします。"
         }
       ],
@@ -668,12 +677,37 @@
           "pattern": "division"
         },
         {
+          "code": "print(1.0 / 0)\n",
+          "line": 1,
+          "pattern": "division"
+        },
+        {
           "code": "print(1 % 0)\n",
           "line": 1,
           "pattern": "modulo"
         },
         {
+          "code": "print(1.0 % 0)\n",
+          "line": 1,
+          "pattern": "modulo"
+        },
+        {
           "code": "print(1 // 0)\n",
+          "line": 1,
+          "pattern": "floor"
+        },
+        {
+          "code": "print(divmod(1, 0))\n",
+          "line": 1,
+          "pattern": "floor"
+        },
+        {
+          "code": "print(1.0 // 0)\n",
+          "line": 1,
+          "pattern": "floor"
+        },
+        {
+          "code": "print(divmod(1.0, 0))\n",
           "line": 1,
           "pattern": "floor"
         }
@@ -700,7 +734,7 @@
       "kind": "runtime",
       "python_error": true,
       "title": "番号が範囲の外",
-      "meaning": "リストや文字列に、存在しない番号（インデックス）でアクセスしました。番号は 0 から始まるので、長さが 3 なら使える番号は 0・1・2 です。",
+      "meaning": "リストや文字列に、存在しない番号（インデックス）でアクセスしたり、空のリストから要素を取り出そうとしたりしました。番号は 0 から始まるので、長さが 3 なら使える番号は 0・1・2（後ろから数える負の番号なら -1・-2・-3）です。",
       "concepts": [
         "リスト",
         "インデックス",
@@ -708,35 +742,40 @@
         "0 から数える"
       ],
       "hints": [
-        "表示された行の [ ] を探そう。",
-        "そのリスト（文字列）の長さはいくつ？ 使っている番号はいくつ？ print() で確かめられます。",
-        "番号は 0 から始まり、最後は len() - 1 です。ループの範囲が1つ多くなっていないか見よう。"
+        "表示された行の [ ] や pop() など、要素を取り出している場所を探そう。",
+        "そのリスト（文字列）は空になっていない？ 長さと使っている番号を print() で確かめてみよう。",
+        "正の番号は 0 〜 len() - 1、負の番号は -len() 〜 -1 までです。空のときは取り出せないので、先に長さを確かめよう。"
       ],
-      "cause": "リストや文字列の長さを超える番号を使っています。",
-      "fix": "番号を 0 〜 len() - 1 の範囲にします。",
+      "cause": "存在しない番号を使っているか、空のリストなどから要素を取り出そうとしています。",
+      "fix": "空でないか確かめてから、0 〜 len() - 1（負の番号なら -len() 〜 -1）の範囲の番号を使います。",
       "patterns": [
         {
           "id": "list",
           "match": "^list index out of range$",
-          "cause": "リストの長さを超える番号を使っています。",
-          "fix": "番号を 0 〜 len(リスト) - 1 の範囲にします。"
+          "cause": "リストの範囲外の番号を使っています（空のリストへのアクセスや、大きすぎる正・負の番号）。",
+          "fix": "リストが空でないか確かめ、番号を 0 〜 len(リスト) - 1（負なら -len(リスト) 〜 -1）の範囲にします。"
         },
         {
           "id": "string",
           "match": "^string index out of range$",
-          "cause": "文字列の長さを超える番号を使っています。",
-          "fix": "番号を 0 〜 len(文字列) - 1 の範囲にします。"
+          "cause": "文字列の範囲外の番号を使っています（空の文字列へのアクセスや、大きすぎる正・負の番号）。",
+          "fix": "文字列が空でないか確かめ、番号を 0 〜 len(文字列) - 1（負なら -len(文字列) 〜 -1）の範囲にします。"
         },
         {
           "id": "tuple",
           "match": "^tuple index out of range$",
-          "cause": "タプルの長さを超える番号を使っています。",
-          "fix": "番号を 0 〜 len(タプル) - 1 の範囲にします。"
+          "cause": "タプルの範囲外の番号を使っています（空のタプルへのアクセスや、大きすぎる正・負の番号）。",
+          "fix": "タプルが空でないか確かめ、番号を 0 〜 len(タプル) - 1（負なら -len(タプル) 〜 -1）の範囲にします。"
         }
       ],
       "examples": [
         {
           "code": "a = [1, 2]\nprint(a[2])\n",
+          "line": 2,
+          "pattern": "list"
+        },
+        {
+          "code": "a = [1, 2]\nprint(a[-3])\n",
           "line": 2,
           "pattern": "list"
         },
@@ -749,6 +788,10 @@
           "code": "p = (3, 4)\nprint(p[2])\n",
           "line": 2,
           "pattern": "tuple"
+        },
+        {
+          "code": "[].pop()\n",
+          "line": 1
         }
       ],
       "practice": [
@@ -1100,6 +1143,42 @@
           "timeout": 5
         }
       ],
+      "practice": [
+        {
+          "code": "n = 3\nwhile n > 0:\n    print('GO!' * 100)\n",
+          "fix_line": 3,
+          "choices": [
+            "    print('GO!')\n    n = n - 1",
+            "    print('GO!' * 10)",
+            "    print('GO!' * 100)\n    n = n + 1",
+            "    n = 3\n    print('GO!' * 100)"
+          ],
+          "answer": 0,
+          "expect_output": "GO!\nGO!\nGO!\n",
+          "explanation": "n を減らさないとループが終わらず、print() が大量に実行されます。n を 1 ずつ減らして、必要な文字だけ出します。",
+          "error_line": 3,
+          "timeout": 5
+        }
+      ]
+    },
+    {
+      "name": "InputLimit",
+      "kind": "limit",
+      "python_error": false,
+      "title": "入力が長すぎる",
+      "meaning": "入力欄に入れた文字が長すぎるため、実行を止めました（10万文字まで）。これは Python のエラーではなく、このゲームの制限です。",
+      "concepts": [
+        "input()",
+        "入力"
+      ],
+      "hints": [
+        "画面右上の「入力」欄に、とても長い文字が入っていないか見よう。",
+        "入力欄のテキストを、テストに必要な短い内容に減らしてみよう。"
+      ],
+      "cause": "入力欄の文字数が上限（10万文字）を超えています。",
+      "fix": "入力欄の文字を減らして、10万文字以内にしてからもう一度実行します。",
+      "patterns": [],
+      "examples": [],
       "practice": []
     },
     {
@@ -1125,8 +1204,8 @@
           "line": 1
         },
         {
-          "code": "import os\nos.system('dir')\n",
-          "line": 2
+          "code": "import os\n",
+          "line": 1
         },
         {
           "code": "import socket\n",
@@ -1154,7 +1233,26 @@
       "fix": "課題文と同じ名前で def します。",
       "patterns": [],
       "examples": [],
-      "practice": []
+      "practice": [
+        {
+          "code": "# 課題：2倍を返す関数 double(x) を作る\ndef doubel(x):\n    return x * 2\n",
+          "fix_line": 2,
+          "choices": [
+            "def double(x):",
+            "def Double(x):",
+            "def doubel(x):",
+            "double(x):"
+          ],
+          "answer": 0,
+          "expect_output": "",
+          "check": {
+            "call": "double",
+            "args": "5",
+            "expect": "10"
+          },
+          "explanation": "関数名のつづりが doubel になっています。大文字・小文字も含めて、課題と同じ double にします。"
+        }
+      ]
     }
   ]
 }

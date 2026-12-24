@@ -81,17 +81,20 @@
 | CPU 時間 | 時間と同じ | limits.py | Windows：Job Object、Linux：`RLIMIT_CPU` |
 | メモリ | 256MB | limits.py | Windows：Job Object のプロセスメモリ上限、Linux：`RLIMIT_AS`。超えると `MemoryLimit` |
 | 子プロセス | 禁止 | limits.py + worker.py | Windows：Job Object の同時プロセス数 1。全 OS：監査フック |
-| 出力量 | 画面には10万文字まで。print などで100万文字を超えたらその行で停止、受信は2MBまで | worker.py / runner.py | どちらも `OutputLimit`（2026-12-15：終わらない print のループがメモリを使い切って `RunnerCrash` になっていたのを直した） |
+| 出力量 | 画面には10万文字まで。print などで100万文字を超えたらその行で停止、受信は2MBまで | worker.py / runner.py | どちらも `OutputLimit`（2026-12-15：終わらない print のループがメモリを使い切って `RunnerCrash` になっていたのを直した。2026-12-25：出力バッファの状態をクロージャに閉じ込めて属性書き換えを防ぎ、関数採点の `stderr` と `truncated` も同じ制限下にした） |
 | ファイル | 禁止 | worker.py | 監査フック。Python 本体フォルダの読み取りだけ許可（標準ライブラリの読み込みに必要） |
 | ネットワーク | 禁止 | worker.py | 監査フック（`socket.*` など）と import の許可リスト |
-| import | 許可リスト | worker.py | `ALLOWED_MODULES`（math, random, collections など、外の世界に触れないもの） |
+| import | 許可リスト | worker.py | `ALLOWED_MODULES`（math, random, collections など、外の世界に触れないもの）。2026-12-25：`__import__` ラッパーと監査フックの両方で検査し、`sys.modules` 済みの `os` / `sys` や相対インポートも拒否する |
 | 作業フォルダ | 実行ごとに空の一時フォルダ | runner.py | |
 
-worker.py は標準出力（記述子1）を捨て先につなぎ替え、結果の JSON は別に確保した出口から書く。プレイヤーのコードが `sys.__stdout__` に直接書いても結果は壊れない。
+worker.py は標準出力（記述子1）を捨て先につなぎ替え、結果の JSON は別に確保した出口から書く。プレイヤーのコードが `sys.__stdout__` に直接書いても結果は壊れない。さらに 2026-12-25 の見直しで、次を追加した（段階4のレビュー指摘1・2への対応）：
+- 監査フックが参照する定数・関数・例外クラスをすべてクロージャに束縛し、`exec()` 前に `sys.modules["__main__"]` をプレイヤー用の空モジュールに差し替えて、`worker.py` の書き換えによるフック無力化を防ぐ。
+- `sys._getframe`・`sys._current_frames`・`sys.settrace`・`sys.setprofile`・`sys.monitoring.*`・`sys.addaudithook` を監査フックで禁止する（`sys._getframe` は `collections.namedtuple`・`typing`・`enum`・`dataclasses` のフォールバックを壊さないよう `ValueError` 派生例外で拒否し、未捕捉時は `SandboxError` にする）。
+- `runner.py` から実行ごとにランダムなトークンを渡し、`worker.py` が結果に付けて返すことで、`os.write` と `os._exit` による結果・採点 JSON の偽造を防ぐ。
 
 テストは `tests/python/test_sandbox.py`。「禁止したいことが止まる」ことと「学習に必要なことは止まらない」ことの両方を確かめる。
 
-**注意：** audit hook は完全なセキュリティ境界ではない。「学習者が自分の PC で自分のコードを動かす」前提なら十分だが、他人のコードを動かす機能を入れる場合は、より強い隔離（WebAssembly など）に切り替える。そのためランナーは差し替えられる設計にする。
+**注意（監査フックの限界・2026-12-25 追記）：** audit hook は完全なセキュリティ境界ではない。Python の同一プロセス内で `exec()` する構造上、許可モジュールが内部で保持している属性（例：`random._os`、`dataclasses.sys`、`collections._sys`、`dataclasses.inspect` など）や関数の `__globals__`、クラス階層（`__subclasses__()`）をたどって読み込み済みの `os` や `sys` オブジェクトへ到達すること自体は完全には防げない（これらを削除すると許可モジュール自体の機能が壊れるため）。そのため、Python 3.13 に監査イベントが存在しない操作（`os.stat`・`os.path.exists`・`os.path.getsize`・`os.readlink` によるホスト上のファイル存在確認やメタデータ取得、`os._exit` による強制終了など）は、通常の `import os` では防げるものの、許可モジュールの内部属性をたどる意図的な迂回までは完全には防げない。ただし、監査イベントがある危険な操作（ファイル読み書き・フォルダ一覧・コマンド実行・ネットワーク・フレーム取得など）は迂回経路から呼んでも監査フックと OS 制限（Job Object / `setrlimit`）で止まり、`os.write` + `os._exit` による結果・採点偽造もトークン検証で防ぐ。「学習者が自分の PC で自分のコードを動かす」前提なら十分だが、他人のコードを動かす機能を入れる場合は、より強い隔離（WebAssembly など）に切り替える。そのためランナーは差し替えられる設計にする。
 
 プレイヤーの PC に Python が入っていなくても動くよう、書き出したゲームには Windows の embeddable Python を同梱する（段階8）。
 
@@ -185,10 +188,10 @@ lesson.json の主な項目：
 4. エラーを直して実行（または採点）が通ると「類似問題に挑戦」が出る（`PracticePanel`）。直す行を選び、次に直し方を選ぶ。エラーが表示される行と、原因の行が違う問題も入れてある
 
 検証ツールが確かめること（エラー解説）：
-- 例のコードを動かすと、書いてあるエラー名・種類・行になり、書いてあるパターンに当たる
+- 例のコードを動かすと、書いてあるエラー名・種類・行になり、書いてあるパターンに当たる（`InputLimit` は入力文字数上限による制限でコード例を持たないため、`tests/python/test_content.py` と `tests/python/test_runner.py` で実際のランナー出力との整合性を確かめる。2026-12-25 追記）
 - すべてのパターンに、それを確かめる例がある（正規表現が実際のメッセージに当たることを保証する）
 - `{名前}` が、パターンの名前付きグループにある
-- 類似問題：直す前のコードは、そのエラーになる。正解の選択肢で直すと、エラーなしで書いてある出力になる。ほかの選択肢では直らない
+- 類似問題：直す前のコードは、そのエラーになる。正解の選択肢で直すと、エラーなしで書いてある出力になる（`check` を書いた問題では関数採点に合格する。2026-12-25、`MissingFunction` の類似問題検証のため追加）。ほかの選択肢では直らない
 - Python のエラーには、類似問題が1つ以上ある
 
 Godot のテストでは、全パターンの例を実際に動かし、Godot の正規表現（PCRE2）でも Python の `re` と同じパターンに当たることを確かめる。

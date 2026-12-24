@@ -23,6 +23,7 @@ import json
 import os
 import sys
 import traceback
+import types
 
 FILENAME = "main.py"
 MAX_OUTPUT_CHARS = 100_000  # 結果として返す文字数
@@ -46,7 +47,8 @@ DENIED_EVENT_PREFIXES = (
     "os.link", "os.truncate", "os.utime", "os.putenv", "os.unsetenv",
     "os.add_dll_directory", "os.setxattr", "os.removexattr",
     "_thread.start_new_thread", "gc.get_objects", "gc.get_referrers", "gc.get_referents",
-    "sys.remote_exec", "webbrowser.", "urllib.", "http.", "ftplib.", "smtplib.",
+    "sys._current_frames", "sys.settrace", "sys.setprofile", "sys.monitoring.",
+    "sys.addaudithook", "sys.remote_exec", "webbrowser.", "urllib.", "http.", "ftplib.", "smtplib.",
 )
 
 _WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_TRUNC
@@ -56,40 +58,80 @@ class OutputLimitExceeded(BaseException):
     """出力が多すぎる。except Exception で受け止められないよう BaseException から作る。"""
 
 
-class CappedOutput(io.TextIOBase):
-    """print() の出力を受け取る。先頭の keep 文字だけ覚え、hard 文字を超えたら止める。
+def make_capped_output(keep: int = MAX_OUTPUT_CHARS, hard: int = HARD_OUTPUT_CHARS):
+    """print() の出力を受け取るストリームと、結果を読む関数を返す。
 
     io.StringIO にため続けると、終わらない print のループでメモリを使い切ってしまうため。
+    状態（parts / kept / total / keep / hard）をクロージャに閉じ込め、
+    属性の書き換えで上限を回避できないようにする。
     """
+    parts: list = []
+    kept = 0
+    total = 0
+    limit_exc = OutputLimitExceeded
+    _isinstance = isinstance
+    _str = str
+    _type = type
+    _len = len
 
-    def __init__(self, keep: int = MAX_OUTPUT_CHARS, hard: int = HARD_OUTPUT_CHARS):
-        super().__init__()
-        self._parts: list = []
-        self._kept = 0
-        self.total = 0
-        self.keep, self.hard = keep, hard
+    class CappedOutput:
+        __slots__ = ()
 
-    def writable(self) -> bool:
-        return True
+        @property
+        def encoding(self) -> str:
+            return "utf-8"
 
-    def write(self, text) -> int:
-        if not isinstance(text, str):
-            raise TypeError(f"write() argument must be str, not {type(text).__name__}")
-        self.total += len(text)
-        if self._kept < self.keep:
-            piece = text[: self.keep - self._kept]
-            self._parts.append(piece)
-            self._kept += len(piece)
-        if self.total > self.hard:
-            raise OutputLimitExceeded()
-        return len(text)
+        @property
+        def errors(self) -> str:
+            return "strict"
 
-    def getvalue(self) -> str:
-        return "".join(self._parts)
+        @property
+        def closed(self) -> bool:
+            return False
 
-    @property
-    def truncated(self) -> bool:
-        return self.total > self._kept
+        def isatty(self) -> bool:
+            return False
+
+        def readable(self) -> bool:
+            return False
+
+        def seekable(self) -> bool:
+            return False
+
+        def writable(self) -> bool:
+            return True
+
+        def flush(self) -> None:
+            pass
+
+        def write(self, text) -> int:
+            nonlocal kept, total
+            if not _isinstance(text, _str):
+                raise TypeError(f"write() argument must be str, not {_type(text).__name__}")
+            n = _len(text)
+            total += n
+            if kept < keep:
+                piece = text[: keep - kept]
+                parts.append(piece)
+                kept += _len(piece)
+            if total > hard:
+                raise limit_exc()
+            return n
+
+        def writelines(self, lines) -> None:
+            for line in lines:
+                self.write(line)
+
+        def __setattr__(self, name: str, value) -> None:
+            raise AttributeError(f"'{_type(self).__name__}' object attribute '{name}' is read-only")
+
+        def __delattr__(self, name: str) -> None:
+            raise AttributeError(f"'{_type(self).__name__}' object attribute '{name}' is read-only")
+
+    def read() -> tuple[str, bool]:
+        return "".join(parts), total > kept
+
+    return CappedOutput(), read
 
 
 class SandboxViolation(PermissionError):
@@ -100,53 +142,113 @@ class BlockedImport(ImportError):
     """許可リストにないモジュールの import。"""
 
 
+class _BlockedFrame(ValueError):
+    """sys._getframe の禁止。
+
+    collections.namedtuple / typing / enum / dataclasses は内部で sys._getframe() を呼び、
+    ValueError でフォールバックするため、ValueError のサブクラスにする。
+    プレイヤーが直接呼んで捕捉しなかった場合は describe_error で SandboxError として扱う。
+    """
+
+
 def _python_roots() -> tuple:
     roots = {os.path.normcase(os.path.realpath(p)) for p in (sys.base_prefix, sys.base_exec_prefix)}
     return tuple(root.rstrip("\\/") + os.sep for root in roots)
 
 
-def _under(path: object, roots: tuple) -> bool:
-    if isinstance(path, bytes):
-        path = os.fsdecode(path)
-    if not isinstance(path, str):  # ファイル記述子（数値）での open は許可しない
-        return False
-    return os.path.normcase(os.path.abspath(path)).startswith(roots)
+def _make_safe_import():
+    """許可リスト外のモジュールを sys.modules キャッシュ経由でも拒否する __import__ ラッパー。"""
+    real_import = builtins.__import__
+    allowed = ALLOWED_MODULES
+    internal = INTERNAL_MODULES
+    allowed_text = ", ".join(sorted(allowed))
+    blocked_import_cls = BlockedImport
+    _isinstance = isinstance
+    _str = str
+    _type = type
+    _type_error = TypeError
 
+    def safe_import(name, globals=None, locals=None, fromlist=(), level=0):
+        if not _isinstance(name, _str):
+            raise _type_error(f"__import__() argument 1 must be str, not {_type(name).__name__}")
+        if level != 0:
+            raise blocked_import_cls("このゲームでは相対インポートは使えません。")
+        top = name.split(".")[0]
+        if top in allowed or name in internal:
+            return real_import(name, globals, locals, fromlist, level)
+        raise blocked_import_cls(f"このゲームでは '{name}' モジュールは使えません。"
+                                 f"使えるモジュール: {allowed_text}")
 
-def _is_read_only(mode: object, flags: object) -> bool:
-    if isinstance(mode, str):
-        return not any(c in mode for c in "wax+")
-    if isinstance(flags, int):
-        return flags & _WRITE_FLAGS == 0
-    return False
+    return safe_import
 
 
 def install_sandbox() -> None:
-    """監査フックを入れる。一度入れると外せない。"""
+    """監査フックを入れる。一度入れると外せない。
+
+    フックが参照する値・関数・例外クラスはすべてクロージャに束縛し、
+    モジュールグローバルの書き換えで制限が無効化されないようにする。
+    """
     for name in ALLOWED_MODULES | INTERNAL_MODULES:
         __import__(name)  # フックを入れる前に読み込んでおく
+    # 許可モジュールが実行時に遅延 import する内部モジュールも先に読み込んでおく
+    __import__("random").Random().seed("init")
+    __import__("datetime").datetime.strptime("2026-01-01", "%Y-%m-%d")
+
     roots = _python_roots()
+    allowed = ALLOWED_MODULES
+    internal = INTERNAL_MODULES
+    allowed_text = ", ".join(sorted(allowed))
+    denied_prefixes = DENIED_EVENT_PREFIXES
+    write_flags = _WRITE_FLAGS
+    blocked_import_cls = BlockedImport
+    violation_cls = SandboxViolation
+    blocked_frame_cls = _BlockedFrame
+    fsdecode = os.fsdecode
+    abspath = os.path.abspath
+    normcase = os.path.normcase
+    _isinstance = isinstance
+    _bytes = bytes
+    _str = str
+    _int = int
+    _tuple = tuple
+    _any = any
+
+    def is_under(path: object) -> bool:
+        if _isinstance(path, _bytes):
+            path = fsdecode(path)
+        if not _isinstance(path, _str):  # ファイル記述子（数値）での open は許可しない
+            return False
+        return normcase(abspath(path)).startswith(roots)
+
+    def is_read_only(mode: object, flags: object) -> bool:
+        if _isinstance(mode, _str):
+            return not _any(c in mode for c in "wax+")
+        if _isinstance(flags, _int):
+            return flags & write_flags == 0
+        return False
 
     def hook(event: str, args: tuple) -> None:
         if event == "import":
             name = args[0] or ""
             top = name.split(".")[0]
-            if top in ALLOWED_MODULES or name in INTERNAL_MODULES:
+            if top in allowed or name in internal:
                 return
-            raise BlockedImport(f"このゲームでは '{name}' モジュールは使えません。"
-                                f"使えるモジュール: {', '.join(sorted(ALLOWED_MODULES))}")
+            raise blocked_import_cls(f"このゲームでは '{name}' モジュールは使えません。"
+                                     f"使えるモジュール: {allowed_text}")
         if event == "open":
-            path, mode, flags = (tuple(args) + (None, None, None))[:3]
-            if _is_read_only(mode, flags) and _under(path, roots):
+            path, mode, flags = (_tuple(args) + (None, None, None))[:3]
+            if is_read_only(mode, flags) and is_under(path):
                 return
-            raise SandboxViolation("このゲームではファイルを開けません。")
+            raise violation_cls("このゲームではファイルを開けません。")
         if event in ("os.listdir", "os.scandir"):
             path = args[0] if args else "."
-            if _under(path if path is not None else ".", roots):
+            if is_under(path if path is not None else "."):
                 return
-            raise SandboxViolation("このゲームではフォルダの中身を見られません。")
-        if event.startswith(DENIED_EVENT_PREFIXES):
-            raise SandboxViolation(f"このゲームでは使えない操作です（{event}）。")
+            raise violation_cls("このゲームではフォルダの中身を見られません。")
+        if event == "sys._getframe":
+            raise blocked_frame_cls("このゲームでは使えない操作です（sys._getframe）。")
+        if event.startswith(denied_prefixes):
+            raise violation_cls(f"このゲームでは使えない操作です（{event}）。")
 
     sys.addaudithook(hook)
 
@@ -170,7 +272,7 @@ def describe_error(exc: BaseException) -> dict:
             info["column"] = exc.offset
         return info
 
-    if isinstance(exc, (SandboxViolation, BlockedImport)):
+    if isinstance(exc, (SandboxViolation, BlockedImport, _BlockedFrame)):
         info["kind"] = "sandbox"
         info["name"] = "SandboxError"
     elif isinstance(exc, OutputLimitExceeded):
@@ -216,7 +318,8 @@ def run_checks(namespace: dict, checks: list) -> list:
     """
     results = []
     for check in checks:
-        entry = {"call": check["call"], "passed": False, "actual": None, "stdout": "", "error": None}
+        entry = {"call": check["call"], "passed": False, "actual": None,
+                 "stdout": "", "stderr": "", "truncated": False, "error": None}
         results.append(entry)
         args_text = check.get("args", "").strip()
         args = literal(f"({args_text},)", "args") if args_text else ()
@@ -227,32 +330,43 @@ def run_checks(namespace: dict, checks: list) -> list:
                               "message": f"関数 {check['call']} が見つかりません。名前とつづりを確認してください。",
                               "file": FILENAME, "line": None, "column": None, "traceback": []}
             continue
-        out = CappedOutput()
+        out, read_out = make_capped_output()
+        err, read_err = make_capped_output()
         try:
-            with contextlib.redirect_stdout(out):
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                 actual = function(*args)
         except BaseException as exc:  # プレイヤーの関数のエラーも採点の結果として返す
             entry["error"] = describe_error(exc)
         else:
             entry["actual"] = repr(actual)[:2000]
             entry["passed"] = type(actual) is type(expected) and actual == expected
-        entry["stdout"] = out.getvalue()
+        entry["stdout"], out_truncated = read_out()
+        entry["stderr"], err_truncated = read_err()
+        entry["truncated"] = out_truncated or err_truncated
     return results
 
 
-def run(source: str, checks: list | None = None, grading: bool = False) -> dict:
+def run(source: str, checks: list | None = None, grading: bool = False,
+        namespace: dict | None = None) -> dict:
     result = {"ok": True, "stdout": "", "stderr": "", "truncated": False, "error": None, "exit_code": None}
     if checks:
         result["checks"] = []
-    out, err = CappedOutput(), CappedOutput()
+    out, read_out = make_capped_output()
+    err, read_err = make_capped_output()
     try:
         code = compile(source, FILENAME, "exec")
     except SyntaxError as exc:
         result.update(ok=False, error=describe_error(exc))
         return result
 
-    player_builtins = dict(vars(builtins), input=_grading_input) if grading else builtins
-    namespace = {"__name__": "__main__", "__builtins__": player_builtins}
+    player_builtins = dict(vars(builtins))
+    player_builtins["__import__"] = _make_safe_import()
+    if grading:
+        player_builtins["input"] = _grading_input
+    if namespace is None:
+        namespace = {}
+    namespace["__name__"] = "__main__"
+    namespace["__builtins__"] = player_builtins
     try:
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             exec(code, namespace)
@@ -262,10 +376,12 @@ def run(source: str, checks: list | None = None, grading: bool = False) -> dict:
         result.update(ok=False, error=describe_error(exc))
     if checks and result["ok"]:
         result["checks"] = run_checks(namespace, checks)
+        if any(check.get("truncated") for check in result["checks"]):
+            result["truncated"] = True
 
-    for key, buffer in (("stdout", out), ("stderr", err)):
-        text = buffer.getvalue()
-        if buffer.truncated:
+    for key, reader in (("stdout", read_out), ("stderr", read_err)):
+        text, truncated = reader()
+        if truncated:
             result["truncated"] = True
         result[key] = text
     return result
@@ -288,8 +404,11 @@ class EchoInput(io.StringIO):
 def main() -> None:
     request = json.loads(sys.stdin.read())
     source = request["code"]
+    checks = request.get("checks")
     grading = bool(request.get("grading", False))
+    token = request.get("token")
     stdin_text = request.get("stdin", "").replace("\r\n", "\n")
+    del request
     sys.stdin = io.StringIO(stdin_text) if grading else EchoInput(stdin_text)
 
     # 結果を書く出口を確保してから、標準出力（記述子1）を捨て先につなぎ替える。
@@ -302,9 +421,14 @@ def main() -> None:
     channel = os.fdopen(result_fd, "w", encoding="utf-8")  # サンドボックスの後では開けないので先に開く
 
     install_sandbox()
-    result = run(source, request.get("checks"), grading)
+    # sys.modules["__main__"] をプレイヤー用の空モジュールに差し替え、worker.py への到達を防ぐ。
+    player_main = types.ModuleType("__main__")
+    player_main.__file__ = FILENAME
+    sys.modules["__main__"] = player_main
+    result = run(source, checks, grading, namespace=player_main.__dict__)
+    payload = {"token": token, "result": result} if token is not None else result
     with channel:
-        channel.write(json.dumps(result, ensure_ascii=False))
+        channel.write(json.dumps(payload, ensure_ascii=False))
 
 
 if __name__ == "__main__":

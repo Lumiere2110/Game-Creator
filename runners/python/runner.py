@@ -21,6 +21,7 @@
 import argparse
 import json
 import os
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -100,6 +101,7 @@ def run_code(source: str, timeout: float = DEFAULT_TIMEOUT, memory_bytes: int = 
     command = [sys.executable, "-I", "-B", "-X", "utf8", str(WORKER)]
     # CPU 時間の上限は予備の安全策。先に壁時計のタイムアウトが効くよう、少し長くする。
     limiter = ProcessLimiter(memory_bytes, timeout + CPU_GRACE_SECONDS)
+    token = secrets.token_hex(16)
     timed_out = False
 
     with tempfile.TemporaryDirectory(prefix="gc_run_") as workdir:
@@ -115,7 +117,7 @@ def run_code(source: str, timeout: float = DEFAULT_TIMEOUT, memory_bytes: int = 
                 reader.start()
             try:
                 payload = json.dumps({"code": source, "stdin": stdin, "checks": checks or [],
-                                      "grading": grading}, ensure_ascii=False)
+                                      "grading": grading, "token": token}, ensure_ascii=False)
                 proc.stdin.write(payload.encode("utf-8"))
                 proc.stdin.close()
             except (BrokenPipeError, OSError):
@@ -141,13 +143,20 @@ def run_code(source: str, timeout: float = DEFAULT_TIMEOUT, memory_bytes: int = 
     if out_reader.overflow or err_reader.overflow:
         return _failure(_error("limit", "OutputLimit", "出力が多すぎるため実行を止めました。"))
     try:
-        result = json.loads(out_reader.text())
+        envelope = json.loads(out_reader.text())
     except json.JSONDecodeError:
         message = err_reader.text().strip()[-2000:]
         return _failure(_error("crash", "RunnerCrash",
                                message or f"実行プロセスが異常終了しました（終了コード {proc.returncode}）。"
                                           "メモリや CPU 時間の上限を超えた可能性があります。"),
                         exit_code=proc.returncode)
+    if (not isinstance(envelope, dict)
+            or not isinstance(envelope.get("token"), str)
+            or not secrets.compare_digest(envelope["token"], token)
+            or not isinstance(envelope.get("result"), dict)):
+        return _failure(_error("crash", "RunnerCrash", "実行結果が正しく返りませんでした。"),
+                        exit_code=proc.returncode)
+    result = envelope["result"]
     result["protocol"] = PROTOCOL
     return result
 
