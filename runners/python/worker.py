@@ -222,6 +222,8 @@ def _make_json_encoder(ensure_ascii: bool = True, allow_nan: bool = False):
         0x22: '\\"',
         0x5C: "\\\\",
     })
+    if ensure_ascii:
+        _ascii_code_table[0x7F] = "\\u007f"  # 標準の json と同じく DEL も符号化する
     _ascii_char_table = {chr(k): v for k, v in _ascii_code_table.items()}
     _hex4_fmt = "\\u%04x"
     _surrogate_fmt = "\\u%04x\\u%04x"
@@ -726,18 +728,27 @@ def _make_safe_import():
     blocked_import_cls = BlockedImport
     _isinstance = isinstance
     _str = str
+    _str_str = str.__str__
+    _str_split = str.split
+    _int = int
+    _int_add = int.__add__
     _type = type
+    _type_name_get = type.__dict__["__name__"].__get__
     _type_error = TypeError
 
     def safe_import(name, globals=None, locals=None, fromlist=(), level=0):
         if not _isinstance(name, _str):
-            raise _type_error(f"__import__() argument 1 must be str, not {_type(name).__name__}")
-        if level != 0:
+            raise _type_error(f"__import__() argument 1 must be str, not {_type_name_get(_type(name))}")
+        if not _isinstance(level, _int):
+            raise _type_error(f"level must be int, not {_type_name_get(_type(level))}")
+        raw_level = level if _type(level) is _int else _int_add(level, 0)
+        if raw_level != 0:
             raise blocked_import_cls("このゲームでは相対インポートは使えません。")
-        top = name.split(".")[0]
-        if top in allowed or name in internal:
-            return real_import(name, globals, locals, fromlist, level)
-        raise blocked_import_cls(f"このゲームでは '{name}' モジュールは使えません。"
+        raw_name = name if _type(name) is _str else _str_str(name)
+        top = _str_split(raw_name, ".", 1)[0]
+        if top in allowed or raw_name in internal:
+            return real_import(raw_name, globals, locals, fromlist, raw_level)
+        raise blocked_import_cls(f"このゲームでは '{raw_name}' モジュールは使えません。"
                                  f"使えるモジュール: {allowed_text}")
 
     return safe_import
@@ -768,9 +779,14 @@ def install_sandbox() -> None:
     abspath = os.path.abspath
     normcase = os.path.normcase
     _isinstance = isinstance
+    _type = type
     _bytes = bytes
     _str = str
+    _str_str = str.__str__
+    _str_split = str.split
+    _str_startswith = str.startswith
     _int = int
+    _int_add = int.__add__
     _tuple = tuple
     _any = any
 
@@ -779,19 +795,30 @@ def install_sandbox() -> None:
             path = fsdecode(path)
         if not _isinstance(path, _str):  # ファイル記述子（数値）での open は許可しない
             return False
-        return normcase(abspath(path)).startswith(roots)
+        raw_path = path if _type(path) is _str else _str_str(path)
+        return _str_startswith(normcase(abspath(raw_path)), roots)
 
     def is_read_only(mode: object, flags: object) -> bool:
         if _isinstance(mode, _str):
-            return not _any(c in mode for c in "wax+")
+            raw_mode = mode if _type(mode) is _str else _str_str(mode)
+            return not _any(c in raw_mode for c in "wax+")
         if _isinstance(flags, _int):
-            return flags & write_flags == 0
+            raw_flags = flags if _type(flags) is _int else _int_add(flags, 0)
+            return (raw_flags & write_flags) == 0
         return False
 
     def hook(event: str, args: tuple) -> None:
         if event == "import":
-            name = args[0] or ""
-            top = name.split(".")[0]
+            raw = args[0] if args else ""
+            if raw is None:
+                name = ""
+            elif _type(raw) is _str:
+                name = raw
+            elif _isinstance(raw, _str):
+                name = _str_str(raw)
+            else:
+                name = ""
+            top = _str_split(name, ".", 1)[0]
             if top in allowed or name in internal:
                 return
             raise blocked_import_cls(f"このゲームでは '{name}' モジュールは使えません。"
@@ -808,7 +835,7 @@ def install_sandbox() -> None:
             raise violation_cls("このゲームではフォルダの中身を見られません。")
         if event == "sys._getframe":
             raise blocked_frame_cls("このゲームでは使えない操作です（sys._getframe）。")
-        if event.startswith(denied_prefixes):
+        if _str_startswith(event, denied_prefixes):
             raise violation_cls(f"このゲームでは使えない操作です（{event}）。")
 
     sys.addaudithook(hook)
@@ -827,6 +854,7 @@ def _make_describe_error(max_message_chars: int = MAX_ERROR_MESSAGE_CHARS):
     _str_str = str.__str__
     _int = int
     _int_add = int.__add__
+    _int_bit_length = int.bit_length
     _bool = bool
     _len = len
     _sys = sys
@@ -843,7 +871,7 @@ def _make_describe_error(max_message_chars: int = MAX_ERROR_MESSAGE_CHARS):
     _max_msg = max_message_chars
     _max_name = MAX_ERROR_NAME_CHARS
     _max_frames = MAX_TRACEBACK_FRAMES
-    _make_cap = _make_capped_output_factory()
+    _make_cap = make_capped_output
     _sink_hard = SESSION_HARD_OUTPUT_CHARS
 
     def safe_text(value: object, fallback: str) -> str:
@@ -867,9 +895,10 @@ def _make_describe_error(max_message_chars: int = MAX_ERROR_MESSAGE_CHARS):
         if value is None:
             return None
         if _type(value) is _int:
-            return value
+            return value if _int_bit_length(value) <= 64 else None
         if _isinstance(value, _int) and not _isinstance(value, _bool):
-            return _int_add(value, 0)
+            val = _int_add(value, 0)
+            return val if _int_bit_length(val) <= 64 else None
         return None
 
     def describe_error_bound(exc: BaseException) -> dict:
@@ -1081,12 +1110,14 @@ def _make_safe_repr():
     _isinstance = isinstance
     _str = str
     _str_str = str.__str__
+    _len = len
     _sys = sys
     _type_name_get = type.__dict__["__name__"].__get__
     _RecursionError = RecursionError
     _BaseException = BaseException
-    _make_cap = _make_capped_output_factory()
+    _make_cap = make_capped_output
     _sink_hard = SESSION_HARD_OUTPUT_CHARS
+    _max_name = MAX_ERROR_NAME_CHARS
 
     def safe_repr(value: object) -> str:
         try:
@@ -1094,6 +1125,8 @@ def _make_safe_repr():
             type_name = raw_name if _type(raw_name) is _str else "object"
         except _BaseException:
             type_name = "object"
+        if _len(type_name) > _max_name:
+            type_name = type_name[:_max_name]
         sink, _ = _make_cap(0, _sink_hard)
         prev_out, prev_err = _sys.stdout, _sys.stderr
         _sys.stdout = sink
@@ -1113,6 +1146,9 @@ def _make_safe_repr():
     return safe_repr
 
 
+safe_repr = _make_safe_repr()
+
+
 def _make_check_runner(checks: list):
     """採点用のチェックを事前解釈し、プレイヤーの関数を呼んで採点する関数を返す。
 
@@ -1120,7 +1156,7 @@ def _make_check_runner(checks: list):
     比較に使う組み込み関数・型・メソッドもすべてクロージャに束縛することで、
     プレイヤーによる builtins や ast・contextlib の書き換えで採点が壊れないようにする。
     """
-    make_cap = _make_capped_output_factory()
+    make_cap = make_capped_output
     parsed = []
     for check in checks:
         args_text = check.get("args", "").strip()
@@ -1130,9 +1166,9 @@ def _make_check_runner(checks: list):
 
     _callable = callable
     _sys = sys
-    _describe_error = _make_describe_error()
-    _values_equal = make_values_equal()
-    _safe_repr = _make_safe_repr()
+    _describe_error = describe_error
+    _values_equal = values_equal
+    _safe_repr = safe_repr
     _filename = FILENAME
     _BaseException = BaseException
     _dict_get = dict.get
@@ -1185,8 +1221,8 @@ def run(source: str, checks: list | None = None, grading: bool = False,
     result = {"ok": True, "stdout": "", "stderr": "", "truncated": False, "error": None, "exit_code": None}
     if checks:
         result["checks"] = []
-    _make_cap = _make_capped_output_factory()
-    _describe_error = _make_describe_error()
+    _make_cap = make_capped_output
+    _describe_error = describe_error
     out, read_out = _make_cap()
     err, read_err = _make_cap()
     try:
@@ -1202,6 +1238,7 @@ def run(source: str, checks: list | None = None, grading: bool = False,
     _type = type
     _int = int
     _int_add = int.__add__
+    _int_bit_length = int.bit_length
     _bool = bool
     _str = str
     _str_str = str.__str__
@@ -1217,9 +1254,14 @@ def run(source: str, checks: list | None = None, grading: bool = False,
         if code_val is None:
             return None
         if _type(code_val) is _int:
-            return code_val
+            if _int_bit_length(code_val) <= 1000:
+                return code_val
+            return "<SystemExit（終了コードが大きすぎるため省略）>"
         if _isinstance(code_val, _int) and not _isinstance(code_val, _bool):
-            return _int_add(code_val, 0)
+            val = _int_add(code_val, 0)
+            if _int_bit_length(val) <= 1000:
+                return val
+            return "<SystemExit（終了コードが大きすぎるため省略）>"
         sink, _ = _make_cap(0, _sink_hard)
         prev_out, prev_err = _sys.stdout, _sys.stderr
         _sys.stdout = sink
@@ -1410,9 +1452,9 @@ def run_session_main() -> None:
     _OSError = OSError
     _StringIO = io.StringIO
     _sys = sys
-    _describe_error = _make_describe_error()
-    _make_capped_output = _make_capped_output_factory()
-    _safe_repr = _make_safe_repr()
+    _describe_error = describe_error
+    _make_capped_output = make_capped_output
+    _safe_repr = safe_repr
     _convert_state = _make_state_converter()
     _filename = FILENAME
     _keep_chars = SESSION_OUTPUT_CHARS

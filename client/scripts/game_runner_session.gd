@@ -37,6 +37,8 @@ var _generation: int = 0
 var _pid: int = -1
 var _process_exited: bool = false
 var _code_file_path: String = ""
+var _work_dir_path: String = ""
+var _last_work_dir_path: String = ""
 
 var _stop_requested: bool = false
 var _force_kill_requested: bool = false
@@ -125,7 +127,8 @@ class _PipeTransport extends RefCounted:
 				return false
 			var end_pos: int = mini(offset + WRITE_CHUNK_BYTES, total)
 			var piece: PackedByteArray = payload.slice(offset, end_pos)
-			_stdio.store_buffer(piece)
+			if not _stdio.store_buffer(piece):
+				return false
 			offset = end_pos
 		_stdio.flush()
 		return true
@@ -155,20 +158,26 @@ class _PipeTransport extends RefCounted:
 		if _stdio == null or not _stdio.is_open():
 			return READ_EOF
 
-		var chunk: PackedByteArray = _stdio.get_buffer(READ_CHUNK_BYTES)
-		if not chunk.is_empty():
+		while _read_buf.size() <= MAX_LINE_BYTES:
+			var chunk: PackedByteArray = _stdio.get_buffer(READ_CHUNK_BYTES)
+			if chunk.is_empty():
+				break
 			_read_buf.append_array(chunk)
-			return _try_extract_line(out_line)
+			var mid_check: int = _try_extract_line(out_line)
+			if mid_check != READ_PENDING:
+				return mid_check
 
 		if not is_alive():
-			# プロセス終了直前に書き込まれた残りバイトを吸い上げる
-			for _j: int in range(16):
+			# プロセス終了直前に書き込まれた残りバイトを上限まで吸い上げる
+			while _read_buf.size() <= MAX_LINE_BYTES:
 				var tail: PackedByteArray = _stdio.get_buffer(READ_CHUNK_BYTES)
 				if tail.is_empty():
 					break
 				_read_buf.append_array(tail)
-				if _read_buf.size() > MAX_LINE_BYTES:
-					return READ_OVERFLOW
+				var tail_check: int = _try_extract_line(out_line)
+				if tail_check != READ_PENDING:
+					drain_stderr()
+					return tail_check
 			drain_stderr()
 			var final_check: int = _try_extract_line(out_line)
 			if final_check != READ_PENDING:
@@ -211,19 +220,32 @@ class _PipeTransport extends RefCounted:
 				_process_exited = true
 				_proc_mutex.unlock()
 				return true
-		if wait_msec <= 0:
-			if not OS.is_process_running(_pid):
-				_process_exited = true
-			var exited_fast: bool = _process_exited
+		if not OS.is_process_running(_pid):
+			_process_exited = true
 			_proc_mutex.unlock()
-			return exited_fast
+			return true
+		_proc_mutex.unlock()
+
+		if wait_msec <= 0:
+			return false
+
 		var deadline: int = Time.get_ticks_msec() + wait_msec
 		while Time.get_ticks_msec() < deadline:
+			OS.delay_msec(5)
+			_proc_mutex.lock()
+			if _pid <= 0 or _process_exited:
+				_proc_mutex.unlock()
+				return true
 			if not OS.is_process_running(_pid):
 				_process_exited = true
 				_proc_mutex.unlock()
 				return true
-			OS.delay_msec(5)
+			_proc_mutex.unlock()
+
+		_proc_mutex.lock()
+		if _pid <= 0 or _process_exited:
+			_proc_mutex.unlock()
+			return true
 		if not OS.is_process_running(_pid):
 			_process_exited = true
 		var exited_now: bool = _process_exited
@@ -251,8 +273,8 @@ func _init() -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE:
-		if _thread != null or _transport != null:
-			stop(true)
+		if _thread != null or _transport != null or _code_file_path != "" or _work_dir_path != "":
+			_stop_internal(true, false)
 
 
 func is_active() -> bool:
@@ -281,6 +303,10 @@ func get_pid() -> int:
 	var pid_copy: int = _pid
 	_mutex.unlock()
 	return pid_copy
+
+
+func get_last_work_dir_path() -> String:
+	return _last_work_dir_path
 
 
 func is_process_alive() -> bool:
@@ -349,6 +375,17 @@ func start(code: String, options: Dictionary = {}) -> bool:
 	file.store_string(code)
 	file.close()
 
+	var session_work_dir: String = work_dir.path_join("gc_session_%s" % stamp)
+	var mk_err: Error = DirAccess.make_dir_recursive_absolute(session_work_dir)
+	if mk_err != OK:
+		if FileAccess.file_exists(code_path):
+			DirAccess.remove_absolute(code_path)
+		var dir_err: Dictionary = _make_response("init", -1,
+			_make_error("crash", "RunnerCrash",
+				"作業フォルダを作れませんでした：%s" % error_string(mk_err)))
+		_emit_started.call_deferred(gen, dir_err)
+		return false
+
 	var init_timeout: float = float(options.get("init_timeout", 2.0))
 	var tick_timeout: float = float(options.get("tick_timeout", 0.2))
 	var session_timeout: float = float(options.get("session_timeout", 300.0))
@@ -361,12 +398,23 @@ func start(code: String, options: Dictionary = {}) -> bool:
 		"op": "init",
 		"entry": entry_name,
 		"code_file": code_path,
+		"work_dir": session_work_dir,
 		"init_timeout": init_timeout,
 		"tick_timeout": tick_timeout,
 		"session_timeout": session_timeout,
 		"cpu_limit": cpu_limit,
 		"memory_bytes": memory_bytes,
 	}
+	var actions_var: Variant = options.get("actions")
+	if actions_var is Array:
+		var actions_arr: Array = actions_var
+		var actions_list: Array[String] = []
+		for a_var: Variant in actions_arr:
+			var a_str: String = str(a_var)
+			if a_str != "":
+				actions_list.append(a_str)
+		if not actions_list.is_empty():
+			init_req["actions"] = actions_list
 
 	var args := PackedStringArray([
 		"-I", "-B", "-u", "-X", "utf8",
@@ -395,6 +443,8 @@ func start(code: String, options: Dictionary = {}) -> bool:
 	_mutex.unlock()
 
 	_code_file_path = code_path
+	_work_dir_path = session_work_dir
+	_last_work_dir_path = session_work_dir
 	_thread = Thread.new()
 	var start_err: Error = _thread.start(
 		_io_thread_main.bind(gen, python_path, args, init_req, init_watchdog_msec, tick_watchdog_msec)
@@ -405,6 +455,10 @@ func start(code: String, options: Dictionary = {}) -> bool:
 		_is_active = false
 		_is_ready = false
 		_in_flight = false
+		_has_pending_request = false
+		_pending_request = {}
+		_pid = -1
+		_process_exited = false
 		_transport = null
 		_mutex.unlock()
 		new_transport.close_pipes()
@@ -412,6 +466,9 @@ func start(code: String, options: Dictionary = {}) -> bool:
 			if FileAccess.file_exists(_code_file_path):
 				DirAccess.remove_absolute(_code_file_path)
 			_code_file_path = ""
+		if _work_dir_path != "":
+			_remove_owned_dir(_work_dir_path)
+			_work_dir_path = ""
 		var thread_err: Dictionary = _make_response("init", -1,
 			_make_error("crash", "RunnerCrash", "通信スレッドを開始できませんでした。"))
 		_emit_started.call_deferred(gen, thread_err)
@@ -439,21 +496,27 @@ func send_tick(seq: int, state: Dictionary) -> bool:
 
 ## セッションを停止し、スレッド回収・プロセス終了確認・パイプ close・一時ファイル削除まで完了させる。
 func stop(force_kill: bool = false) -> void:
+	_stop_internal(force_kill, true)
+
+
+func _stop_internal(force_kill: bool, emit_signal: bool) -> void:
 	_mutex.lock()
 	var was_active: bool = _is_active
+	# init / tick 処理中は runner.py が stdin の quit を読めないため、猶予待ちせず即座に終了する。
+	var effective_force_kill: bool = force_kill or _in_flight
 	_stop_requested = true
-	if force_kill:
+	if effective_force_kill:
 		_force_kill_requested = true
 	var transport: _PipeTransport = _transport
 	_mutex.unlock()
 
-	if force_kill and transport != null:
+	if effective_force_kill and transport != null:
 		transport.kill_process(0)
 
 	_generation += 1
 	_reap_thread_and_cleanup()
 
-	if was_active:
+	if emit_signal and was_active:
 		session_closed.emit("stopped")
 
 
@@ -492,6 +555,32 @@ func _reap_thread_and_cleanup() -> void:
 		if FileAccess.file_exists(_code_file_path):
 			DirAccess.remove_absolute(_code_file_path)
 		_code_file_path = ""
+	if _work_dir_path != "":
+		_remove_owned_dir(_work_dir_path)
+		_work_dir_path = ""
+
+
+## このセッション自身が作った作業フォルダだけを削除する（Windows で子プロセス終了直後の解放待ちを少し許容）。
+static func _remove_owned_dir(path: String) -> void:
+	if path == "" or not DirAccess.dir_exists_absolute(path):
+		return
+	for _attempt: int in range(20):
+		_clear_dir_contents(path)
+		if DirAccess.remove_absolute(path) == OK or not DirAccess.dir_exists_absolute(path):
+			return
+		OS.delay_msec(10)
+
+
+static func _clear_dir_contents(path: String) -> void:
+	var dir: DirAccess = DirAccess.open(path)
+	if dir == null:
+		return
+	for sub_name: String in dir.get_directories():
+		var sub_path: String = path.path_join(sub_name)
+		_clear_dir_contents(sub_path)
+		DirAccess.remove_absolute(sub_path)
+	for file_name: String in dir.get_files():
+		dir.remove(file_name)
 
 
 func _is_stop_requested() -> bool:
@@ -563,10 +652,6 @@ func _io_thread_main(gen: int, p_python: String, p_args: PackedStringArray,
 		_emit_closed.call_deferred(gen, "init_failed")
 		return
 
-	_mutex.lock()
-	_is_ready = true
-	_in_flight = false
-	_mutex.unlock()
 	_emit_started.call_deferred(gen, init_resp)
 
 	# 2. tick ループ
@@ -621,9 +706,6 @@ func _io_thread_main(gen: int, p_python: String, p_args: PackedStringArray,
 			_emit_closed.call_deferred(gen, "error")
 			return
 
-		_mutex.lock()
-		_in_flight = false
-		_mutex.unlock()
 		_emit_tick.call_deferred(gen, tick_resp)
 
 
@@ -642,7 +724,18 @@ func _wait_for_response(transport: _PipeTransport, watchdog_msec: int, op_name: 
 			var parser := JSON.new()
 			if parser.parse(raw_text) == OK and parser.data is Dictionary:
 				var parsed: Dictionary = parser.data
-				return parsed
+				if _matches_expected_response(parsed, op_name, seq):
+					return parsed
+				var err_payload_var: Variant = parsed.get("error")
+				if str(parsed.get("op", "")) == "error" and not bool(parsed.get("ok", true)) and err_payload_var is Dictionary:
+					var err_payload: Dictionary = err_payload_var
+					transport.kill_process(KILL_WAIT_MSEC)
+					return _make_response(op_name, seq, err_payload,
+						transport.get_stderr_tail().strip_edges(), Time.get_ticks_msec() - start_msec)
+				transport.kill_process(KILL_WAIT_MSEC)
+				return _make_response(op_name, seq,
+					_make_error("crash", "RunnerCrash", "ランナーから想定外の応答を受け取りました。"),
+					transport.get_stderr_tail().strip_edges(), Time.get_ticks_msec() - start_msec)
 			transport.kill_process(KILL_WAIT_MSEC)
 			return _make_response(op_name, seq,
 				_make_error("crash", "RunnerCrash", "ランナーから不正な応答を受け取りました。"),
@@ -704,15 +797,40 @@ func _set_not_ready() -> void:
 
 # --- メインスレッド側コールバック -------------------------------------------
 
+static func _matches_expected_response(parsed: Dictionary, op_name: String, seq: int) -> bool:
+	if str(parsed.get("op", "")) != op_name:
+		return false
+	if op_name == "tick":
+		if not parsed.has("seq"):
+			return false
+		var seq_val: Variant = parsed.get("seq")
+		if not (seq_val is int or seq_val is float):
+			return false
+		if float(seq_val) != float(seq):
+			return false
+	return true
+
+
 func _emit_started(gen: int, response: Dictionary) -> void:
 	if gen != _generation:
 		return
+	if bool(response.get("ok", false)):
+		_mutex.lock()
+		if _is_active and not _stop_requested:
+			_is_ready = true
+			_in_flight = false
+		_mutex.unlock()
 	session_started.emit(response)
 
 
 func _emit_tick(gen: int, response: Dictionary) -> void:
 	if gen != _generation:
 		return
+	if bool(response.get("ok", false)):
+		_mutex.lock()
+		if _is_active and not _stop_requested:
+			_in_flight = false
+		_mutex.unlock()
 	tick_received.emit(response)
 
 

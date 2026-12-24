@@ -103,7 +103,10 @@ func _build_ui() -> void:
 
 
 func get_seed_value() -> int:
-	return int(seed_spin.value) if seed_spin != null else _default_seed
+	if seed_spin != null:
+		seed_spin.apply()
+		return int(seed_spin.value)
+	return _default_seed
 
 
 func get_tick_ms() -> int:

@@ -592,7 +592,7 @@ func start_game(start_paused: bool = false) -> void:
 	is_game_paused = start_paused
 	_game_step_pending = start_paused
 	_tick_seq = 0
-	_tick_accum_msec = float(game_panel.get_tick_ms()) if game_panel != null else 180.0
+	_tick_accum_msec = 0.0
 	_last_tick_state = {}
 	_game_succeeded_ticks = 0
 
@@ -605,6 +605,8 @@ func start_game(start_paused: bool = false) -> void:
 	if game_panel != null:
 		game_panel.set_controls_locked(true)
 		game_panel.refresh("")
+		if game_panel.canvas != null and game_panel.canvas.is_inside_tree():
+			game_panel.canvas.grab_focus()
 	_update_game_buttons()
 
 	var timing_var: Variant = genre_config.get("timing", {})
@@ -617,6 +619,11 @@ func start_game(start_paused: bool = false) -> void:
 		"cpu_limit": float(timing.get("cpu_limit_sec", 30.0)),
 		"memory_bytes": int(timing.get("memory_limit_mb", 256)) * 1024 * 1024,
 	}
+	var actions_var: Variant = genre_config.get("actions")
+	if actions_var is Array:
+		var actions_arr: Array = actions_var
+		if not actions_arr.is_empty():
+			opts["actions"] = actions_arr
 	game_session.start(editor.text, opts)
 
 
@@ -626,6 +633,8 @@ func toggle_pause_game() -> void:
 	is_game_paused = not is_game_paused
 	_game_step_pending = false
 	status_label.text = "一時停止中（1ステップで進めます）" if is_game_paused else "ゲーム実行中…"
+	if not is_game_paused and game_panel != null and game_panel.canvas != null and game_panel.canvas.is_inside_tree():
+		game_panel.canvas.grab_focus()
 	_update_game_buttons()
 
 
@@ -638,6 +647,8 @@ func step_game() -> void:
 		return
 	is_game_paused = true
 	_game_step_pending = true
+	if game_session.is_ready():
+		status_label.text = "一時停止中（1ステップで進めます）"
 	_update_game_buttons()
 	if game_session.is_ready() and not game_session.is_in_flight() and not game.is_finished():
 		_game_step_pending = false
@@ -652,7 +663,7 @@ func stop_game(update_ui: bool = true, force_kill: bool = false) -> void:
 	if game_session != null:
 		game_session.stop(force_kill)
 	if update_ui and game_mode:
-		if was_running and game != null and game.status == "running":
+		if was_running and game != null and game.status in ["ready", "running"]:
 			game.status = "stopped"
 			game.end_reason = "stopped"
 		if game_panel != null:
@@ -661,7 +672,10 @@ func stop_game(update_ui: bool = true, force_kill: bool = false) -> void:
 		if was_running:
 			status_label.text = "ゲームを停止しました"
 		_update_game_buttons()
-		_update_help_buttons()
+		if not current_error.is_empty():
+			_render_error()
+		else:
+			_update_help_buttons()
 	if was_running:
 		game_stopped.emit("stopped")
 
@@ -684,17 +698,25 @@ func load_sample_code() -> void:
 	status_label.text = "見本コードを読み込みました（「ゲーム開始」で動かせます）"
 
 
-func _send_next_tick() -> void:
-	if game == null or game_session == null or game.is_finished():
-		return
+func _send_next_tick() -> bool:
+	if not is_running or game == null or game_session == null or game.is_finished():
+		return false
+	if not game_session.is_ready() or game_session.is_in_flight():
+		return false
 	var input_val: Variant = game.consume_input()
 	var state_dict: Dictionary = game.build_state(input_val)
+	if not game_session.send_tick(_tick_seq, state_dict):
+		if input_val is String and str(input_val) != "":
+			game.input_queue.push_front(str(input_val))
+			if game.input_queue.size() > SnakeGame.MAX_INPUT_QUEUE:
+				game.input_queue.resize(SnakeGame.MAX_INPUT_QUEUE)
+		return false
 	_last_tick_state = state_dict
-	game_session.send_tick(_tick_seq, state_dict)
+	return true
 
 
 func _on_game_session_started(response: Dictionary) -> void:
-	if not game_mode:
+	if not game_mode or not is_running:
 		return
 	last_result = response
 	_append_game_io(response)
@@ -736,7 +758,12 @@ func _on_game_session_started(response: Dictionary) -> void:
 
 
 func _on_game_tick_received(response: Dictionary) -> void:
-	if not game_mode:
+	if not game_mode or not is_running:
+		return
+	if str(response.get("op", "")) != "tick":
+		return
+	var resp_seq_var: Variant = response.get("seq")
+	if not (resp_seq_var is int or resp_seq_var is float) or float(resp_seq_var) != float(_tick_seq):
 		return
 	last_result = response
 	_append_game_io(response)
@@ -789,7 +816,7 @@ func _on_game_session_closed(reason: String) -> void:
 	is_running = false
 	is_game_paused = false
 	_game_step_pending = false
-	if game != null and game.status == "running":
+	if game != null and game.status in ["ready", "running"]:
 		game.status = "stopped"
 		game.end_reason = "stopped"
 	if game_panel != null:
@@ -797,7 +824,10 @@ func _on_game_session_closed(reason: String) -> void:
 		game_panel.refresh("")
 	status_label.text = "ゲームプロセスが終了しました（%s）" % reason
 	_update_game_buttons()
-	_update_help_buttons()
+	if not current_error.is_empty():
+		_render_error()
+	else:
+		_update_help_buttons()
 	game_stopped.emit(reason)
 
 
