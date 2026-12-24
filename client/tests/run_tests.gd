@@ -1140,6 +1140,108 @@ func _test_game_runner_session() -> void:
 	_check(stop_pid > 0 and stop_session.has_process_exited() and not stop_session.is_process_alive(),
 		"実行途中の stop() でプロセスが終了する")
 
+	# 処理中（無限ループのティック中）の stop(false) が猶予時間（300ms）を待たずすぐ終わる
+	var busy_session := GameRunnerSession.new()
+	var busy_box: Dictionary = {"started": false}
+	busy_session.session_started.connect(func(_r: Dictionary) -> void: busy_box["started"] = true)
+	busy_session.start("def update(state):\n    while True:\n        pass\n",
+		{"init_timeout": 3.0, "tick_timeout": 1.0})
+	var busy_started: bool = await _await_condition(func() -> bool: return bool(busy_box["started"]), 20000)
+	_check(busy_started, "処理中停止テスト用のセッションを起動できる")
+	if busy_started:
+		_check(busy_session.send_tick(0, sample_game.build_state(null)), "無限ループのティックを送信できる")
+		await process_frame
+		await process_frame
+		var stop_begin_msec: int = Time.get_ticks_msec()
+		busy_session.stop(false)
+		var stop_elapsed_msec: int = Time.get_ticks_msec() - stop_begin_msec
+		_check(stop_elapsed_msec < GameRunnerSession.QUIT_GRACE_MSEC
+			and busy_session.has_process_exited() and not busy_session.is_process_alive(),
+			"処理中の stop(false) が猶予待ちせずすぐ終わる（%d ms）" % stop_elapsed_msec)
+	else:
+		busy_session.stop(true)
+
+	# 64 KB を超える応答を書いて即終了するプロセスからも欠けずに受信できる
+	_remove_dir(TEST_PROJECTS)
+	var large_runner_dir: String = ProjectSettings.globalize_path(TEST_PROJECTS.path_join("fake_large_runner"))
+	DirAccess.make_dir_recursive_absolute(large_runner_dir.path_join("python"))
+	var large_script: FileAccess = FileAccess.open(large_runner_dir.path_join("python/runner.py"), FileAccess.WRITE)
+	if large_script != null:
+		large_script.store_string(
+			"import json, sys\n"
+			+ "sys.stdin.readline()\n"
+			+ "resp = {\n"
+			+ "    'protocol': 1, 'op': 'init', 'ok': False,\n"
+			+ "    'stdout': '\\u3042' * 15000, 'stderr': '', 'truncated': False, 'elapsed_ms': 1,\n"
+			+ "    'error': {'kind': 'runtime', 'name': 'ValueError', 'message': 'large_ok', 'file': 'main.py', 'line': 1, 'column': None, 'traceback': []},\n"
+			+ "}\n"
+			+ "sys.stdout.write(json.dumps(resp, ensure_ascii=True) + '\\n')\n"
+			+ "sys.stdout.flush()\n"
+		)
+		large_script.close()
+	var large_session := GameRunnerSession.new()
+	large_session.runner_dir = large_runner_dir
+	var large_box: Dictionary = {"started": false, "resp": {}}
+	large_session.session_started.connect(func(resp: Dictionary) -> void:
+		large_box["started"] = true
+		large_box["resp"] = resp
+	)
+	large_session.start("def update(state):\n    return 'right'\n", {"init_timeout": 3.0})
+	var large_done: bool = await _await_condition(func() -> bool: return bool(large_box["started"]), 8000)
+	var large_resp: Dictionary = large_box["resp"]
+	var large_err_var: Variant = large_resp.get("error")
+	var large_err: Dictionary = large_err_var if large_err_var is Dictionary else {}
+	var large_stdout: String = str(large_resp.get("stdout", ""))
+	large_session.stop(true)
+	_check(large_done and large_stdout.length() == 15000
+		and str(large_err.get("name", "")) == "ValueError"
+		and str(large_err.get("message", "")) == "large_ok",
+		"64 KB を超える応答を書いて即終了しても欠けずに受信できる（len=%d, err=%s）" % [large_stdout.length(), str(large_err)])
+	_remove_dir(TEST_PROJECTS)
+
+	# 強制終了の後に自分が作った一時フォルダだけ消え、他のフォルダは残る
+	var runner_tmp_root: String = OS.get_user_data_dir().path_join("runner")
+	DirAccess.make_dir_recursive_absolute(runner_tmp_root)
+	var other_dir: String = runner_tmp_root.path_join("gc_session_other_keep_%d" % Time.get_ticks_usec())
+	DirAccess.make_dir_recursive_absolute(other_dir)
+	var kill_dir_session := GameRunnerSession.new()
+	var kill_dir_box: Dictionary = {"started": false}
+	kill_dir_session.session_started.connect(func(_r: Dictionary) -> void: kill_dir_box["started"] = true)
+	kill_dir_session.start("def update(state):\n    while True:\n        pass\n",
+		{"init_timeout": 3.0, "tick_timeout": 1.0})
+	var kill_dir_started: bool = await _await_condition(func() -> bool: return bool(kill_dir_box["started"]), 20000)
+	var own_work_dir: String = kill_dir_session.get_last_work_dir_path()
+	_check(kill_dir_started and own_work_dir != "" and DirAccess.dir_exists_absolute(own_work_dir),
+		"セッション実行中は自分用の一時フォルダが存在する")
+	if kill_dir_started:
+		kill_dir_session.send_tick(0, sample_game.build_state(null))
+		await process_frame
+	kill_dir_session.stop(true)
+	_check(own_work_dir != "" and not DirAccess.dir_exists_absolute(own_work_dir),
+		"強制終了後に自分が作った gc_session_* フォルダが残らない")
+	_check(DirAccess.dir_exists_absolute(other_dir),
+		"他セッション用のフォルダは誤って消さない")
+	DirAccess.remove_absolute(other_dir)
+
+	# actions オプションがランナーへ転送される
+	var custom_act_session := GameRunnerSession.new()
+	var custom_act_box: Dictionary = {"started": false, "tick_done": false, "tick_resp": {}}
+	custom_act_session.session_started.connect(func(_r: Dictionary) -> void: custom_act_box["started"] = true)
+	custom_act_session.tick_received.connect(func(r: Dictionary) -> void:
+		custom_act_box["tick_done"] = true
+		custom_act_box["tick_resp"] = r
+	)
+	custom_act_session.start("def update(state):\n    return 'jump'\n",
+		{"init_timeout": 3.0, "tick_timeout": 0.5, "actions": ["jump", "stay"]})
+	var custom_started: bool = await _await_condition(func() -> bool: return bool(custom_act_box["started"]), 20000)
+	if custom_started:
+		custom_act_session.send_tick(0, sample_game.build_state(null))
+	var custom_ticked: bool = await _await_condition(func() -> bool: return bool(custom_act_box["tick_done"]), 5000)
+	var custom_resp: Dictionary = custom_act_box["tick_resp"]
+	custom_act_session.stop()
+	_check(custom_ticked and bool(custom_resp.get("ok", false)) and str(custom_resp.get("action", "")) == "jump",
+		"actions オプションがランナーへ転送される: " + str(custom_resp.get("error")))
+
 
 func _test_game_editor_screen() -> void:
 	print("[Game EditorScreen]")
@@ -1187,6 +1289,59 @@ func _test_game_editor_screen() -> void:
 	_check(screen.game_session.has_process_exited() and not screen.game_session.is_process_alive(),
 		"ゲーム停止後にランナープロセスが残らない")
 
+	# 自動実行で複数ティック進んで二重送信がなく、入力が失われない
+	var seen_seqs: Array[int] = []
+	var seq_collector: Callable = func(resp: Dictionary) -> void:
+		seen_seqs.append(int(resp.get("seq", -1)))
+	screen.game_tick_processed.connect(seq_collector)
+	screen.game_panel.speed_slider.value = 60
+	screen.editor.text = (
+		"expected_tick = 0\n"
+		+ "def update(state):\n"
+		+ "    global expected_tick\n"
+		+ "    if state['tick'] != expected_tick:\n"
+		+ "        raise AssertionError(f'expected {expected_tick}, got {state[\"tick\"]}')\n"
+		+ "    expected_tick += 1\n"
+		+ "    inp = state['input']\n"
+		+ "    print(f'T{state[\"tick\"]}:{inp}')\n"
+		+ "    return inp or state['direction']\n"
+	)
+	screen.start_game(false)
+	_check(screen.game_panel.canvas.has_focus(), "ゲーム開始時に盤面へフォーカスが移る")
+	# 起動直後（init 完了前）に積んだ入力が失われず tick 0 に届くこと
+	screen.game.queue_input("up")
+	var first_auto_ok: bool = await _await_condition(func() -> bool: return screen.game.tick >= 1 or not screen.is_running, 20000)
+	if first_auto_ok and screen.is_running:
+		screen.game.queue_input("left")
+	var multi_auto_ok: bool = await _await_condition(func() -> bool: return screen.game.tick >= 4 or not screen.is_running, 10000)
+	var seq_in_order: bool = seen_seqs.size() >= 4
+	if seq_in_order:
+		for idx: int in range(4):
+			if seen_seqs[idx] != idx:
+				seq_in_order = false
+				break
+	_check(multi_auto_ok and screen.current_error.is_empty() and seq_in_order,
+		"自動実行で複数ティック進んで二重送信がない（tick=%d, seqs=%s, err=%s）" % [
+			screen.game.tick, str(seen_seqs), str(screen.current_error)
+		])
+	var auto_out: String = screen.output_box.text
+	_check("T0:up" in auto_out and ":left" in auto_out,
+		"起動直後および実行中のキュー入力が失われない（out=%s）" % auto_out.replace("\n", " | "))
+
+	# 自動実行中に 1 ステップを押すと一時停止へ遷移しステータスも更新される
+	if screen.is_running:
+		screen.step_game()
+		_check(screen.is_game_paused and "一時停止" in screen.status_label.text,
+			"自動実行中の 1 ステップ押下で一時停止表示に切り替わる")
+	screen.game_tick_processed.disconnect(seq_collector)
+	screen.stop_game()
+
+	# SpinBox の未確定入力が get_seed_value() に反映される
+	screen.game_panel.seed_spin.get_line_edit().text = "12345"
+	_check(screen.game_panel.get_seed_value() == 12345,
+		"シード入力欄の未確定テキストが get_seed_value() で反映される")
+	screen.game_panel.seed_spin.value = 42
+
 	# エラーになるコード → 盤面停止・行ハイライト・段階4ヒント→原因と直し方
 	screen.editor.text = "def update(state):\n    return bad_var\n"
 	screen.start_game(false)
@@ -1209,6 +1364,13 @@ func _test_game_editor_screen() -> void:
 	screen.show_answer()
 	_check("原因：" in screen.error_view.get_parsed_text() and "直し方：" in screen.error_view.get_parsed_text(),
 		"原因と直し方が表示される")
+
+	# エラー後に開始して起動中（1 ティック完了前）に停止しても盤面状態とエラー表示が矛盾しない
+	screen.start_game(false)
+	screen.stop_game()
+	_check(screen.game.status == "stopped", "起動中の停止で盤面状態が stopped になる")
+	_check("NameError" in screen.error_view.get_parsed_text(),
+		"1 ティック完了前に停止しても直前のエラー表示が復元される")
 
 	# 直して再実行 → 類似問題に挑戦ボタンが出る
 	screen.editor.text = "def update(state):\n    return state['direction']\n"

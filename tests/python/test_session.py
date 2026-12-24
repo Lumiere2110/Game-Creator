@@ -568,6 +568,143 @@ class SessionCliTest(unittest.TestCase):
                     if stream is not None:
                         stream.close()
 
+    def test_external_work_dir_avoids_leaking_gc_session_temp_on_force_kill(self):
+        tmp_root = Path(tempfile.gettempdir())
+        before_dirs = {p.name for p in tmp_root.glob("gc_session_*")}
+        with tempfile.TemporaryDirectory() as outer:
+            custom_work = Path(outer) / "owned_work"
+            custom_work.mkdir()
+            code = "def update(state):\n    while True:\n        pass\n"
+            proc = subprocess.Popen(
+                [sys.executable, "-I", "-B", "-u", "-X", "utf8", str(RUNNER_DIR / "runner.py"),
+                 "--session", "--work-dir", str(custom_work)],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+            try:
+                init_req = {
+                    "protocol": 1,
+                    "op": "init",
+                    "entry": "update",
+                    "code": code,
+                    "init_timeout": 2.0,
+                    "tick_timeout": 1.0,
+                }
+                proc.stdin.write(json.dumps(init_req, ensure_ascii=True).encode("utf-8") + b"\n")
+                proc.stdin.flush()
+                init_resp = json.loads(proc.stdout.readline().decode("utf-8"))
+                self.assertTrue(init_resp["ok"], init_resp)
+
+                tick_req = {"protocol": 1, "op": "tick", "seq": 0, "state": sample_state()}
+                proc.stdin.write(json.dumps(tick_req, ensure_ascii=True).encode("utf-8") + b"\n")
+                proc.stdin.flush()
+                time.sleep(0.1)
+
+                proc.kill()
+                proc.wait(timeout=5)
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait(timeout=5)
+                for stream in (proc.stdin, proc.stdout, proc.stderr):
+                    if stream is not None:
+                        stream.close()
+
+            after_dirs = {p.name for p in tmp_root.glob("gc_session_*")}
+            self.assertEqual(after_dirs - before_dirs, set(), "強制終了後に OS 一時領域へ gc_session_* が残らないこと")
+            self.assertTrue(custom_work.is_dir(), "呼び出し元が渡した作業フォルダは runner が勝手に消さないこと")
+
+    def test_tick_timeout_measured_before_cleanup_not_misclassified(self):
+        code = "def update(state):\n    while True:\n        pass\n"
+        with runner.GameSession(init_timeout=2.0, tick_timeout=0.1, session_timeout=1.0) as session:
+            init = session.start(code=code)
+            self.assertTrue(init["ok"], init)
+
+            orig_cleanup = session._cleanup
+
+            def slow_cleanup(kill: bool = True):
+                time.sleep(0.35)
+                return orig_cleanup(kill=kill)
+
+            session._session_deadline = time.monotonic() + 0.35
+            session._cleanup = slow_cleanup
+            try:
+                t0 = session.tick(0, sample_state())
+            finally:
+                session._cleanup = orig_cleanup
+            self.assertFalse(t0["ok"])
+            self.assertEqual(t0["error"]["kind"], "limit")
+            self.assertEqual(t0["error"]["name"], "Timeout")
+            self.assertTrue(
+                t0["error"]["message"].startswith("1ティックの制限時間"),
+                f"_cleanup の遅延で session-timeout と誤分類されないこと: {t0['error']['message']}",
+            )
+            self.assertLess(t0["elapsed_ms"], 300)
+
+    def test_cli_validation_and_custom_actions(self):
+        proc = subprocess.Popen(
+            [sys.executable, "-I", "-B", "-u", "-X", "utf8", str(RUNNER_DIR / "runner.py"), "--session"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        try:
+            def send_raw(line: bytes) -> dict:
+                proc.stdin.write(line)
+                proc.stdin.flush()
+                return json.loads(proc.stdout.readline().decode("utf-8"))
+
+            def send(obj: dict) -> dict:
+                return send_raw(json.dumps(obj, ensure_ascii=True).encode("utf-8") + b"\n")
+
+            bad_json = send_raw(b"{not-json\n")
+            self.assertFalse(bad_json["ok"])
+            self.assertEqual(bad_json["error"]["name"], "BadRequest")
+
+            unknown_op = send({"protocol": 1, "op": "bogus"})
+            self.assertFalse(unknown_op["ok"])
+            self.assertEqual(unknown_op["error"]["name"], "BadRequest")
+
+            tick_before_init = send({"protocol": 1, "op": "tick", "seq": 0, "state": sample_state()})
+            self.assertFalse(tick_before_init["ok"])
+            self.assertEqual(tick_before_init["error"]["name"], "BadRequest")
+
+            bad_work_dir = send({
+                "protocol": 1,
+                "op": "init",
+                "code": "def update(state):\n    return 'right'\n",
+                "work_dir": str(Path(tempfile.gettempdir()) / "gc_nonexistent_dir_xyz_999"),
+            })
+            self.assertFalse(bad_work_dir["ok"])
+            self.assertEqual(bad_work_dir["error"]["name"], "BadRequest")
+
+            init_custom = send({
+                "protocol": 1,
+                "op": "init",
+                "code": "def update(state):\n    return 'jump' if state['tick'] == 0 else 'right'\n",
+                "actions": ["jump", "stay"],
+                "init_timeout": 2.0,
+                "tick_timeout": 1.0,
+            })
+            self.assertTrue(init_custom["ok"], init_custom)
+            t0 = send({"protocol": 1, "op": "tick", "seq": 0, "state": sample_state(tick=0)})
+            self.assertTrue(t0["ok"], t0)
+            self.assertEqual(t0["action"], "jump")
+            t1 = send({"protocol": 1, "op": "tick", "seq": 1, "state": sample_state(tick=1)})
+            self.assertFalse(t1["ok"])
+            self.assertEqual(t1["error"]["name"], "InvalidAction")
+
+            self.assertTrue(send({"protocol": 1, "op": "quit"})["ok"])
+            self.assertEqual(proc.wait(timeout=5), 0)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+            for stream in (proc.stdin, proc.stdout, proc.stderr):
+                if stream is not None:
+                    stream.close()
+
 
 if __name__ == "__main__":
     unittest.main()

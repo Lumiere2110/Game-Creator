@@ -335,6 +335,7 @@ class GameSession:
         cpu_limit: float = SESSION_DEFAULT_CPU_LIMIT,
         memory_bytes: int = MEMORY_LIMIT_BYTES,
         actions: tuple[str, ...] | list[str] = SESSION_DEFAULT_ACTIONS,
+        workdir: str | Path | None = None,
     ) -> None:
         self.entry = entry
         self.init_timeout = max(0.1, min(float(init_timeout), SESSION_MAX_INIT_TIMEOUT))
@@ -343,6 +344,7 @@ class GameSession:
         self.cpu_limit = max(0.5, min(float(cpu_limit), SESSION_DEFAULT_CPU_LIMIT))
         self.memory_bytes = max(16 * 1024 * 1024, min(int(memory_bytes), MEMORY_LIMIT_BYTES))
         self.actions = tuple(str(a) for a in actions) if actions else SESSION_DEFAULT_ACTIONS
+        self._external_workdir: Path | None = Path(workdir) if workdir is not None else None
 
         self._proc: subprocess.Popen | None = None
         self._limiter: ProcessLimiter | None = None
@@ -456,7 +458,14 @@ class GameSession:
             return _init_failure(_error("limit", "InputLimit", f"コードが長すぎます（{SESSION_MAX_CODE_CHARS} 文字まで）。"))
 
         self._queue = queue.Queue()
-        self._workdir = tempfile.TemporaryDirectory(prefix="gc_session_", ignore_cleanup_errors=True)
+        if self._external_workdir is not None:
+            if not self._external_workdir.is_dir():
+                return _init_failure(_error("crash", "BadRequest", f"作業フォルダが見つかりません: {self._external_workdir}"))
+            self._workdir = None
+            cwd = str(self._external_workdir)
+        else:
+            self._workdir = tempfile.TemporaryDirectory(prefix="gc_session_", ignore_cleanup_errors=True)
+            cwd = self._workdir.name
         self._limiter = ProcessLimiter(self.memory_bytes, self.cpu_limit)
         command = [sys.executable, "-I", "-B", "-u", "-X", "utf8", str(WORKER), "--session"]
         try:
@@ -465,7 +474,7 @@ class GameSession:
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
-                cwd=self._workdir.name,
+                cwd=cwd,
                 env=_worker_env(),
                 **self._limiter.popen_kwargs(),
             )
@@ -523,8 +532,9 @@ class GameSession:
         try:
             kind, raw = self._queue.get(timeout=wait_sec)
         except queue.Empty:
+            now = time.monotonic()
+            elapsed_ms = int((now - started) * 1000)
             self._cleanup(kill=True)
-            elapsed_ms = int((time.monotonic() - started) * 1000)
             if session_limited:
                 msg = f"ゲーム全体の制限時間（{self.session_timeout:g} 秒）を超えました。"
             else:
@@ -589,9 +599,10 @@ class GameSession:
         try:
             kind, raw = self._queue.get(timeout=wait_sec)
         except queue.Empty:
+            now = time.monotonic()
+            elapsed_ms = int((now - started) * 1000)
             self._cleanup(kill=True)
-            elapsed_ms = int((time.monotonic() - started) * 1000)
-            if session_limited or time.monotonic() >= self._session_deadline:
+            if session_limited or now >= self._session_deadline:
                 msg = f"ゲーム全体の制限時間（{self.session_timeout:g} 秒）を超えました。"
             else:
                 msg = (f"1ティックの制限時間（{self.tick_timeout:g} 秒）以内に {self.entry}() が"
@@ -684,7 +695,7 @@ def _write_ndjson(stream, payload: dict) -> None:
     stream.flush()
 
 
-def run_session_cli(default_code_file: str | None = None) -> None:
+def run_session_cli(default_code_file: str | None = None, default_work_dir: str | None = None) -> None:
     """常駐セッション CLI（--session）。標準入出力で NDJSON の init / tick / quit を処理する。"""
     in_stream = sys.stdin.buffer
     out_stream = sys.stdout.buffer
@@ -762,6 +773,12 @@ def run_session_cli(default_code_file: str | None = None) -> None:
                         _error("crash", "BadRequest", "actions は1つ以上の文字列リストにしてください。"),
                     ))
                     continue
+                work_dir = req.get("work_dir", default_work_dir)
+                if work_dir is not None and (not isinstance(work_dir, str) or not work_dir):
+                    _write_ndjson(out_stream, _init_failure(
+                        _error("crash", "BadRequest", "work_dir は空でない文字列にしてください。"),
+                    ))
+                    continue
                 code = req.get("code")
                 code_file = req.get("code_file", default_code_file) if code is None else None
                 session = GameSession(
@@ -772,6 +789,7 @@ def run_session_cli(default_code_file: str | None = None) -> None:
                     cpu_limit=cpu_limit,
                     memory_bytes=memory_bytes,
                     actions=actions,
+                    workdir=work_dir,
                 )
                 resp = session.start(code=code, code_file=code_file)
                 if not resp.get("ok"):
@@ -813,10 +831,11 @@ def main(argv: list | None = None) -> None:
     parser.add_argument("--response-file", help="結果を書く JSON ファイル（省略すると標準出力に書く）")
     parser.add_argument("--session", action="store_true", help="常駐セッションモード（NDJSON で init / tick / quit）")
     parser.add_argument("--code-file", help="常駐セッションモードで読み込むコードファイル（省略可）")
+    parser.add_argument("--work-dir", help="常駐セッションモードで使う作業フォルダ（省略時は自動作成）")
     args = parser.parse_args(argv)
 
     if args.session:
-        run_session_cli(default_code_file=args.code_file)
+        run_session_cli(default_code_file=args.code_file, default_work_dir=args.work_dir)
         return
 
     request = None

@@ -92,8 +92,12 @@ worker.py は標準出力（記述子1）を捨て先につなぎ替え、結果
 - 監査フックが参照する定数・関数・例外クラスをすべてクロージャに束縛し、`exec()` 前に `sys.modules["__main__"]` をプレイヤー用の空モジュールに差し替えて、`worker.py` の書き換えによるフック無力化を防ぐ。
 - `sys._getframe`・`sys._current_frames`・`sys.settrace`・`sys.setprofile`・`sys.monitoring.*`・`sys.addaudithook` を監査フックで禁止する（`sys._getframe` は `collections.namedtuple`・`typing`・`enum`・`dataclasses` のフォールバックを壊さないよう `ValueError` 派生例外で拒否し、未捕捉時は `SandboxError` にする）。
 - `runner.py` から実行ごとにランダムなトークンを渡し、`worker.py` が結果に付けて返すことで、`os.write` と `os._exit` による結果・採点 JSON の偽造を防ぐ。
+- さらに段階5のレビュー対応（2026-12-25）として、1回実行・常駐の両方で次を追加した：
+  - `worker.py` のプロトコル通信用 JSON 符号化・復号を標準 `json` モジュールに依存しないクロージャ束縛の独自反復実装に置き換え、許可モジュール `json` の `JSONEncoder.iterencode` / `JSONDecoder.raw_decode` 書き換えによるトークン窃取・応答偽造・制限回避を防ぐ（理由：`json` は `ALLOWED_MODULES` に含まれるため通常コードからメソッドを差し替えられるため）。
+  - `stdout` / `stderr` の切り替えに `contextlib._RedirectStream` を使わず、ローカル束縛した `sys` への直接代入＋`try ... finally` に変更し、前ティックでの `_RedirectStream` 書き換えによる出力量制限回避を防ぐ。
+  - `describe_error()`・`safe_repr()`・`safe_exit_code()` で例外整形時の `__str__` / `__repr__` 呼び出しを `try ... except BaseException` と一時的な出力シンクで保護し、最大長（エラー本文 4,000 文字など）で切り詰めることで、壊れた `__str__` や長大メッセージによる `worker.py` の異常終了・パイプ上限超過を防ぐ。あわせて `__import__` ラッパーと監査フックで `str` / `int` サブクラスを基底型へ正規化し、メソッド上書きによる検査迂回を防ぐ。
 
-テストは `tests/python/test_sandbox.py`。「禁止したいことが止まる」ことと「学習に必要なことは止まらない」ことの両方を確かめる。
+テストは `tests/python/test_sandbox.py` と `tests/python/test_session_hardening.py`。「禁止したいことが止まる」ことと「学習に必要なことは止まらない」こと、および独自 JSON 実装の標準 `json` との一致を確かめる。
 
 **注意（監査フックの限界・2026-12-25 追記）：** audit hook は完全なセキュリティ境界ではない。Python の同一プロセス内で `exec()` する構造上、許可モジュールが内部で保持している属性（例：`random._os`、`dataclasses.sys`、`collections._sys`、`dataclasses.inspect` など）や関数の `__globals__`、クラス階層（`__subclasses__()`）をたどって読み込み済みの `os` や `sys` オブジェクトへ到達すること自体は完全には防げない（これらを削除すると許可モジュール自体の機能が壊れるため）。そのため、Python 3.13 に監査イベントが存在しない操作（`os.stat`・`os.path.exists`・`os.path.getsize`・`os.readlink` によるホスト上のファイル存在確認やメタデータ取得、`os._exit` による強制終了など）は、通常の `import os` では防げるものの、許可モジュールの内部属性をたどる意図的な迂回までは完全には防げない。ただし、監査イベントがある危険な操作（ファイル読み書き・フォルダ一覧・コマンド実行・ネットワーク・フレーム取得など）は迂回経路から呼んでも監査フックと OS 制限（Job Object / `setrlimit`）で止まり、`os.write` + `os._exit` による結果・採点偽造もトークン検証で防ぐ。「学習者が自分の PC で自分のコードを動かす」前提なら十分だが、他人のコードを動かす機能を入れる場合は、より強い隔離（WebAssembly など）に切り替える。そのためランナーは差し替えられる設計にする。
 
@@ -215,7 +219,7 @@ Godot のテストでは、全パターンの例を実際に動かし、Godot �
   - 初期化 `2.0` 秒（最大 `5.0` 秒）、1 ティック `0.2` 秒（最大 `1.0` 秒）、セッション全体 `300` 秒、累積 CPU 時間 `30` 秒、メモリ `256 MB`、1 ティックの出力量は保持 `4,000` 文字 / 強制停止 `50,000` 文字（クロージャで状態を隠蔽した `make_capped_output` を毎ティック新規作成）、パイプ 1 行上限 `512 KB`。
   - 時間切れ・上限超過時は `worker.py` を即座に強制終了する。親の `runner.py` が強制終了された場合でも孫プロセスが孤児化しないよう、Windows の Job Object（`KILL_ON_JOB_CLOSE`）に加え、Linux の `limits.py` に `prctl(PR_SET_PDEATHSIG, SIGKILL)` と親 PID 再確認を追加した。
 - **`state` と `action` の契約**：JSON では座標を `[x, y]` で送受信し、`worker.py` が `update(state)` 呼び出し直前に `head`・`target`・`body`・`obstacles` の座標を Python のタプル `(x, y)` へ変換する（レッスン `l05-functions` の `next_position` と整合させるため）。戻り値は厳密な `str` 型かつ許可アクション（`"up"` / `"down"` / `"left"` / `"right"`）のみ有効とし、`None` を含む不正値は `kind: "game"`, `name: "InvalidAction"` として段階4のエラー学習に接続する。
-- **ジャンルデータと検証**：盤面・ルール・制限値・テンプレート参照は `content/genres/<ジャンル>/config.json` と `templates/<言語>/` に置く。`tools/validate/validate_content.py` では `errors.json` の `mode: "session"` 例（`Timeout` の `tick-timeout` / `session-timeout`、`MissingFunction` の `game-entry`、`InvalidAction` の `returned-none` / `wrong-value`）と、ジャンル設定・テンプレートの 30 ティック実行を実際に常駐ランナーで動かして検証する。
+- **ジャンルデータと検証**：盤面・ルール・制限値・テンプレート参照は `content/genres/<ジャンル>/config.json` と `templates/<言語>/` に置く。`tools/validate/validate_content.py` では `errors.json` の `mode: "session"` 例（`Timeout` の `init-timeout` / `tick-timeout` / `session-timeout`、`MissingFunction` の `game-entry`、`InvalidAction` の `returned-none` / `wrong-value`）と、ジャンル設定・テンプレートの 30 ティック実行を実際に常駐ランナーで動かして検証する（2026-12-25：`Timeout.meaning` を通常実行 5 秒・初期化 2 秒・1 ティック 0.2 秒の両立表現に改め、`init-timeout` パターンと検証例を追加した）。
 
 ## 6. Web 学習（HTML / CSS / JavaScript）
 
