@@ -1434,8 +1434,13 @@ def _make_state_converter():
     _tuple = tuple
     _isinstance = isinstance
     _dict_items = dict.items
-    _point_keys = frozenset({"head", "target"})
-    _point_list_keys = frozenset({"body", "obstacles"})
+    _point_keys = frozenset({"head", "target", "bonus"})
+    _point_list_keys = frozenset({"body", "obstacles", "targets"})
+
+    def convert_drone(raw: object) -> object:
+        if not _isinstance(raw, _dict):
+            return raw
+        return {k: _tuple(v) if k == "pos" and _isinstance(v, _list) else v for k, v in _dict_items(raw)}
 
     def convert(raw_state: object) -> dict:
         if not _isinstance(raw_state, _dict):
@@ -1446,6 +1451,8 @@ def _make_state_converter():
                 result[key] = _tuple(value)
             elif key in _point_list_keys and _isinstance(value, _list):
                 result[key] = [_tuple(item) if _isinstance(item, _list) else item for item in value]
+            elif key == "drones" and _isinstance(value, _list):
+                result[key] = [convert_drone(item) for item in value]
             else:
                 result[key] = value
         return result
@@ -1501,6 +1508,8 @@ def run_session_main() -> None:
     _tuple = tuple
     _frozenset = frozenset
     _dict_get = dict.get
+    _len = len
+    _range = range
     _str_encode = str.encode
     _bytes_decode = bytes.decode
     _SyntaxError = SyntaxError
@@ -1518,6 +1527,24 @@ def run_session_main() -> None:
     _default_actions = SESSION_DEFAULT_ACTIONS
     _safe_import = _make_safe_import()
     _base_builtins = dict(vars(builtins))
+
+    def game_error(name: str, message: str) -> dict:
+        return {
+            "kind": "game",
+            "name": name,
+            "message": message,
+            "file": _filename,
+            "line": None,
+            "column": None,
+            "traceback": [],
+        }
+
+    def invalid_action_error(function_name: str, value: object) -> dict:
+        return game_error(
+            "InvalidAction",
+            f"{function_name}() は {allowed_actions_label} のどれかの文字列を返す必要があります"
+            f"（返された値: {_safe_repr(value)}）。",
+        )
 
     def send_packet(payload: dict) -> bool:
         raw = _str_encode(_json_encode(payload), "utf-8") + b"\n"
@@ -1653,8 +1680,19 @@ def run_session_main() -> None:
                 continue
 
             seq = _dict_get(req, "seq", 0)
-            py_state = _convert_state(_dict_get(req, "state"))
-            del req, raw_line
+            raw_state = _dict_get(req, "state")
+            py_state = _convert_state(raw_state)
+            # 自由開発モード：behavior が "custom" のドローンは、プレイヤーの update_drone(state, drone) で動かす。
+            # update が state を書き換えても影響しないよう、呼び出す前に別に変換しておく。
+            custom_calls = []
+            raw_drones = _dict_get(raw_state, "drones") if _isinstance(raw_state, _dict) else None
+            if _isinstance(raw_drones, _list):
+                for index in _range(_len(raw_drones)):
+                    raw_drone = raw_drones[index]
+                    if _isinstance(raw_drone, _dict) and _dict_get(raw_drone, "behavior") == "custom":
+                        drone_state = _convert_state(raw_state)
+                        custom_calls.append((_str(_dict_get(raw_drone, "id")), drone_state, drone_state["drones"][index]))
+            del req, raw_line, raw_state, raw_drones
 
             t_tick = _monotonic()
             tick_out, read_tick_out = _make_capped_output(_keep_chars, _hard_chars)
@@ -1678,24 +1716,33 @@ def run_session_main() -> None:
             _sys.stderr = tick_err
             try:
                 action = entry_fn(py_state)
-            except _BaseException as exc:
-                tick_result["ok"] = False
-                tick_result["error"] = _describe_error(exc)
-            else:
                 if _type(action) is _str and action in valid_actions_set:
                     tick_result["action"] = action
                 else:
                     tick_result["ok"] = False
-                    tick_result["error"] = {
-                        "kind": "game",
-                        "name": "InvalidAction",
-                        "message": (f"{entry_name}() は {allowed_actions_label} のどれかの文字列を返す必要があります"
-                                    f"（返された値: {_safe_repr(action)}）。"),
-                        "file": _filename,
-                        "line": None,
-                        "column": None,
-                        "traceback": [],
-                    }
+                    tick_result["error"] = invalid_action_error(entry_name, action)
+                if custom_calls and tick_result["ok"]:
+                    drone_fn = _dict_get(namespace, "update_drone")
+                    if not _callable(drone_fn):
+                        tick_result["ok"] = False
+                        tick_result["error"] = game_error(
+                            "MissingFunction",
+                            "関数 update_drone が見つかりません。自作コードで動くドローンには"
+                            " def update_drone(state, drone): が必要です。",
+                        )
+                    else:
+                        drone_actions = {}
+                        for drone_id, drone_state, drone in custom_calls:
+                            action = drone_fn(drone_state, drone)
+                            if _type(action) is not _str or action not in valid_actions_set:
+                                tick_result["ok"] = False
+                                tick_result["error"] = invalid_action_error("update_drone", action)
+                                break
+                            drone_actions[drone_id] = action
+                        tick_result["drone_actions"] = drone_actions
+            except _BaseException as exc:
+                tick_result["ok"] = False
+                tick_result["error"] = _describe_error(exc)
             finally:
                 _sys.stdout = prev_out
                 _sys.stderr = prev_err

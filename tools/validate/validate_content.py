@@ -893,6 +893,10 @@ def read_genre_template(genre_dir: Path, rel_path, report: Report, where: str):
         return None
 
 
+CHALLENGE_SAMPLE_TICKS = 40
+CHALLENGE_GOAL_KEYS = {"max_ticks", "min_ticks", "min_score", "min_drone_directions"}
+
+
 def _verify_python_genre_template(code: str, config: dict, template_kind: str,
                                   report: Report, where: str) -> None:
     try:
@@ -1092,6 +1096,125 @@ def check_genre_config(config_path: Path, catalog: dict, report: Report) -> None
                 _verify_python_genre_template(code, config, kind, report, twhere)
 
 
+def _check_challenge_sample(code: str, config: dict, challenge: dict, report: Report, where: str) -> None:
+    """見本コードが、自由開発モードの state で動くことを確かめる。
+
+    お題を本当に達成できるかは、ゲームと同じ乱数とルールを使う client/tests/test_freedev.gd で確かめる。
+    """
+    board = {**config["board"], **{k: v for k, v in challenge["config"].get("board", {}).items()
+                                  if k in ("width", "height", "initial_length", "obstacles")}}
+    drones = [{"id": f"drone_{i + 1}", "pos": d["pos"], "dir": d["dir"], "behavior": d["behavior"]}
+              for i, d in enumerate(challenge["config"].get("drones", []))]
+    custom_ids = {d["id"] for d in drones if d["behavior"] == "custom"}
+    sim = snake_sim.SnakeSim(config=config, board=board, seed=config["default_seed"])
+    with runner.GameSession(entry=config["entry_function"], tick_timeout=1.0, actions=config["actions"]) as session:
+        result = session.start(code=code)
+        for tick in range(CHALLENGE_SAMPLE_TICKS):
+            if not result.get("ok") or sim.is_finished():
+                break
+            state = sim.build_state(None)
+            state.update(targets=[state["target"]], bonus=[0, 0] if tick % 2 else None, drones=drones,
+                         wall_mode=challenge["config"].get("rules", {}).get("wall_mode", "solid"), growing=0)
+            result = session.tick(tick, state)
+            if result.get("ok"):
+                if set(result.get("drone_actions", {})) != custom_ids:
+                    report.error(where, "自作コードのドローンが動いていません")
+                    return
+                sim.step(result["action"])
+    if not result.get("ok"):
+        err = result.get("error") or {}
+        report.error(where, f"見本コードが動きません（{err.get('name')}: {err.get('message')}）")
+        return
+    report.verified += 1
+
+
+def check_challenges(path: Path, report: Report) -> None:
+    """自由開発モードのお題（content/genres/<ジャンル>/challenges.json）を確かめる。"""
+    genre_dir = path.parent
+    where = f"genres/{genre_dir.name}/challenges.json"
+    data = load_json(path, report, where)
+    config = load_json(genre_dir / "config.json", report, where)
+    if not isinstance(data, dict) or not isinstance(config, dict):
+        return
+    if not require(data, ["version", "genre", "challenges"], report, where):
+        return
+    if data["genre"] != genre_dir.name or not isinstance(data["challenges"], list) or not data["challenges"]:
+        report.error(where, "genre がフォルダ名と違うか、challenges が空です")
+        return
+    keys = ["id", "title", "summary", "concepts", "hints", "config", "goal", "seeds", "samples"]
+    seen: set = set()
+    for index, item in enumerate(data["challenges"]):
+        item_where = f"{where} の {index + 1} 件目"
+        if not isinstance(item, dict) or not require(item, keys, report, item_where):
+            continue
+        warn_unknown(item, set(keys), report, item_where)
+        if not is_valid_id(item["id"]) or item["id"] in seen:
+            report.error(item_where, f"id が正しくないか、重複しています: {item['id']!r}")
+            continue
+        seen.add(item["id"])
+        item_where = f"{where} の {item['id']}"
+        if not is_text(item["title"]) or not is_text(item["summary"]):
+            report.error(item_where, "title と summary に文章が必要です")
+        for key in ("concepts", "hints"):
+            if not isinstance(item[key], list) or not item[key] or not all(is_text(t) for t in item[key]):
+                report.error(item_where, f"{key} は文章のリストにしてください")
+        seeds, goal = item["seeds"], item["goal"]
+        if not isinstance(seeds, list) or len(seeds) < 2 or not all(is_int(s) for s in seeds) or len(set(seeds)) != len(seeds):
+            report.error(item_where, "seeds は重複のない2つ以上の整数にしてください")
+        if (not isinstance(goal, dict) or not goal or set(goal) - CHALLENGE_GOAL_KEYS
+                or not all(is_int(v) and v >= 0 for v in goal.values()) or goal.get("max_ticks", 0) < 1):
+            report.error(item_where, "goal には max_ticks と、0 以上の整数の条件だけを書いてください")
+            continue
+        if not any(goal.get(key, 0) > 0 for key in CHALLENGE_GOAL_KEYS - {"max_ticks"}):
+            report.error(item_where, "goal に達成条件がありません")
+        if goal.get("min_ticks", 0) > goal["max_ticks"]:
+            report.error(item_where, "goal の min_ticks が max_ticks より大きくなっています")
+        if not _check_challenge_config(item["config"], report, item_where):
+            continue
+        samples = item["samples"]
+        if not isinstance(samples, dict) or "python" not in samples:
+            report.error(item_where, "samples に python の見本コードが必要です")
+            continue
+        code = read_genre_template(genre_dir, samples["python"], report, item_where)
+        if code is not None:
+            _check_challenge_sample(code, config, item, report, item_where)
+
+
+def _check_challenge_config(config: object, report: Report, where: str) -> bool:
+    """画面側の FreeDevConfig.sanitize() で直されてしまう値がないことを確かめる。"""
+    if not isinstance(config, dict) or not isinstance(config.get("board"), dict):
+        report.error(where, "config.board が必要です")
+        return False
+    board = config["board"]
+    width, height = board.get("width"), board.get("height")
+    if not (is_int(width) and is_int(height) and 8 <= width <= 30 and 8 <= height <= 24):
+        report.error(where, "盤面は幅 8〜30、高さ 8〜24 にしてください")
+        return False
+    length = board.get("initial_length", 3)
+    if not is_int(length) or not 1 <= length <= min(8, width // 2 + 1):
+        report.error(where, "initial_length が範囲の外です")
+        return False
+    start = {(width // 2 + dx, height // 2) for dx in range(1 - length, 4)}
+    obstacles = board.get("obstacles", [])
+    drones = config.get("drones", [])
+    if not isinstance(obstacles, list) or not isinstance(drones, list) or len(drones) > 3:
+        report.error(where, "obstacles と drones はリストに、drones は3体までにしてください")
+        return False
+    for drone in drones:
+        if (not isinstance(drone, dict) or drone.get("behavior") not in ("patrol_h", "patrol_v", "chase", "custom")
+                or drone.get("dir") not in snake_sim.DIRECTIONS):
+            report.error(where, "ドローンの behavior か dir が正しくありません")
+            return False
+    used = set(start)
+    for cell in obstacles + [d.get("pos") for d in drones]:
+        if (not isinstance(cell, list) or len(cell) != 2 or not all(is_int(v) for v in cell)
+                or not (0 <= cell[0] < width and 0 <= cell[1] < height) or tuple(cell) in used):
+            report.error(where, f"障害物かドローンの位置が盤面の外か、ほかと重なっています: {cell}")
+            return False
+        used.add(tuple(cell))
+    return True
+
+
 def validate(content_dir: Path) -> Report:
     report = Report()
     catalog = load_json(content_dir / "catalog.json", report, "catalog.json")
@@ -1106,6 +1229,8 @@ def validate(content_dir: Path) -> Report:
     if genres_dir.is_dir():
         for config_path in sorted(genres_dir.glob("*/config.json")):
             check_genre_config(config_path, catalog, report)
+        for challenges_path in sorted(genres_dir.glob("*/challenges.json")):
+            check_challenges(challenges_path, report)
     for genre in catalog.get("genres", []):
         if genre.get("status") == "planned":
             continue

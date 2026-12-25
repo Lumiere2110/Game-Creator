@@ -862,5 +862,47 @@ class BrokenGenreConfigTest(unittest.TestCase):
         self.assertFinds("ZeroDivisionError")
 
 
+class ChallengeTest(unittest.TestCase):
+    """自由開発モードのお題（challenges.json）の誤りを見つけられるか。"""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix="gc_challenge_")
+        self.addCleanup(self.temp.cleanup)
+        self.genre_dir = Path(self.temp.name) / "snake"
+        shutil.copytree(ROOT / "content" / "genres" / "snake", self.genre_dir)
+        self.path = self.genre_dir / "challenges.json"
+
+    def check(self, change=None) -> list:
+        data = json.loads(self.path.read_text(encoding="utf-8"))
+        data["challenges"] = data["challenges"][-1:]  # 自作ドローンのお題だけで確かめる
+        if change is not None:
+            change(data["challenges"][0])
+        self.path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        report = validate_content.Report()
+        validate_content.check_challenges(self.path, report)
+        return report.errors
+
+    def test_unbroken(self):
+        self.assertEqual(self.check(), [])
+
+    def test_broken_values(self):
+        original = self.path.read_text(encoding="utf-8")
+        changes = {
+            "id": lambda c: c.update(id="../x"),
+            "seeds": lambda c: c.update(seeds=[1, 1]),
+            "条件なし": lambda c: c.update(goal={"max_ticks": 100}),
+            "知らない条件": lambda c: c["goal"].update(speed=3),
+            "盤面の大きさ": lambda c: c["config"]["board"].update(width=99),
+            "開始位置の障害物": lambda c: c["config"]["board"].update(obstacles=[[10, 7]]),
+            "ドローンの重なり": lambda c: c["config"]["board"].update(obstacles=[c["config"]["drones"][0]["pos"]]),
+            "フォルダの外の見本": lambda c: c.update(samples={"python": "../../x.py"}),
+            "update_drone のない見本": lambda c: c.update(samples={"python": "templates/python/starter.py"}),
+        }
+        for name, change in changes.items():
+            with self.subTest(name=name):
+                self.path.write_text(original, encoding="utf-8")
+                self.assertTrue(self.check(change))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,250 @@
+{
+  "version": 1,
+  "genre": "snake",
+  "challenges": [
+    {
+      "id": "c01-wall-wrap",
+      "title": "ワープ盤面の近道",
+      "summary": "壁にぶつからず、反対側へ抜ける盤面です。まっすぐ向かうより、壁を抜けたほうが近いことがあります。",
+      "concepts": [
+        "剰余 %",
+        "条件分岐",
+        "距離の比較"
+      ],
+      "hints": [
+        "右の壁を抜けた先の x 座標は (x + 1) % state[\"width\"] で求められます。",
+        "横の近さは、右へ進む歩数 (tx - x) % width と、左へ進む歩数 (x - tx) % width の小さいほうです。"
+      ],
+      "config": {
+        "board": {
+          "width": 20,
+          "height": 15,
+          "initial_length": 3,
+          "obstacles": []
+        },
+        "rules": {
+          "wall_mode": "wrap",
+          "target_count": 1,
+          "bonus_enabled": false
+        },
+        "drones": []
+      },
+      "goal": {
+        "max_ticks": 250,
+        "min_score": 100
+      },
+      "seeds": [101, 202, 303],
+      "samples": {
+        "python": "challenge_samples/python/c01_wall_wrap.py"
+      }
+    },
+    {
+      "id": "c02-obstacle-maze",
+      "title": "障害物ブロック突破",
+      "summary": "ブロックが並ぶ盤面です。ターゲットへ向かうだけだと、壁の前で行ったり来たりしてしまいます。",
+      "concepts": [
+        "集合",
+        "幅優先探索",
+        "関数の分割"
+      ],
+      "hints": [
+        "レッスン14の幅優先探索で、障害物を通らない道順を調べられます。",
+        "最初の1歩だけを覚えながら探索すると、次に進む向きがわかります。"
+      ],
+      "config": {
+        "board": {
+          "width": 20,
+          "height": 15,
+          "initial_length": 3,
+          "obstacles": [
+            [2, 2],
+            [3, 2],
+            [2, 3],
+            [3, 3],
+            [7, 2],
+            [8, 2],
+            [7, 3],
+            [8, 3],
+            [12, 2],
+            [13, 2],
+            [12, 3],
+            [13, 3],
+            [2, 6],
+            [3, 6],
+            [7, 6],
+            [8, 6],
+            [12, 6],
+            [13, 6],
+            [2, 10],
+            [3, 10],
+            [2, 11],
+            [3, 11],
+            [7, 10],
+            [8, 10],
+            [7, 11],
+            [8, 11],
+            [12, 10],
+            [13, 10],
+            [12, 11],
+            [13, 11],
+            [5, 1],
+            [5, 2],
+            [5, 3],
+            [5, 4],
+            [5, 5],
+            [16, 9],
+            [16, 10],
+            [16, 11],
+            [16, 12],
+            [16, 13]
+          ]
+        },
+        "rules": {
+          "wall_mode": "solid",
+          "target_count": 1,
+          "bonus_enabled": false
+        },
+        "drones": []
+      },
+      "goal": {
+        "max_ticks": 350,
+        "min_score": 60
+      },
+      "seeds": [101, 202, 303],
+      "samples": {
+        "python": "challenge_samples/python/c02_obstacle_maze.py"
+      }
+    },
+    {
+      "id": "c03-multi-target",
+      "title": "複数ノードの優先攻略",
+      "summary": "ターゲットが同時に3つ出ます。ときどき、3倍の点になるボーナスも出ます。どれから取るかを決めましょう。",
+      "concepts": [
+        "リストのくり返し",
+        "最小値を探す",
+        "優先順位"
+      ],
+      "hints": [
+        "全部のターゲットは state[\"targets\"] に入っています。",
+        "ボーナスは state[\"bonus\"] です。出ていないときは None なので、使う前に確かめます。"
+      ],
+      "config": {
+        "board": {
+          "width": 20,
+          "height": 15,
+          "initial_length": 3,
+          "obstacles": []
+        },
+        "rules": {
+          "wall_mode": "solid",
+          "target_count": 3,
+          "bonus_enabled": true
+        },
+        "drones": []
+      },
+      "goal": {
+        "max_ticks": 250,
+        "min_score": 150
+      },
+      "seeds": [101, 202, 303],
+      "samples": {
+        "python": "challenge_samples/python/c03_multi_target.py"
+      }
+    },
+    {
+      "id": "c04-drone-evade",
+      "title": "ドローンをよける",
+      "summary": "左右に往復するドローンと、追いかけてくるドローンがいます。先頭が触れると終了です。",
+      "concepts": [
+        "辞書の参照",
+        "危ないマスの予測",
+        "探索"
+      ],
+      "hints": [
+        "ドローンの位置は state[\"drones\"] のそれぞれの \"pos\" です。",
+        "ドローンはこのあと1マス動くかもしれません。いるマスだけでなく、上下左右のマスも避けると安全です。"
+      ],
+      "config": {
+        "board": {
+          "width": 20,
+          "height": 15,
+          "initial_length": 3,
+          "obstacles": []
+        },
+        "rules": {
+          "wall_mode": "solid",
+          "target_count": 1,
+          "bonus_enabled": false
+        },
+        "drones": [
+          {
+            "name": "見回り",
+            "pos": [4, 3],
+            "dir": "right",
+            "behavior": "patrol_h"
+          },
+          {
+            "name": "追跡",
+            "pos": [17, 12],
+            "dir": "left",
+            "behavior": "chase"
+          }
+        ]
+      },
+      "goal": {
+        "max_ticks": 300,
+        "min_score": 50
+      },
+      "seeds": [101, 202, 303],
+      "samples": {
+        "python": "challenge_samples/python/c04_drone_evade.py"
+      }
+    },
+    {
+      "id": "c05-custom-drone",
+      "title": "ドローン AI を自作する",
+      "summary": "ドローンを1体、自分のコードで動かします。update(state) のほかに update_drone(state, drone) を書きます。",
+      "concepts": [
+        "複数の関数",
+        "役割の分担",
+        "状態の辞書"
+      ],
+      "hints": [
+        "update_drone(state, drone) は、ドローンが進む向きを返します。今の位置は drone[\"pos\"] です。",
+        "state[\"tick\"] を使うと、何ティックかごとに向きを変えられます。",
+        "自機のほうは、ドローンに触れないように 60 ティック生き残ります。"
+      ],
+      "config": {
+        "board": {
+          "width": 20,
+          "height": 15,
+          "initial_length": 3,
+          "obstacles": []
+        },
+        "rules": {
+          "wall_mode": "solid",
+          "target_count": 1,
+          "bonus_enabled": false
+        },
+        "drones": [
+          {
+            "name": "自作",
+            "pos": [3, 2],
+            "dir": "right",
+            "behavior": "custom"
+          }
+        ]
+      },
+      "goal": {
+        "max_ticks": 120,
+        "min_ticks": 60,
+        "min_score": 0,
+        "min_drone_directions": 2
+      },
+      "seeds": [101, 202, 303],
+      "samples": {
+        "python": "challenge_samples/python/c05_custom_drone.py"
+      }
+    }
+  ]
+}

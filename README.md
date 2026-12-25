@@ -17,7 +17,7 @@
 | 5 | スネーク系ゲームの組み込み | 完了 |
 | 6 | 理解度判定・復習・進捗保存 | 完了 |
 | 7 | カリキュラムを完成させる | 確認中（20 / 20 レッスン） |
-| 8 | 自由開発モード、UI の仕上げ | |
+| 8 | 自由開発モード、UI の仕上げ | 確認中 |
 
 ## テスト
 
@@ -28,4 +28,4 @@ godot --headless --path client --import
 godot --headless --path client --script res://tests/run_tests.gd
 ```
 
-Godot のテストは GitHub Actions（[.github/workflows/ci.yml](.github/workflows/ci.yml)）で自動実行されます。
+Godot のテストは GitHub Actions（[.github/workflows/ci.yml](.github/workflows/ci.yml)）で自動実行されます。主な画面の画像も同じ所で撮り、`screens` として14日間残します。

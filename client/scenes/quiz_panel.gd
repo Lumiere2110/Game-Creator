@@ -37,6 +37,7 @@ var choice_answer_display_index: int = -1
 var current_reorder: Array[int] = []
 
 var scroll_container: ScrollContainer
+var panel_container: PanelContainer
 var title_label: Label
 var progress_label: Label
 var question_label: Label
@@ -70,8 +71,10 @@ var _built: bool = false
 var _shade: ColorRect
 var _question_section: VBoxContainer
 var _answer_container: VBoxContainer
-var _action_bar: HBoxContainer
+var _action_bar: HFlowContainer
 var _summary_section: VBoxContainer
+var _ui_scale: float = 1.0
+var _code_font_size: int = SettingsStore.DEFAULT_CODE_FONT_SIZE
 
 
 ## レッスンの理解度クイズとして初期化する。add_child の前に呼ぶ。
@@ -126,7 +129,34 @@ func setup_single_question(
 
 func _ready() -> void:
 	if _built:
+		_update_panel_width()
+		var vp: Viewport = get_viewport()
+		if vp != null and not vp.size_changed.is_connected(_update_panel_width):
+			vp.size_changed.connect(_update_panel_width)
 		_focus_active_control()
+
+
+func apply_font_sizes(ui_scale: float, code_font_size: int) -> void:
+	_ui_scale = clampf(ui_scale, 0.9, 1.4)
+	_code_font_size = SettingsStore.sanitize_code_font_size(code_font_size)
+	if title_label != null:
+		title_label.add_theme_font_size_override("font_size", SFTheme.scaled_size(22, _ui_scale))
+	if progress_label != null:
+		progress_label.add_theme_font_size_override("font_size", SFTheme.scaled_size(16, _ui_scale))
+	if question_label != null:
+		question_label.add_theme_font_size_override("font_size", SFTheme.scaled_size(18, _ui_scale))
+	if meta_label != null:
+		meta_label.add_theme_font_size_override("font_size", SFTheme.scaled_size(15, _ui_scale))
+	if feedback_label != null:
+		feedback_label.add_theme_font_size_override("font_size", SFTheme.scaled_size(17, _ui_scale))
+	if explanation_label != null:
+		explanation_label.add_theme_font_size_override("font_size", SFTheme.scaled_size(16, _ui_scale))
+	if summary_label != null:
+		summary_label.add_theme_font_size_override("font_size", SFTheme.scaled_size(18, _ui_scale))
+	if code_view != null:
+		code_view.add_theme_font_size_override("font_size", _code_font_size)
+	if answer_edit != null:
+		answer_edit.add_theme_font_size_override("font_size", _code_font_size)
 
 
 func _shortcut_input(event: InputEvent) -> void:
@@ -283,7 +313,7 @@ func reveal_answer() -> bool:
 	_show_filled_code_if_blank(item)
 
 	var answer_text: String = _describe_correct_answer(item)
-	feedback_label.text = "答え：%s" % answer_text
+	feedback_label.text = "▲ 答え：%s" % answer_text
 	feedback_label.add_theme_color_override("font_color", SFTheme.WARN)
 	var exp_text: String = str(item.get("explanation", ""))
 	explanation_label.text = exp_text
@@ -406,7 +436,7 @@ func _apply_evaluation_result(item: Dictionary, res: Dictionary) -> void:
 	var message: String = str(res.get("message", ""))
 	if warning_kind == "fullwidth":
 		# 全角混入警告は未採点（ミス加算しない・答えを見るも有効化しない）
-		feedback_label.text = message
+		feedback_label.text = "▲ " + message
 		feedback_label.add_theme_color_override("font_color", SFTheme.WARN)
 		if answer_edit != null and is_inside_tree():
 			answer_edit.grab_focus()
@@ -419,9 +449,9 @@ func _apply_evaluation_result(item: Dictionary, res: Dictionary) -> void:
 		_lock_answer_controls()
 		_show_filled_code_if_blank(item)
 		if outcome == QuizEvaluator.OUTCOME_FIRST_TRY:
-			feedback_label.text = "正解！（1回で正解）"
+			feedback_label.text = "✓ 正解！（1回で正解）"
 		else:
-			feedback_label.text = "正解！（間違えた後で正解）"
+			feedback_label.text = "✓ 正解！（間違えた後で正解）"
 		feedback_label.add_theme_color_override("font_color", SFTheme.SUCCESS)
 		var exp_text: String = str(item.get("explanation", ""))
 		explanation_label.text = exp_text
@@ -431,7 +461,7 @@ func _apply_evaluation_result(item: Dictionary, res: Dictionary) -> void:
 
 	current_mistakes += 1
 	reveal_button.disabled = false
-	feedback_label.text = message
+	feedback_label.text = "▲ " + message
 	feedback_label.add_theme_color_override("font_color", SFTheme.WARN)
 	_focus_after_mistake(str(item.get("type", "")))
 
@@ -541,13 +571,13 @@ func _ensure_built() -> void:
 	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	margin.add_child(center)
 
-	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(800, 0)
-	center.add_child(panel)
+	panel_container = PanelContainer.new()
+	panel_container.custom_minimum_size = Vector2(800, 0)
+	center.add_child(panel_container)
 
 	var root_col := VBoxContainer.new()
 	root_col.add_theme_constant_override("separation", 12)
-	panel.add_child(root_col)
+	panel_container.add_child(root_col)
 
 	var header := HBoxContainer.new()
 	header.add_theme_constant_override("separation", 12)
@@ -606,8 +636,9 @@ func _ensure_built() -> void:
 	explanation_label.visible = false
 	_question_section.add_child(explanation_label)
 
-	_action_bar = HBoxContainer.new()
-	_action_bar.add_theme_constant_override("separation", 10)
+	_action_bar = HFlowContainer.new()
+	_action_bar.add_theme_constant_override("h_separation", 10)
+	_action_bar.add_theme_constant_override("v_separation", 8)
 	_question_section.add_child(_action_bar)
 
 	submit_button = _make_button("判定する")
@@ -621,10 +652,6 @@ func _ensure_built() -> void:
 	next_button = _make_button("次の問題へ")
 	next_button.pressed.connect(next_question)
 	_action_bar.add_child(next_button)
-
-	var spacer := Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_action_bar.add_child(spacer)
 
 	abort_button = _make_button("あとでやる")
 	abort_button.visible = not _embedded
@@ -827,7 +854,7 @@ func _build_predict_output_ui() -> void:
 	answer_edit.placeholder_text = "出力結果をここに入力…"
 	answer_edit.custom_minimum_size = Vector2(0, 108)
 	answer_edit.add_theme_font_override("font", SFTheme.code_font())
-	answer_edit.add_theme_font_size_override("font_size", 18)
+	answer_edit.add_theme_font_size_override("font_size", _code_font_size)
 	answer_edit.gui_input.connect(_on_answer_edit_gui_input)
 	_answer_container.add_child(answer_edit)
 
@@ -1002,15 +1029,15 @@ func _show_summary() -> void:
 	var headline: String = ""
 	var sub_msg: String = ""
 	if passed and task_passed:
-		headline = "レッスンクリア！"
+		headline = "★ レッスンクリア！"
 		sub_msg = "課題の採点と理解度クイズの両方に合格しました。"
 		summary_label.add_theme_color_override("font_color", SFTheme.SUCCESS)
 	elif passed:
-		headline = "理解度チェック合格！"
+		headline = "✓ 理解度チェック合格！"
 		sub_msg = "全問を答えを見ずに1回で正解しました。あとは課題の「採点」に合格するとレッスンクリアです。"
 		summary_label.add_theme_color_override("font_color", SFTheme.SUCCESS)
 	else:
-		headline = "もう一度挑戦しよう"
+		headline = "▲ もう一度挑戦しよう"
 		sub_msg = "全問を答えを見ずに1回で正解すると合格になります。"
 		summary_label.add_theme_color_override("font_color", SFTheme.WARN)
 
@@ -1100,6 +1127,17 @@ func _focus_after_mistake(qtype: String) -> void:
 			if not btn.disabled:
 				btn.grab_focus()
 				return
+
+
+func _update_panel_width() -> void:
+	if panel_container == null:
+		return
+	var vp: Viewport = get_viewport()
+	if vp == null:
+		return
+	var vp_w: float = vp.get_visible_rect().size.x
+	if vp_w > 0.0:
+		panel_container.custom_minimum_size = Vector2(clampf(vp_w - 48.0, 320.0, 800.0), 0.0)
 
 
 func _mark_input_handled() -> void:

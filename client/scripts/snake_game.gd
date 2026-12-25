@@ -20,6 +20,7 @@ const END_REASON_LABELS: Dictionary = {
 	"wall": "壁に衝突",
 	"obstacle": "障害物に衝突",
 	"self": "自分の体に衝突",
+	"drone": "ドローンに接触",
 	"max_ticks": "最大ティック到達",
 	"clear": "盤面クリア",
 	"stopped": "停止",
@@ -247,6 +248,11 @@ func consume_input() -> Variant:
 	input_queue.remove_at(0)
 	last_input = next_inp
 	return next_inp
+
+
+## 今の速さでの1ティックの間隔（ミリ秒）。標準のゲームでは変わらない。
+func effective_tick_ms(base_ms: int) -> int:
+	return base_ms
 
 
 func is_active() -> bool:

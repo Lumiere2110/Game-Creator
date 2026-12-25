@@ -135,6 +135,26 @@ func get_genre_config(genre_id: String) -> Dictionary:
 	return data if data is Dictionary else {}
 
 
+## 自由開発モードのお題（content/genres/<id>/challenges.json）。なければ空。
+func get_challenges(genre_id: String) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	if not has_genre_config(genre_id):
+		return result
+	var path: String = _genre_dir(genre_id).path_join("challenges.json")
+	if not FileAccess.file_exists(path):
+		return result
+	var data: Variant = read_json(path)
+	if data is Dictionary:
+		var root_data: Dictionary = data
+		var list_var: Variant = root_data.get("challenges")
+		if list_var is Array:
+			var list: Array = list_var
+			for item: Variant in list:
+				if item is Dictionary:
+					result.append(item)
+	return result
+
+
 ## ジャンルのテンプレートコード（content/genres/<id>/<config の相対パス>）。なければ空文字。
 func get_genre_template(genre_id: String, language_id: String, kind: String) -> String:
 	if not (ProjectStore.is_safe_name(genre_id) and ProjectStore.is_safe_name(language_id)

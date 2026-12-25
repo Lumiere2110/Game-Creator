@@ -2,6 +2,7 @@ extends Control
 ## 起動画面。タイトル → 言語選択 → ジャンル選択 → コース（レッスン一覧）→ 学習画面（コードエディタ）の流れを持つ。
 
 const GRID_SHADER := preload("res://theme/grid_bg.gdshader")
+const MIN_WINDOW_SIZE := Vector2i(960, 600)
 
 var content := ContentDB.new()
 var current_screen: String = ""
@@ -12,12 +13,29 @@ var project_root: String = ProjectStore.DEFAULT_ROOT
 ## 学習進捗の保存先（テストでは別の場所にする）。
 var progress_path: String = ProgressStore.DEFAULT_PATH
 var progress_clock: Callable = Callable()
+## 自由開発モードの作品の保存先（テストでは別の場所にする）。
+var freedev_root: String = FreeDevStore.DEFAULT_ROOT
+var freedev_button: Button = null
+var freedev_hub: FreeDevHub = null
+var freedev_unlock_label: Label = null
 var progress_store: ProgressStore = null
+## アプリ設定の保存先（テストでは別の場所にする）。
+var settings_path: String = SettingsStore.DEFAULT_PATH
+var settings_clock: Callable = Callable()
+var settings_store: SettingsStore = null
+## 起動チェックの差し替え（テスト用）。通常は空。
+var startup_overrides: Dictionary = {}
+var last_startup_report: Dictionary = {}
+var last_copied_diagnostics: String = ""
 
 var review_panel: ReviewPanel = null
 var reset_dialog: Control = null
 var reset_confirm_button: Button = null
 var reset_cancel_button: Button = null
+var settings_panel: SettingsPanel = null
+var about_panel: AboutPanel = null
+var onboarding_panel: OnboardingPanel = null
+var copy_diagnostics_button: Button = null
 var course_notice_label: Label = null
 var course_summary_label: Label = null
 var course_lesson_badges: Dictionary = {}
@@ -25,6 +43,8 @@ var review_button: Button = null
 var reset_course_button: Button = null
 
 var _screen_root: Control
+var _bg_material: ShaderMaterial = null
+var _ui_scale: float = 1.0
 var _save_error_notice: String = ""
 var _bg_locked: bool = false
 var _saved_focus_controls: Array[Control] = []
@@ -34,20 +54,71 @@ var _saved_button_disabled: Array[bool] = []
 
 
 func _ready() -> void:
-	theme = SFTheme.build()
+	var win: Window = get_window()
+	if win != null:
+		win.min_size = MIN_WINDOW_SIZE
+	if settings_store == null:
+		settings_store = SettingsStore.new(settings_path, settings_clock)
+	settings_store.load_data()
+	_ui_scale = settings_store.get_ui_scale()
+	theme = SFTheme.build(_ui_scale)
 	_build_background()
 	_screen_root = Control.new()
 	_screen_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(_screen_root)
+	apply_settings()
 
 	if progress_store == null:
 		progress_store = ProgressStore.new(progress_path, progress_clock)
 	_load_progress_store()
 
+	last_startup_report = StartupCheck.run(startup_overrides)
+	if not bool(last_startup_report.get("ok", false)):
+		if bool(last_startup_report.get("can_continue", false)):
+			content.load_catalog()
+		show_startup_error(last_startup_report)
+		return
+
 	if not content.load_catalog():
 		show_message("教材データを読み込めませんでした", content.last_error)
 		return
 	show_title()
+	if not settings_store.get_onboarding_seen():
+		open_onboarding(OnboardingPanel.MODE_ONBOARDING)
+
+
+## テストや差し替え用に SettingsStore を指定パス・時刻関数で再初期化する。
+func configure_settings_store(p_path: String, p_clock: Callable = Callable()) -> void:
+	settings_path = p_path
+	settings_clock = p_clock
+	settings_store = SettingsStore.new(settings_path, settings_clock)
+	settings_store.load_data()
+	apply_settings()
+
+
+## SettingsStore の内容をテーマ・背景シェーダー・全画面・表示中のエディタへ反映する。
+func apply_settings() -> void:
+	if settings_store == null:
+		return
+	_ui_scale = settings_store.get_ui_scale()
+	var code_size: int = settings_store.get_code_font_size()
+	var reduce_motion: bool = settings_store.get_reduce_motion()
+	var want_fullscreen: bool = settings_store.get_fullscreen()
+	FreeDevOverlay.ui_scale = _ui_scale
+	theme = SFTheme.build(_ui_scale)
+	if _bg_material != null:
+		_bg_material.set_shader_parameter("motion_enabled", 0.0 if reduce_motion else 1.0)
+	if DisplayServer.get_name() != "headless":
+		# 全画面かどうかが変わるときだけ切り替える（最大化した窓を、ほかの設定の変更で小さくしない）
+		var is_fullscreen: bool = DisplayServer.window_get_mode() in [
+			DisplayServer.WINDOW_MODE_FULLSCREEN, DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN]
+		if want_fullscreen != is_fullscreen:
+			DisplayServer.window_set_mode(
+				DisplayServer.WINDOW_MODE_FULLSCREEN if want_fullscreen else DisplayServer.WINDOW_MODE_WINDOWED)
+	if _screen_root != null and _screen_root.get_child_count() > 0:
+		var active_editor: EditorScreen = _screen_root.get_child(0) as EditorScreen
+		if active_editor != null:
+			active_editor.apply_settings(_ui_scale, code_size, reduce_motion)
 
 
 ## テストや差し替え用に ProgressStore を指定パス・時刻関数で再初期化する。
@@ -65,8 +136,13 @@ func show_title() -> void:
 	column.add_child(_label("GAME CREATOR", 64, SFTheme.ACCENT))
 	column.add_child(_label("コードを書いて、自分の世界を動かせ。", 20, SFTheme.MUTED))
 	column.add_child(_spacer(32))
-	column.add_child(_button("はじめる", show_language_select))
+	var start_btn: Button = _button("はじめる", show_language_select)
+	column.add_child(start_btn)
+	column.add_child(_button("設定", open_settings))
+	column.add_child(_button("操作一覧（F1）", func() -> void: open_onboarding(OnboardingPanel.MODE_SHORTCUTS)))
+	column.add_child(_button("このアプリについて", func() -> void: open_about()))
 	column.add_child(_button("終了", func() -> void: get_tree().quit()))
+	_focus_control(start_btn)
 
 
 func show_language_select() -> void:
@@ -82,6 +158,7 @@ func show_language_select() -> void:
 		column.add_child(button)
 	column.add_child(_spacer(16))
 	column.add_child(_button("戻る", show_title))
+	_focus_first_enabled_button(column)
 
 
 func show_genre_select(language: Dictionary) -> void:
@@ -98,6 +175,7 @@ func show_genre_select(language: Dictionary) -> void:
 		column.add_child(button)
 	column.add_child(_spacer(16))
 	column.add_child(_button("戻る", show_language_select))
+	_focus_first_enabled_button(column)
 
 
 ## レッスンの一覧。教材は content/curriculum/<言語>/<ジャンル>/course.json から読む。
@@ -196,10 +274,13 @@ func show_course(genre: Dictionary) -> void:
 	if content.has_genre_config(genre_id):
 		column.add_child(_button("ゲームを動かす", show_game.bind(genre)))
 	column.add_child(_button("自由に書く", show_editor.bind(genre)))
+	if not course.is_empty() and content.has_genre_config(genre_id):
+		_add_freedev_entry(column, summary)
 	if not course.is_empty():
 		reset_course_button = _button("このコースの進捗をリセット", request_reset_course)
 		column.add_child(reset_course_button)
 	column.add_child(_button("戻る", func() -> void: show_genre_select(selected_language)))
+	_focus_first_enabled_button(column)
 
 
 func show_lesson(lesson_id: String) -> void:
@@ -228,9 +309,102 @@ func show_game(genre: Dictionary) -> void:
 	_open_editor(genre, {}, true)
 
 
+## 自由開発モードの入口。全レッスンをクリアするまでは押せず、条件を並べて表示する。
+func _add_freedev_entry(column: VBoxContainer, summary: Dictionary) -> void:
+	freedev_unlock_label = null
+	freedev_button = _button("自由開発モード", show_freedev_hub)
+	freedev_button.disabled = not bool(summary.get("is_completed", false))
+	column.add_child(freedev_button)
+	if freedev_button.disabled:
+		column.add_child(_label("自由開発モードは、全レッスンをクリアすると使えます（現在 %d / %d）" % [
+			int(summary.get("cleared_lessons", 0)), int(summary.get("total_lessons", 0))], 15, SFTheme.MUTED))
+	else:
+		_show_unlock_notice_once(column)
+		freedev_button.add_theme_stylebox_override("normal", SFTheme.box(Color(SFTheme.ACCENT, 0.14), SFTheme.ACCENT, 2))
+
+
+## 全レッスンをクリアして最初にコース画面を開いたときだけ、使えるようになったことを知らせる。
+func _show_unlock_notice_once(column: VBoxContainer) -> void:
+	if settings_store == null or settings_store.is_read_only():
+		return
+	var course_key: String = "%s/%s" % [selected_language.get("id", ""), selected_genre.get("id", "")]
+	var seen_var: Variant = settings_store.data.get("freedev_unlock_seen")
+	var seen: Dictionary = {}
+	if seen_var is Dictionary:
+		seen = (seen_var as Dictionary).duplicate()
+	if bool(seen.get(course_key, false)):
+		return
+	seen[course_key] = true
+	settings_store.data["freedev_unlock_seen"] = seen
+	settings_store.save_data()
+	freedev_unlock_label = _label("★ 全レッスンをクリアしました！ 自由開発モードを使えます。", 18, SFTheme.SUCCESS)
+	column.add_child(freedev_unlock_label)
+
+
+func _freedev_store() -> FreeDevStore:
+	var genre_id: String = str(selected_genre.get("id", ""))
+	return FreeDevStore.new(freedev_root, str(selected_language.get("id", "")), genre_id, content.get_genre_config(genre_id))
+
+
+## 自由開発モードの作品一覧。
+func show_freedev_hub() -> void:
+	var column: VBoxContainer = _begin_screen("freedev_hub", 760)
+	column.add_child(_label("自由開発モード", 30, SFTheme.ACCENT))
+	column.add_child(_label("盤面やルールを変えて、自分のゲームを作れます。作品はこの PC の中だけに保存されます。", 16, SFTheme.MUTED))
+	freedev_hub = FreeDevHub.new()
+	freedev_hub.setup(_freedev_store(), _freedev_sources())
+	freedev_hub.open_requested.connect(open_freedev_project)
+	column.add_child(freedev_hub)
+	column.add_child(_button("戻る", func() -> void: show_course(selected_genre)))
+
+
+## 新しい作品の出発点。「ゲームを動かす」で書いたコードがあれば先頭に置く。
+func _freedev_sources() -> Array[Dictionary]:
+	var language_id: String = str(selected_language.get("id", ""))
+	var genre_id: String = str(selected_genre.get("id", ""))
+	var own := ProjectStore.new(project_root, language_id, genre_id,
+		str(content.get_editor_config(language_id).get("file_name", "main.txt")))
+	own.slot = "game"
+	var starter: String = content.get_genre_template(genre_id, language_id, "starter")
+	var own_code: String = own.load_code()
+	var sources: Array[Dictionary] = []
+	if own_code != "":
+		sources.append({"name": "「ゲームを動かす」で書いたコードから", "code": own_code, "config": {}, "challenge_id": ""})
+	sources.append({"name": "最小のコードから", "code": starter, "config": {}, "challenge_id": ""})
+	sources.append({"name": "見本の AI から", "code": content.get_genre_template(genre_id, language_id, "sample"),
+		"config": {}, "challenge_id": ""})
+	for challenge: Dictionary in content.get_challenges(genre_id):
+		sources.append({"name": "お題：" + str(challenge["title"]), "code": own_code if own_code != "" else starter,
+			"config": challenge["config"], "challenge_id": str(challenge["id"])})
+	return sources
+
+
+func open_freedev_project(project_id: String) -> void:
+	var store: FreeDevStore = _freedev_store()
+	var loaded: Dictionary = store.load_project(project_id)
+	if not bool(loaded["ok"]):
+		freedev_hub.show_notice(store.last_error)
+		return
+	_clear_screen("editor")
+	var project: Dictionary = loaded["project"]
+	var screen := EditorScreen.new()
+	screen.setup_freedev(content, selected_language, selected_genre, store, project)
+	if str(project["notice"]) != "":
+		screen.show_progress_notice(str(project["notice"]))
+	var lang_id: String = str(selected_language.get("id", ""))
+	screen.error_occurred.connect(_on_editor_error_occurred.bind(screen, lang_id))
+	screen.error_resolved.connect(_on_editor_error_resolved.bind(screen, lang_id))
+	screen.practice_finished.connect(_on_editor_practice_finished.bind(screen, lang_id))
+	screen.back_requested.connect(show_freedev_hub)
+	if settings_store != null:
+		screen.apply_settings(settings_store.get_ui_scale(), settings_store.get_code_font_size(), settings_store.get_reduce_motion())
+	screen.code_font_size_changed.connect(_on_editor_code_font_size_changed)
+	_screen_root.add_child(screen)
+
+
 ## コース画面から復習セッションを開く。
 func open_review(rng: RandomNumberGenerator = null) -> void:
-	if review_panel != null or reset_dialog != null or progress_store == null:
+	if _has_active_overlay() or progress_store == null:
 		return
 	var lang_id: String = str(selected_language.get("id", ""))
 	var genre_id: String = str(selected_genre.get("id", ""))
@@ -241,11 +415,91 @@ func open_review(rng: RandomNumberGenerator = null) -> void:
 	add_child(review_panel)
 
 
+## 設定パネルを開く。
+func open_settings() -> void:
+	if _has_active_overlay() or settings_store == null:
+		return
+	_set_background_locked(true)
+	settings_panel = SettingsPanel.new()
+	settings_panel.setup(settings_store)
+	settings_panel.settings_changed.connect(apply_settings)
+	settings_panel.replay_onboarding_requested.connect(_on_settings_replay_onboarding)
+	settings_panel.about_requested.connect(_on_settings_about)
+	settings_panel.closed.connect(_on_settings_closed)
+	add_child(settings_panel)
+
+
+func _on_settings_replay_onboarding() -> void:
+	_close_settings_panel()
+	open_onboarding(OnboardingPanel.MODE_ONBOARDING)
+
+
+func _on_settings_about() -> void:
+	_close_settings_panel()
+	open_about()
+
+
+func _on_settings_closed() -> void:
+	_close_settings_panel()
+	_restore_screen_focus()
+
+
+func _close_settings_panel() -> void:
+	if settings_panel != null:
+		settings_panel.queue_free()
+		settings_panel = null
+	if not _has_active_overlay():
+		_set_background_locked(false)
+
+
+## 「このアプリについて・ライセンス」パネルを開く。
+func open_about(p_third_party_path: String = "") -> void:
+	if _has_active_overlay():
+		return
+	_set_background_locked(true)
+	about_panel = AboutPanel.new()
+	about_panel.setup(p_third_party_path)
+	about_panel.closed.connect(_on_about_closed)
+	add_child(about_panel)
+
+
+func _on_about_closed() -> void:
+	if about_panel != null:
+		about_panel.queue_free()
+		about_panel = null
+	if not _has_active_overlay():
+		_set_background_locked(false)
+	_restore_screen_focus()
+
+
+## 初回案内または操作一覧（F1）を開く。
+func open_onboarding(p_mode: String = OnboardingPanel.MODE_ONBOARDING) -> void:
+	if _has_active_overlay():
+		return
+	_set_background_locked(true)
+	onboarding_panel = OnboardingPanel.new()
+	onboarding_panel.setup(p_mode)
+	onboarding_panel.closed.connect(_on_onboarding_closed)
+	add_child(onboarding_panel)
+
+
+func _on_onboarding_closed(_completed: bool) -> void:
+	var was_onboarding: bool = onboarding_panel != null and onboarding_panel.mode == OnboardingPanel.MODE_ONBOARDING
+	if onboarding_panel != null:
+		onboarding_panel.queue_free()
+		onboarding_panel = null
+	if not _has_active_overlay():
+		_set_background_locked(false)
+	if was_onboarding and settings_store != null and not settings_store.is_read_only() and not settings_store.get_onboarding_seen():
+		settings_store.set_value("onboarding_seen", true)
+	_restore_screen_focus()
+
+
 func _on_review_finished(result: Dictionary) -> void:
 	if review_panel != null:
 		review_panel.queue_free()
 		review_panel = null
-	if reset_dialog == null:
+	if not _has_active_overlay():
 		_set_background_locked(false)
 	var save_err: String = str(result.get("save_error", ""))
 	if save_err != "":
@@ -259,21 +513,47 @@ func _on_review_finished(result: Dictionary) -> void:
 
 
 func _shortcut_input(event: InputEvent) -> void:
-	if reset_dialog == null:
-		return
 	var key: InputEventKey = event as InputEventKey
 	if key == null or not key.pressed or key.echo:
 		return
+	if key.alt_pressed and not key.is_command_or_control_pressed() and key.keycode in [KEY_ENTER, KEY_KP_ENTER]:
+		if settings_store != null and not settings_store.is_read_only():
+			settings_store.set_value("fullscreen", not settings_store.get_fullscreen())
+			apply_settings()
+		_mark_input_handled()
+		return
+	if key.keycode == KEY_F1 and not key.is_command_or_control_pressed() and not key.alt_pressed:
+		if not _has_active_overlay():
+			open_onboarding(OnboardingPanel.MODE_SHORTCUTS)
+			_mark_input_handled()
+		return
 	if key.keycode == KEY_ESCAPE:
-		cancel_reset_course()
-		var vp: Viewport = get_viewport()
-		if vp != null:
-			vp.set_input_as_handled()
+		if reset_dialog != null:
+			cancel_reset_course()
+			_mark_input_handled()
+			return
+		if _has_active_overlay():
+			return
+		if current_screen == "language_select":
+			show_title()
+			_mark_input_handled()
+		elif current_screen == "genre_select":
+			show_language_select()
+			_mark_input_handled()
+		elif current_screen == "course":
+			show_genre_select(selected_language)
+			_mark_input_handled()
+		elif current_screen == "freedev_hub":
+			show_course(selected_genre)
+			_mark_input_handled()
+		elif current_screen == "message":
+			show_title()
+			_mark_input_handled()
 
 
 ## コース単位の進捗リセット確認ダイアログを開く（書いたコードは残る）。
 func request_reset_course() -> void:
-	if reset_dialog != null or review_panel != null:
+	if _has_active_overlay():
 		return
 	_set_background_locked(true)
 	var overlay := Control.new()
@@ -355,6 +635,13 @@ func _open_editor(genre: Dictionary, lesson: Dictionary, is_game: bool = false) 
 	var screen := EditorScreen.new()
 	var use_game_mode: bool = is_game or bool(lesson.get("game_mode", false))
 	screen.setup(content, selected_language, genre, project_root, lesson, use_game_mode)
+	if settings_store != null:
+		screen.apply_settings(
+			settings_store.get_ui_scale(),
+			settings_store.get_code_font_size(),
+			settings_store.get_reduce_motion()
+		)
+	screen.code_font_size_changed.connect(_on_editor_code_font_size_changed)
 	var lang_id: String = str(selected_language.get("id", ""))
 	var genre_id: String = str(genre.get("id", ""))
 	if progress_store != null and not lesson.is_empty():
@@ -372,6 +659,11 @@ func _open_editor(genre: Dictionary, lesson: Dictionary, is_game: bool = false) 
 	screen.practice_finished.connect(_on_editor_practice_finished.bind(screen, lang_id))
 	screen.back_requested.connect(func() -> void: show_course(selected_genre))
 	_screen_root.add_child(screen)
+
+
+func _on_editor_code_font_size_changed(new_size: int) -> void:
+	if settings_store != null and not settings_store.is_read_only():
+		settings_store.set_value("code_font_size", new_size)
 
 
 func _on_editor_lesson_task_passed(lesson_id: String, screen: EditorScreen, lang_id: String, genre_id: String) -> void:
@@ -489,15 +781,98 @@ func show_message(title: String, detail: String) -> void:
 	column.add_child(_label(detail, 16, SFTheme.MUTED))
 
 
+## 起動時チェックで問題があったときの原因別トラブル案内画面。
+func show_startup_error(report: Dictionary) -> void:
+	var column: VBoxContainer = _begin_screen("startup_error", 640)
+	print("起動の準備ができませんでした\n", str(report.get("diagnostics", "")))  # 配布前の自動確認がログから探す
+	copy_diagnostics_button = null
+	column.add_child(_label("▲ 起動の準備ができませんでした", 28, SFTheme.WARN))
+	column.add_child(_label("下の確認ポイントを見直してから、もう一度起動してください。", 16, SFTheme.MUTED))
+
+	var issues_var: Variant = report.get("issues", [])
+	var issues: Array = issues_var if issues_var is Array else []
+	for issue_var: Variant in issues:
+		if not (issue_var is Dictionary):
+			continue
+		var issue: Dictionary = issue_var
+		var card := PanelContainer.new()
+		card.add_theme_stylebox_override("panel", SFTheme.box(Color(SFTheme.PANEL, 0.94), SFTheme.WARN))
+		var card_col := VBoxContainer.new()
+		card_col.add_theme_constant_override("separation", 6)
+		card.add_child(card_col)
+
+		var issue_title: Label = _label("▲ " + str(issue.get("title", "")), 19, SFTheme.WARN)
+		issue_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		card_col.add_child(issue_title)
+
+		var issue_detail: Label = _label(str(issue.get("detail", "")), 15, SFTheme.TEXT)
+		issue_detail.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		card_col.add_child(issue_detail)
+
+		var actions_var: Variant = issue.get("actions", PackedStringArray())
+		var actions_lines: PackedStringArray = PackedStringArray()
+		if actions_var is PackedStringArray:
+			var arr: PackedStringArray = actions_var
+			for idx: int in range(arr.size()):
+				actions_lines.append("%d. %s" % [idx + 1, arr[idx]])
+		elif actions_var is Array:
+			var arr_any: Array = actions_var
+			for idx: int in range(arr_any.size()):
+				actions_lines.append("%d. %s" % [idx + 1, str(arr_any[idx])])
+		if not actions_lines.is_empty():
+			var act_lbl: Label = _label("\n".join(actions_lines), 15, SFTheme.TEXT)
+			act_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+			card_col.add_child(act_lbl)
+		column.add_child(card)
+
+	var diag_text: String = str(report.get("diagnostics", ""))
+	var diag_caption: Label = _label("診断情報", 15, SFTheme.MUTED)
+	diag_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	column.add_child(diag_caption)
+
+	var diag_view := TextEdit.new()
+	diag_view.text = diag_text
+	diag_view.editable = false
+	diag_view.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+	diag_view.custom_minimum_size = Vector2(0, 150)
+	diag_view.add_theme_font_override("font", SFTheme.code_font())
+	diag_view.add_theme_font_size_override("font_size", 14)
+	column.add_child(diag_view)
+
+	var copied_notice: Label = _label("", 15, SFTheme.SUCCESS)
+	copied_notice.visible = false
+	column.add_child(copied_notice)
+
+	var actions_row := HFlowContainer.new()
+	actions_row.add_theme_constant_override("h_separation", 10)
+	actions_row.add_theme_constant_override("v_separation", 8)
+	column.add_child(actions_row)
+
+	copy_diagnostics_button = _button("診断情報をコピー", func() -> void:
+		last_copied_diagnostics = diag_text
+		if DisplayServer.get_name() != "headless":
+			DisplayServer.clipboard_set(diag_text)
+		copied_notice.text = "✓ 診断情報をクリップボードにコピーしました。"
+		copied_notice.visible = true
+	)
+	actions_row.add_child(copy_diagnostics_button)
+
+	if bool(report.get("can_continue", false)) and not content.catalog.is_empty():
+		actions_row.add_child(_button("このままタイトルへ進む", show_title))
+
+	actions_row.add_child(_button("終了", func() -> void: get_tree().quit()))
+	_focus_control(copy_diagnostics_button)
+
+
 # --- 画面部品 ---------------------------------------------------------------
 
 func _build_background() -> void:
 	var bg := ColorRect.new()
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var mat := ShaderMaterial.new()
-	mat.shader = GRID_SHADER
-	bg.material = mat
+	_bg_material = ShaderMaterial.new()
+	_bg_material.shader = GRID_SHADER
+	bg.material = _bg_material
 	add_child(bg)
 
 
@@ -534,11 +909,30 @@ func _clear_screen(screen_name: String) -> void:
 	current_screen = screen_name
 
 
+func _has_active_overlay() -> bool:
+	return (
+		review_panel != null
+		or reset_dialog != null
+		or settings_panel != null
+		or about_panel != null
+		or onboarding_panel != null
+	)
+
+
 func _close_overlays() -> void:
 	_close_reset_dialog()
 	if review_panel != null:
 		review_panel.queue_free()
 		review_panel = null
+	if settings_panel != null:
+		settings_panel.queue_free()
+		settings_panel = null
+	if about_panel != null:
+		about_panel.queue_free()
+		about_panel = null
+	if onboarding_panel != null:
+		onboarding_panel.queue_free()
+		onboarding_panel = null
 	_set_background_locked(false)
 
 
@@ -548,7 +942,7 @@ func _close_reset_dialog() -> void:
 		reset_dialog = null
 	reset_confirm_button = null
 	reset_cancel_button = null
-	if review_panel == null:
+	if not _has_active_overlay():
 		_set_background_locked(false)
 
 
@@ -599,9 +993,43 @@ func _label(text: String, size: int, color: Color) -> Label:
 	label.text = text
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	label.add_theme_font_size_override("font_size", size)
+	label.add_theme_font_size_override("font_size", SFTheme.scaled_size(size, _ui_scale))
 	label.add_theme_color_override("font_color", color)
 	return label
+
+
+func _focus_control(ctrl: Control) -> void:
+	if is_inside_tree() and ctrl != null and is_instance_valid(ctrl) and ctrl.focus_mode != Control.FOCUS_NONE:
+		ctrl.grab_focus()
+
+
+func _focus_first_enabled_button(container: Node) -> void:
+	if not is_inside_tree() or container == null:
+		return
+	for node_var: Variant in container.find_children("*", "Button", true, false):
+		var btn: Button = node_var as Button
+		if btn != null and not btn.disabled and btn.visible and btn.focus_mode != Control.FOCUS_NONE:
+			btn.grab_focus()
+			return
+
+
+func _restore_screen_focus() -> void:
+	if not is_inside_tree() or _screen_root == null:
+		return
+	if current_screen == "editor" and _screen_root.get_child_count() > 0:
+		var ed: EditorScreen = _screen_root.get_child(0) as EditorScreen
+		if ed != null and ed.editor != null:
+			ed.editor.grab_focus()
+			return
+	_focus_first_enabled_button(_screen_root)
+
+
+func _mark_input_handled() -> void:
+	if not is_inside_tree():
+		return
+	var vp: Viewport = get_viewport()
+	if vp != null:
+		vp.set_input_as_handled()
 
 
 func _button(text: String, action: Callable) -> Button:
