@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "id": "scout",
+  "entry_function": "update",
+  "actions": ["up", "down", "left", "right", "wait", "pulse"],
+  "board": {
+    "width": 16,
+    "height": 12,
+    "terrain": [
+      "################",
+      "#...===....!...#",
+      "#.##===.##.!##.#",
+      "#..............#",
+      "#..##......##..#",
+      "#..##..==..##..#",
+      "#......==......#",
+      "#..!!......##..#",
+      "#..!!..##..##..#",
+      "#......##......#",
+      "#...===........#",
+      "################"
+    ],
+    "initial_pos": [1, 1],
+    "exit": [14, 10],
+    "cores": [[6, 3], [14, 2], [4, 9]],
+    "caches": [
+      {"pos": [2, 6], "kind": "stable", "energy": 14, "penalty": 0, "success_prob": 1.0},
+      {"pos": [10, 8], "kind": "unstable", "energy": 24, "penalty": 6, "success_prob": 0.6}
+    ],
+    "drones": [
+      {"id": "d1", "vision_range": 4, "dir": "right", "route": [[6, 6], [7, 6], [8, 6], [9, 6], [8, 6], [7, 6]]},
+      {"id": "d2", "vision_range": 4, "dir": "down", "route": [[10, 3], [10, 4], [10, 5], [10, 6], [10, 5], [10, 4]]}
+    ]
+  },
+  "rules": {
+    "initial_energy": 65,
+    "max_energy": 85,
+    "terrain_costs": {".": 1, "=": 2, "!": 3},
+    "bump_cost": 1,
+    "wait_recover": 2,
+    "hazard_wait_cost": 1,
+    "failed_pulse_cost": 1,
+    "pulse_cost": 5,
+    "pulse_radius": 2,
+    "pulse_cooldown_ticks": 6,
+    "pulse_stun_ticks": 3,
+    "alert_duration": 3,
+    "points_per_core": 100,
+    "energy_bonus_per_point": 2,
+    "max_ticks": 300
+  },
+  "timing": {
+    "default_tick_ms": 200,
+    "min_tick_ms": 80,
+    "max_tick_ms": 600,
+    "init_timeout_sec": 2.0,
+    "tick_timeout_sec": 0.2,
+    "session_timeout_sec": 300.0,
+    "cpu_limit_sec": 30.0,
+    "memory_limit_mb": 256
+  },
+  "default_seed": 42,
+  "templates": {
+    "python": {
+      "starter": "templates/python/starter.py",
+      "sample": "templates/python/sample_ai.py"
+    }
+  }
+}

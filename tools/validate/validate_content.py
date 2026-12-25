@@ -31,6 +31,7 @@ sys.path.insert(0, str(ROOT / "runners" / "python"))
 
 import grader  # noqa: E402
 import runner  # noqa: E402
+import scout_sim  # noqa: E402
 import snake_sim  # noqa: E402
 
 EXAMPLE_TIMEOUT = 5
@@ -894,6 +895,12 @@ def read_genre_template(genre_dir: Path, rel_path, report: Report, where: str):
 
 
 CHALLENGE_SAMPLE_TICKS = 40
+SCOUT_BOARD_KEYS = {"width", "height", "terrain", "initial_pos", "exit", "cores", "caches", "drones"}
+SCOUT_POSITIVE_RULES = {"initial_energy", "max_energy", "pulse_cooldown_ticks", "pulse_stun_ticks", "alert_duration", "max_ticks"}
+SCOUT_RULES_KEYS = SCOUT_POSITIVE_RULES | {
+    "terrain_costs", "bump_cost", "wait_recover", "hazard_wait_cost", "failed_pulse_cost", "pulse_cost", "pulse_radius",
+    "points_per_core", "energy_bonus_per_point",
+}
 CHALLENGE_GOAL_KEYS = {"max_ticks", "min_ticks", "min_score", "min_drone_directions"}
 
 
@@ -907,8 +914,9 @@ def _verify_python_genre_template(code: str, config: dict, template_kind: str,
 
     timing = config["timing"]
     valid_actions = list(config["actions"])
-    simulate_board = config["id"] == "snake" and template_kind == "sample"
-    sim = snake_sim.SnakeSim(config=config, seed=config["default_seed"])
+    simulate_board = template_kind == "sample"
+    sim_class = scout_sim.ScoutSim if config["id"] == "scout" else snake_sim.SnakeSim
+    sim = sim_class(config=config, seed=config["default_seed"])
     sample_inputs = [None, *valid_actions]
 
     with runner.GameSession(
@@ -945,41 +953,14 @@ def _verify_python_genre_template(code: str, config: dict, template_kind: str,
                 return
             if simulate_board:
                 sim.step(action)
-                if sim.has_collision:
-                    report.error(where, f"見本コードが {tick} ティック目で衝突しました（先頭 {sim.collision_pos}）")
+                if sim.status == "gameover":
+                    report.error(where, f"見本コードが {tick} ティック目で失敗しました（{sim.end_reason}）")
                     return
         report.verified += 1
 
 
-def check_genre_config(config_path: Path, catalog: dict, report: Report) -> None:
-    where = str(config_path.relative_to(config_path.parents[2]))
-    config = load_json(config_path, report, where)
-    if not isinstance(config, dict):
-        return
-    warn_unknown(config, GENRE_CONFIG_KEYS, report, where)
-    if not require(config, sorted(GENRE_CONFIG_KEYS), report, where):
-        return
-
-    genre_dir = config_path.parent
-    if config["version"] != 1 or isinstance(config["version"], bool):
-        report.error(where, f"version は 1 にしてください（{config['version']!r}）")
-    if config["id"] != genre_dir.name:
-        report.error(where, f"id がフォルダ名と違います（{config['id']!r}）")
-
-    catalog_genres = {g["id"]: g for g in catalog.get("genres", [])}
-    catalog_languages = {lang["id"] for lang in catalog.get("languages", [])}
-    if config["id"] not in catalog_genres:
-        report.error(where, f"catalog.json にないジャンルです: {config['id']}")
-
-    if not is_text(config["entry_function"]) or not config["entry_function"].isidentifier():
-        report.error(where, f"entry_function が関数名になっていません: {config['entry_function']!r}")
-
-    actions = config["actions"]
-    actions_valid = (isinstance(actions, list) and len(actions) >= 1
-                     and all(is_text(a) for a in actions) and len(set(actions)) == len(actions))
-    if not actions_valid:
-        report.error(where, "actions は重複のない1つ以上の文字列リストにしてください")
-
+def _check_snake_rules(config: dict, actions: list, report: Report, where: str) -> tuple[bool, bool]:
+    """スネーク系の board と rules を調べ、それぞれ正しいかを返す。"""
     board_ok = False
     board = config["board"]
     if not isinstance(board, dict):
@@ -1003,7 +984,7 @@ def check_genre_config(config_path: Path, catalog: dict, report: Report) -> None
             elif ok and not (0 <= head[0] < w and 0 <= head[1] < h):
                 report.error(bwhere, f"initial_head {head} が盤面の外です")
                 ok = False
-            if actions_valid and init_dir not in actions:
+            if actions and init_dir not in actions:
                 report.error(bwhere, f"initial_direction {init_dir!r} が actions にありません")
                 ok = False
             if not is_int(init_len) or init_len < 1:
@@ -1038,6 +1019,107 @@ def check_genre_config(config_path: Path, catalog: dict, report: Report) -> None
                 report.error(rwhere, "max_ticks は 1 以上の整数にしてください")
                 ok = False
             rules_ok = ok
+    return board_ok, rules_ok
+
+
+def _check_scout_rules(config: dict, report: Report, where: str) -> bool:
+    """セクター探索の board と rules を調べる。置いた物が壁の中や行けない場所にないことも確かめる。"""
+    before = len(report.errors)
+    board, rules = config["board"], config["rules"]
+    for part, value, keys in (("board", board, SCOUT_BOARD_KEYS), ("rules", rules, SCOUT_RULES_KEYS)):
+        if not isinstance(value, dict):
+            report.error(where, f"{part} が辞書ではありません")
+            return False
+        warn_unknown(value, keys, report, f"{where} {part}")
+        if not require(value, sorted(keys), report, f"{where} {part}"):
+            return False
+    rwhere, bwhere = f"{where} rules", f"{where} board"
+    costs = rules["terrain_costs"]
+    if (not isinstance(costs, dict) or set(costs) != {".", "=", "!"}
+            or not all(is_int(cost) and cost >= 1 for cost in costs.values())):
+        report.error(rwhere, "terrain_costs は . と = と ! の3つに 1 以上の整数を付けてください")
+    for key in sorted(SCOUT_RULES_KEYS - {"terrain_costs"}):
+        if not is_int(rules[key]) or rules[key] < (1 if key in SCOUT_POSITIVE_RULES else 0):
+            report.error(rwhere, f"{key} の値が正しくありません（{rules[key]!r}）")
+    terrain = board["terrain"]
+    if (not isinstance(terrain, list) or len(terrain) != board["height"]
+            or not all(isinstance(row, str) and len(row) == board["width"] and set(row) <= set(".#=!") for row in terrain)):
+        report.error(bwhere, "terrain は height 行・width 文字で、. # = ! だけを使ってください")
+        return False
+    if {*terrain[0], *terrain[-1], *(row[0] for row in terrain), *(row[-1] for row in terrain)} != {"#"}:
+        report.error(bwhere, "terrain の外側は全部 # にしてください")
+        return False
+
+    def is_cell(cell) -> bool:
+        return (isinstance(cell, list) and len(cell) == 2 and all(map(is_int, cell))
+                and 0 <= cell[0] < board["width"] and 0 <= cell[1] < board["height"] and terrain[cell[1]][cell[0]] != "#")
+
+    placed = [("initial_pos", board["initial_pos"]), ("exit", board["exit"]), *(("cores", cell) for cell in board["cores"])]
+    for cache in board["caches"]:
+        if (not isinstance(cache, dict) or set(cache) != {"pos", "kind", "energy", "penalty", "success_prob"}
+                or cache["kind"] not in ("stable", "unstable") or not is_int(cache["energy"]) or not is_int(cache["penalty"])
+                or not is_number(cache["success_prob"]) or not 0 <= cache["success_prob"] <= 1):
+            report.error(bwhere, f"caches の書き方が正しくありません: {cache!r}")
+            continue
+        placed.append(("caches", cache["pos"]))
+    for name, cell in placed:
+        if not is_cell(cell):
+            report.error(bwhere, f"{name} の {cell!r} が壁の中か盤面の外です")
+    for drone in board["drones"]:
+        if (not isinstance(drone, dict) or set(drone) != {"id", "vision_range", "dir", "route"} or not is_text(drone["id"])
+                or not is_int(drone["vision_range"]) or drone["dir"] not in scout_sim.DIRECTIONS
+                or not isinstance(drone["route"], list) or not drone["route"]):
+            report.error(bwhere, f"drones の書き方が正しくありません: {drone!r}")
+            continue
+        for number, cell in enumerate(drone["route"]):
+            if not is_cell(cell):
+                report.error(bwhere, f"{drone['id']} の巡回路の {cell!r} が壁の中か盤面の外です")
+            elif len(drone["route"]) > 1:
+                near = drone["route"][number - 1]
+                if is_cell(near) and abs(near[0] - cell[0]) + abs(near[1] - cell[1]) != 1:
+                    report.error(bwhere, f"{drone['id']} の巡回路の {near} と {cell} が隣り合っていません")
+    if len(report.errors) > before:
+        return False
+    sim = scout_sim.ScoutSim(config)
+    for name, cell in placed:
+        if tuple(cell) != sim.pos and not sim.first_step(sim.pos, tuple(cell)):
+            report.error(bwhere, f"{name} の {cell} へ行ける道がありません")
+    return len(report.errors) == before
+
+
+def check_genre_config(config_path: Path, catalog: dict, report: Report) -> None:
+    where = str(config_path.relative_to(config_path.parents[2]))
+    config = load_json(config_path, report, where)
+    if not isinstance(config, dict):
+        return
+    warn_unknown(config, GENRE_CONFIG_KEYS, report, where)
+    if not require(config, sorted(GENRE_CONFIG_KEYS), report, where):
+        return
+
+    genre_dir = config_path.parent
+    if config["version"] != 1 or isinstance(config["version"], bool):
+        report.error(where, f"version は 1 にしてください（{config['version']!r}）")
+    if config["id"] != genre_dir.name:
+        report.error(where, f"id がフォルダ名と違います（{config['id']!r}）")
+
+    catalog_genres = {g["id"]: g for g in catalog.get("genres", [])}
+    catalog_languages = {lang["id"] for lang in catalog.get("languages", [])}
+    if config["id"] not in catalog_genres:
+        report.error(where, f"catalog.json にないジャンルです: {config['id']}")
+
+    if not is_text(config["entry_function"]) or not config["entry_function"].isidentifier():
+        report.error(where, f"entry_function が関数名になっていません: {config['entry_function']!r}")
+
+    actions = config["actions"]
+    actions_valid = (isinstance(actions, list) and len(actions) >= 1
+                     and all(is_text(a) for a in actions) and len(set(actions)) == len(actions))
+    if not actions_valid:
+        report.error(where, "actions は重複のない1つ以上の文字列リストにしてください")
+
+    if config["id"] == "scout":
+        board_ok = rules_ok = _check_scout_rules(config, report, where)
+    else:
+        board_ok, rules_ok = _check_snake_rules(config, actions if actions_valid else [], report, where)
 
     timing_ok = False
     timing = config["timing"]
