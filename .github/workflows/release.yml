@@ -289,7 +289,8 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "日本語・空白パスでの常駐ランナーに失敗しました" }
 
             $log = Join-Path $jpRoot "godot 日本語.log"
-            $p = Start-Process -FilePath ./GameCreator.exe -ArgumentList "--headless", "--quit-after", "120", "--log-file", $log -PassThru -Wait
+            # Start-Process は引数を引用符で囲まないので、空白のある場所は自分で囲む
+            $p = Start-Process -FilePath ./GameCreator.exe -ArgumentList "--headless", "--quit-after", "120", "--log-file", "`"$log`"" -PassThru -Wait
             Get-Content $log
             if ($p.ExitCode -ne 0) { throw "日本語・空白パスでの起動終了コード $($p.ExitCode)" }
             if (Select-String -Path $log -Pattern "SCRIPT ERROR|Parse Error" -Quiet) { throw "日本語・空白パスでスクリプトエラーがあります" }
