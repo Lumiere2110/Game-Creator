@@ -44,7 +44,7 @@ var runner := RunnerClient.new()
 ## ゲームモード（段階5）の関連状態。
 var game_mode: bool = false
 var genre_config: Dictionary = {}
-var game: SnakeGame = null
+var game: GridGame = null
 var game_panel: GamePanel = null
 var game_session: GameRunnerSession = null
 var pause_button: Button = null
@@ -52,6 +52,13 @@ var step_button: Button = null
 var stop_button: Button = null
 var sample_button: Button = null
 var is_game_paused: bool = false
+
+## 複数ファイルの言語（ウェブ）で編集中のファイル（名前 → 中身）。1ファイルの言語では空。
+var files: Dictionary = {}
+var current_file: String = ""
+var file_tabs: TabBar = null
+var preview_button: Button = null
+var preview := WebPreview.new()
 
 var editor: CodeEdit
 var input_box: TextEdit
@@ -118,6 +125,9 @@ var _saved_focus_modes: Array[Control.FocusMode] = []
 var _saved_buttons: Array[BaseButton] = []
 var _saved_button_disabled: Array[bool] = []
 var _saved_text := ""
+var _saved_files: Dictionary = {}
+var _switching_file: bool = false
+var _caret_by_file: Dictionary = {}
 var _thread: Thread
 var _is_one_shot_running: bool = false
 ## 自由開発モードで開いている作品（それ以外では null / 空）。
@@ -155,7 +165,7 @@ func setup(content: ContentDB, p_language: Dictionary, p_genre: Dictionary,
 		store.slot = "game"
 	if game_mode:
 		genre_config = content.get_genre_config(str(genre.get("id", "")))
-		game = SnakeGame.new(genre_config)
+		game = GridGame.create(str(genre.get("id", "")), genre_config)
 		game_session = GameRunnerSession.new()
 		game_session.session_started.connect(_on_game_session_started)
 		game_session.tick_received.connect(_on_game_tick_received)
@@ -203,6 +213,9 @@ func _ready() -> void:
 		starter = str(config.get("starter_code", ""))
 	var code := store.load_code() if store.exists() else starter
 	_initial_starter_code = starter
+	if is_multi_file():
+		_load_files()
+		code = str(files[current_file])
 	editor.text = code
 	editor.clear_undo_history()
 	_saved_text = code  # 最初のコードも「変更なし」から始める
@@ -240,6 +253,7 @@ func _exit_tree() -> void:
 	_close_sample_confirm_dialog()
 	if game_session != null:
 		stop_game(false, true)
+	preview.stop()
 	if _thread != null:
 		_thread.wait_to_finish()
 		_thread = null
@@ -299,6 +313,9 @@ func _shortcut_input(event: InputEvent) -> void:
 		else:
 			run_code()
 		_mark_input_handled()
+	elif key.keycode == KEY_F6 and is_multi_file():
+		open_preview()
+		_mark_input_handled()
 	elif key.keycode == KEY_F6:
 		if game_mode and is_running and not _is_one_shot_running:
 			toggle_pause_game()
@@ -348,7 +365,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	var key := event as InputEventKey
 	if key == null or not key.pressed or key.echo or key.is_command_or_control_pressed():
 		return
-	var dir_name: String = GamePanel.keycode_to_direction(key.keycode)
+	var dir_name: String = game.action_for_key(key.keycode)
 	if dir_name != "":
 		game.queue_input(dir_name)
 		get_viewport().set_input_as_handled()
@@ -451,7 +468,7 @@ func apply_freedev_config(new_config: Dictionary, challenge_id: String) -> bool:
 	freedev_project["config"] = clean
 	freedev_project["challenge_id"] = challenge_id
 	genre_config = FreeDevConfig.to_game_config(clean, _base_genre_config)
-	game.configure(genre_config)
+	(game as FreeDevGame).configure(genre_config)
 	game.reset(game_panel.get_seed_value())
 	game_panel.set_tick_ms(int(genre_config["timing"]["default_tick_ms"]))
 	game_panel.refresh("")
@@ -487,7 +504,7 @@ func run_code() -> void:
 		return
 	_start({
 		"code": editor.text,
-		"stdin": input_box.text,
+		"stdin": input_box.text if input_box != null else "",
 		"timeout": config.get("timeout", 5),
 	}, "実行中…")
 
@@ -512,7 +529,12 @@ func grade_code() -> void:
 func _start(request: Dictionary, message: String) -> void:
 	if is_running or _is_one_shot_running or practice_panel != null or quiz_panel != null:
 		return
-	request["code"] = editor.text
+	if is_multi_file():
+		request.erase("code")
+		request.erase("stdin")
+		request["files"] = files.duplicate()
+	else:
+		request["code"] = editor.text
 	save_code()
 	clear_error_line()
 	_is_one_shot_running = true
@@ -652,6 +674,8 @@ func show_error(error: Dictionary) -> void:
 		hints_shown = 0
 		answer_shown = false
 	practice_offer = {}
+	if files.has(str(error.get("file", ""))):
+		open_file(str(error["file"]))
 	if error.get("line") != null:
 		mark_error_line(int(error.get("line")))
 	_render_error()
@@ -739,6 +763,8 @@ func _render_error() -> void:
 	error_view.pop()
 	error_view.add_text("\n" + str(help.get("meaning", "")))
 	var note := _non_python_error_note(current_error, help)
+	if is_multi_file():
+		note = note.replace("Python", "JavaScript")
 	if note != "":
 		error_view.push_color(SFTheme.WARN)
 		error_view.add_text("\n" + note)
@@ -829,7 +855,7 @@ func open_practice() -> void:
 		practice_panel.queue_free()
 	practice_panel = PracticePanel.new()
 	var selected_item: Dictionary = items[count % items.size()]
-	practice_panel.setup(practice_offer, selected_item, build_highlighter(config))
+	practice_panel.setup(practice_offer, selected_item, build_highlighter(_code_config(selected_item)))
 	practice_panel.apply_font_sizes(ui_scale, code_font_size)
 	practice_panel.closed.connect(_on_practice_closed)
 	add_child(practice_panel)
@@ -870,7 +896,7 @@ func open_quiz(rng: RandomNumberGenerator = null) -> void:
 	var task_ok: bool = bool(lesson_progress.get("task_passed", false))
 	var shuffle_q: bool = int(lesson_progress.get("quiz_attempts", 0)) > 0
 	quiz_panel = QuizPanel.new()
-	quiz_panel.setup(lesson, build_highlighter(config), task_ok, shuffle_q, rng)
+	quiz_panel.setup(lesson, build_highlighter(_code_config({})), task_ok, shuffle_q, rng)
 	quiz_panel.apply_font_sizes(ui_scale, code_font_size)
 	quiz_panel.session_completed.connect(_on_quiz_session_completed)
 	quiz_panel.quiz_finished.connect(_on_quiz_closed)
@@ -941,6 +967,10 @@ static func describe_case(case: Dictionary) -> PackedStringArray:
 	if bool(case.get("hidden", false)):
 		lines.append("（このテストの答えは非公開です）")
 		return lines
+	if kind == "page":
+		for problem: String in str(case.get("actual", "")).split("\n", false):
+			lines.append("・" + problem)
+		return lines
 	if kind == "sim":
 		var req_var: Variant = case.get("require")
 		if req_var is Dictionary:
@@ -948,6 +978,14 @@ static func describe_case(case: Dictionary) -> PackedStringArray:
 			var req_parts: PackedStringArray = PackedStringArray()
 			if bool(req.get("no_collision", false)):
 				req_parts.append("衝突しないこと")
+			if bool(req.get("no_capture", false)):
+				req_parts.append("ドローンに捕まらないこと")
+			if bool(req.get("escaped", false)):
+				req_parts.append("コアを全部集めて脱出すること")
+			if req.has("min_cores"):
+				req_parts.append("コア %d 個以上" % int(req["min_cores"]))
+			if req.has("min_energy_left"):
+				req_parts.append("エネルギーを %d 以上残すこと" % int(req["min_energy_left"]))
 			if req.has("min_ticks_survived") and req.get("min_ticks_survived") != null:
 				req_parts.append("%d ティック以上生存" % int(req.get("min_ticks_survived", 0)))
 			if req.has("min_targets") and req.get("min_targets") != null:
@@ -964,12 +1002,16 @@ static func describe_case(case: Dictionary) -> PackedStringArray:
 				act_parts.append("%d ティック" % int(act.get("ticks", 0)))
 			if act.has("targets") and act.get("targets") != null:
 				act_parts.append("目標 %d 個" % int(act.get("targets", 0)))
+			if act.has("cores"):
+				act_parts.append("コア %d 個" % int(act["cores"]))
+			if act.has("energy"):
+				act_parts.append("残りエネルギー %d" % int(act["energy"]))
 			if act.has("score") and act.get("score") != null:
 				act_parts.append("スコア %d" % int(act.get("score", 0)))
 			var reason_var: Variant = act.get("end_reason")
 			var reason_str: String = str(reason_var) if reason_var != null else ""
 			var reason_label: String = (
-				str(SnakeGame.END_REASON_LABELS.get(reason_str, reason_str))
+				GridGame.describe_end_reason(reason_str)
 				if reason_str != ""
 				else "完走"
 			)
@@ -1246,8 +1288,8 @@ func _send_next_tick() -> bool:
 	if not game_session.send_tick(_tick_seq, state_dict):
 		if input_val is String and str(input_val) != "":
 			game.input_queue.push_front(str(input_val))
-			if game.input_queue.size() > SnakeGame.MAX_INPUT_QUEUE:
-				game.input_queue.resize(SnakeGame.MAX_INPUT_QUEUE)
+			if game.input_queue.size() > GridGame.MAX_INPUT_QUEUE:
+				game.input_queue.resize(GridGame.MAX_INPUT_QUEUE)
 		return false
 	_last_tick_state = state_dict
 	return true
@@ -1315,7 +1357,7 @@ func _on_game_tick_received(response: Dictionary) -> void:
 			game.end_reason = "error"
 		if game_session != null:
 			game_session.stop(false)
-		var summary: String = SnakeGame.format_state_summary(_last_tick_state)
+		var summary: String = game.summarize_state(_last_tick_state) if game != null else ""
 		if summary != "":
 			_append_game_output(summary + "\n")
 		var err_var: Variant = response.get("error")
@@ -1443,9 +1485,91 @@ func _on_game_direction_input(dir_name: String) -> void:
 		game.queue_input(dir_name)
 
 
+# --- 複数ファイル（ウェブ） ---------------------------------------------------
+
+func is_multi_file() -> bool:
+	return config.has("file_types")
+
+
+## 今のファイルの種類の設定。1ファイルの言語では言語の設定そのもの。
+func editor_config() -> Dictionary:
+	if not is_multi_file():
+		return config
+	return config["file_types"].get(current_file.get_extension(), {})
+
+
+## クイズや類似問題のコードの色分けに使う設定。code_lang（html / css / js）がなければ js。
+func _code_config(item: Dictionary) -> Dictionary:
+	if not is_multi_file():
+		return config
+	return config["file_types"].get(str(item.get("code_lang", "js")), {})
+
+
+func _load_files() -> void:
+	var starters: Dictionary = lesson.get("starter_files", config.get("starter_files", {}))
+	files = starters.duplicate()
+	files.merge(store.load_files(files.keys()), true)
+	_saved_files = files.duplicate()
+	_switching_file = true
+	for file_name: Variant in files:
+		file_tabs.add_tab(str(file_name))
+	_switching_file = false
+	current_file = str(files.keys()[0])
+	_apply_code_config(editor)
+
+
+## ファイルを切り替える。カーソルの位置はファイルごとに覚える。
+func open_file(file_name: String) -> void:
+	if _switching_file or not files.has(file_name) or file_name == current_file:
+		return
+	_switching_file = true
+	clear_error_line()
+	_caret_by_file[current_file] = Vector2i(editor.get_caret_column(), editor.get_caret_line())
+	current_file = file_name
+	_apply_code_config(editor)
+	editor.text = str(files[file_name])
+	editor.clear_undo_history()
+	var caret: Vector2i = _caret_by_file.get(file_name, Vector2i.ZERO)
+	editor.set_caret_line(caret.y)
+	editor.set_caret_column(caret.x)
+	file_tabs.current_tab = files.keys().find(file_name)
+	_switching_file = false
+	_update_caret_label()
+
+
+func _refresh_tab_titles() -> void:
+	if file_tabs == null:
+		return
+	for i: int in range(file_tabs.tab_count):
+		var file_name: String = str(files.keys()[i])
+		file_tabs.set_tab_title(i, ("● " if files[file_name] != _saved_files.get(file_name) else "") + file_name)
+
+
+## 保存して、既定のブラウザーで開く。2回目からは、開いたページを読み込み直すと新しくなる。
+func open_preview() -> void:
+	if not is_multi_file() or not files.has("index.html") or not save_code():
+		return
+	var first: bool = not preview.is_running()
+	var folder: String = ProjectSettings.globalize_path("user://preview").path_join(
+		str(lesson.get("id", "free")).validate_filename())
+	if not preview.update(files, folder):
+		status_label.text = "▲ " + preview.last_error
+		return
+	status_label.text = "ブラウザーで開きました。直した後は、もう一度押すと新しいページを開きます" if first else "新しい内容で開きました"
+	if DisplayServer.get_name() != "headless":
+		OS.shell_open(preview.url)
+
+
 # --- 保存 -------------------------------------------------------------------
 
 func save_code() -> bool:
+	if is_multi_file():
+		if not store.save_files(files):
+			status_label.text = "保存できませんでした：" + store.last_error
+			return false
+		_saved_files = files.duplicate()
+		_refresh_dirty()
+		return true
 	if store.save_code(editor.text):
 		_saved_text = editor.text
 		_refresh_dirty()
@@ -1455,7 +1579,8 @@ func save_code() -> bool:
 
 
 func _refresh_dirty() -> void:
-	is_dirty = editor.text != _saved_text
+	is_dirty = files != _saved_files if is_multi_file() else editor.text != _saved_text
+	_refresh_tab_titles()
 	save_label.text = "● 未保存" if is_dirty else "✓ 保存済み"
 	save_label.add_theme_color_override("font_color", SFTheme.WARN if is_dirty else SFTheme.MUTED)
 
@@ -1474,10 +1599,11 @@ func current_word_prefix() -> String:
 
 ## prefix で始まる補完候補。[{text, kind}] をキーワード → 組み込み → モジュール → コード中の名前の順で返す。
 func completion_candidates(prefix: String) -> Array[Dictionary]:
+	var cfg: Dictionary = editor_config()
 	var groups := [
-		[config.get("keywords", []) + config.get("soft_keywords", []), CodeEdit.KIND_PLAIN_TEXT],
-		[config.get("builtins", []), CodeEdit.KIND_FUNCTION],
-		[config.get("modules", []), CodeEdit.KIND_CLASS],
+		[cfg.get("keywords", []) + cfg.get("soft_keywords", []), CodeEdit.KIND_PLAIN_TEXT],
+		[cfg.get("builtins", []), CodeEdit.KIND_FUNCTION],
+		[cfg.get("modules", []), CodeEdit.KIND_CLASS],
 		[_identifiers_in_code(), CodeEdit.KIND_VARIABLE],
 	]
 	var seen := {}
@@ -1512,6 +1638,10 @@ func _on_completion_requested() -> void:
 
 
 func _on_text_changed() -> void:
+	if _switching_file:
+		return
+	if is_multi_file():
+		files[current_file] = editor.text
 	_refresh_dirty()
 	clear_error_line()
 	if current_word_prefix().length() >= MIN_COMPLETION_CHARS:
@@ -1575,6 +1705,10 @@ func _build_ui() -> void:
 	else:
 		run_button = _button("実行（F5）", run_code)
 		bar.add_child(run_button)
+		if is_multi_file():
+			run_button.tooltip_text = "ファイルの誤りを調べ、console.log の結果を出します"
+			preview_button = _button("ブラウザーで見る（F6）", open_preview)
+			bar.add_child(preview_button)
 	if has_lesson():
 		grade_button = _button("採点", grade_code)
 		bar.add_child(grade_button)
@@ -1612,7 +1746,19 @@ func _build_ui() -> void:
 	editor = _build_editor()
 	editor.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	editor.size_flags_stretch_ratio = 1.4 if (game_mode and has_lesson()) else (1.3 if game_mode else 1.6)
-	split.add_child(editor)
+	if is_multi_file():
+		var editor_box := VBoxContainer.new()
+		editor_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		editor_box.size_flags_stretch_ratio = editor.size_flags_stretch_ratio
+		file_tabs = TabBar.new()
+		file_tabs.focus_mode = Control.FOCUS_ALL
+		file_tabs.tab_changed.connect(func(index: int) -> void: open_file(str(files.keys()[index])))
+		editor_box.add_child(file_tabs)
+		editor.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		editor_box.add_child(editor)
+		split.add_child(editor_box)
+	else:
+		split.add_child(editor)
 
 	# 文字を大きくしたり窓を小さくしたりしても、画面の下が切れずにスクロールで見られるようにする
 	var side_scroll := ScrollContainer.new()
@@ -1634,14 +1780,14 @@ func _build_ui() -> void:
 		game_panel.seed_changed.connect(_on_game_seed_changed)
 		game_panel.direction_input.connect(_on_game_direction_input)
 		side.add_child(game_panel)
-	else:
+	elif not is_multi_file():
 		side.add_child(_caption("入力（input() が上から1行ずつ読みます）"))
 		input_box = TextEdit.new()
 		input_box.custom_minimum_size = Vector2(0, 72)
 		input_box.add_theme_font_override("font", SFTheme.code_font())
 		side.add_child(input_box)
 
-	side.add_child(_caption("出力・ログ" if game_mode else "実行結果"))
+	side.add_child(_caption("出力・ログ" if game_mode else ("console.log の結果" if is_multi_file() else "実行結果")))
 	output_box = TextEdit.new()
 	output_box.editable = false
 	output_box.custom_minimum_size = Vector2(0, 56 if (game_mode and has_lesson()) else (72 if game_mode else 0))
@@ -1676,7 +1822,8 @@ func _build_ui() -> void:
 	var status_hint: String = (
 		"F5: 開始・F6: 一時停止・Shift+F5: 停止・Ctrl+S: 保存・F1: 操作一覧"
 		if game_mode
-		else "F5: 実行・Ctrl+S: 保存・Ctrl+Space: 補完・F1: 操作一覧"
+		else ("F5: 実行・F6: ブラウザーで見る・Ctrl+S: 保存・Ctrl+Space: 補完・F1: 操作一覧" if is_multi_file()
+		else "F5: 実行・Ctrl+S: 保存・Ctrl+Space: 補完・F1: 操作一覧")
 	)
 	status_label = _caption(status_hint)
 	status_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1832,25 +1979,36 @@ func _build_editor() -> CodeEdit:
 	code_edit.highlight_current_line = true
 	code_edit.highlight_all_occurrences = true
 	code_edit.indent_automatic = true
-	code_edit.indent_use_spaces = bool(config.get("indent_use_spaces", true))
-	code_edit.indent_size = int(config.get("indent_size", 4))
-	code_edit.indent_automatic_prefixes = PackedStringArray(config.get("indent_prefixes", []))
+	_apply_code_config(code_edit)
+	code_edit.code_completion_requested.connect(_on_completion_requested)
+	code_edit.text_changed.connect(_on_text_changed)
+	code_edit.caret_changed.connect(_update_caret_label)
+	return code_edit
+
+
+## 色分け・字下げ・補完の単位を、今のファイルの種類に合わせる。
+func _apply_code_config(code_edit: CodeEdit) -> void:
+	var cfg: Dictionary = editor_config()
+	var word_chars: String = str(cfg.get("word_chars", "A-Za-z0-9_"))
+	_word_before_caret = RegEx.create_from_string("[A-Za-z_][%s]*$" % word_chars)
+	_identifier = RegEx.create_from_string("[A-Za-z_][%s]*" % word_chars)
+	code_edit.indent_use_spaces = bool(cfg.get("indent_use_spaces", true))
+	code_edit.indent_size = int(cfg.get("indent_size", 4))
+	code_edit.indent_automatic_prefixes = PackedStringArray(cfg.get("indent_prefixes", []))
 	code_edit.auto_brace_completion_enabled = true
 	code_edit.auto_brace_completion_highlight_matching = true
 	code_edit.code_completion_enabled = true
 
 	code_edit.clear_comment_delimiters()
-	for start in config.get("comments", []):
-		code_edit.add_comment_delimiter(str(start), "", true)
+	for comment: Variant in cfg.get("comments", []):
+		if comment is Dictionary:
+			code_edit.add_comment_delimiter(str(comment["start"]), str(comment["end"]), false)
+		else:
+			code_edit.add_comment_delimiter(str(comment), "", true)
 	code_edit.clear_string_delimiters()
-	for region in config.get("strings", []):
+	for region in cfg.get("strings", []):
 		code_edit.add_string_delimiter(str(region.start), str(region.end), bool(region.get("line_only", false)))
-	code_edit.syntax_highlighter = build_highlighter(config)
-
-	code_edit.code_completion_requested.connect(_on_completion_requested)
-	code_edit.text_changed.connect(_on_text_changed)
-	code_edit.caret_changed.connect(_update_caret_label)
-	return code_edit
+	code_edit.syntax_highlighter = build_highlighter(cfg)
 
 
 static func build_highlighter(cfg: Dictionary) -> CodeHighlighter:
@@ -1864,8 +2022,11 @@ static func build_highlighter(cfg: Dictionary) -> CodeHighlighter:
 	for word in cfg.get("builtins", []):
 		if not highlighter.has_keyword_color(str(word)):
 			highlighter.add_keyword_color(str(word), SFTheme.CODE_BUILTIN)
-	for start in cfg.get("comments", []):
-		highlighter.add_color_region(str(start), "", SFTheme.CODE_COMMENT, true)
+	for comment: Variant in cfg.get("comments", []):
+		if comment is Dictionary:
+			highlighter.add_color_region(str(comment["start"]), str(comment["end"]), SFTheme.CODE_COMMENT, false)
+		else:
+			highlighter.add_color_region(str(comment), "", SFTheme.CODE_COMMENT, true)
 	for region in cfg.get("strings", []):
 		highlighter.add_color_region(str(region.start), str(region.end), SFTheme.CODE_STRING,
 			bool(region.get("line_only", false)))

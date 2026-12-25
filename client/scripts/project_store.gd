@@ -54,6 +54,29 @@ func load_code() -> String:
 	return FileAccess.get_file_as_string(get_path())
 
 
+## 複数のファイルをまとめて読む。保存していないファイルは結果に入らない。
+func load_files(names: Array) -> Dictionary:
+	var result: Dictionary = {}
+	for name_var: Variant in names:
+		var path: String = get_path().get_base_dir().path_join(str(name_var))
+		if is_valid() and is_safe_name(str(name_var)) and FileAccess.file_exists(path):
+			result[str(name_var)] = FileAccess.get_file_as_string(path)
+	return result
+
+
+## 複数のファイルをまとめて保存する。
+func save_files(files: Dictionary) -> bool:
+	var main_name: String = file_name
+	var ok: bool = true
+	for name_var: Variant in files:
+		file_name = str(name_var)
+		ok = save_code(str(files[name_var]))
+		if not ok:
+			break
+	file_name = main_name
+	return ok
+
+
 func save_code(text: String) -> bool:
 	last_error = ""
 	if not is_valid():

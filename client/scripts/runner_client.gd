@@ -1,6 +1,7 @@
 class_name RunnerClient
 extends RefCounted
-## 実行ランナー（runners/python/runner.py）を別プロセスで起動して、プレイヤーのコードを動かす。
+## 実行ランナー（runners/python/runner.py か runners/web/runner.py）を別プロセスで起動して、プレイヤーのコードを動かす。
+## 依頼に "files" があればウェブ用を使う。
 ##
 ## 依頼と結果はファイルで受け渡す（標準入出力の文字コードが OS によって違うため）。
 ## run() は実行が終わるまで待つので、画面からは Thread の中で呼ぶ。
@@ -73,7 +74,7 @@ func run(request: Dictionary) -> Dictionary:
 	file.close()
 
 	var args := PackedStringArray([
-		"-I", "-X", "utf8", runner_dir.path_join("python/runner.py"),
+		"-I", "-X", "utf8", runner_dir.path_join("web/runner.py" if request.has("files") else "python/runner.py"),
 		"--request-file", request_path, "--response-file", response_path,
 	])
 	var output: Array = []

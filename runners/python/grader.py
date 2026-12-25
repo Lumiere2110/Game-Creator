@@ -13,6 +13,7 @@ Godot（RunnerClient）も教材の検証ツール（tools/validate）もこの�
     クラスを呼ぶ  ：{"name": "...", "class": "Board", "init_args": "10, 8, []",
                      "method": "is_inside", "args": "(9, 7)", "expect": "True"}
     通し実行(sim) ：{"name": "...", "sim": {"seed": 7, "ticks": 180, "require": {"no_collision": true, "min_targets": 4}}}
+                    sim に "genre": "scout" を書くとセクター探索で動かす（書かなければスネーク系）
 
 - 採点では input() のメッセージと入力した文字は出力に含めない。
 - 出力は、各行の末尾の空白と、最後の空行を無視して比べる。
@@ -30,6 +31,7 @@ _THIS_DIR = str(Path(__file__).resolve().parent)
 if _THIS_DIR not in sys.path:
     sys.path.insert(0, _THIS_DIR)
 
+import scout_sim  # noqa: E402
 import snake_sim  # noqa: E402
 
 CASE_KEYS = {
@@ -95,7 +97,12 @@ def _check_sim_spec(sim: object, where: str, problems: list) -> None:
     if not isinstance(sim, dict):
         problems.append(f"{where} の sim が辞書ではありません")
         return
-    unknown = sorted(set(sim) - SIM_KEYS)
+    genre = sim.get("genre", "snake")
+    if genre not in ("snake", "scout"):
+        problems.append(f"{where} の sim.genre が正しくありません: {genre!r}")
+        return
+    allowed = SIM_KEYS | {"genre"} if genre == "snake" else (SIM_KEYS - {"targets"}) | {"genre", "rolls"}
+    unknown = sorted(set(sim) - allowed)
     if unknown:
         problems.append(f"{where} の sim に知らない項目があります: {unknown}")
 
@@ -112,6 +119,10 @@ def _check_sim_spec(sim: object, where: str, problems: list) -> None:
         problems.append(f"{where} の sim.tick_timeout は 0 より大きく 1 秒以下にしてください")
     if "timeout" in sim and (not _is_number(sim["timeout"]) or not 0 < sim["timeout"] <= SIM_MAX_TOTAL_TIMEOUT):
         problems.append(f"{where} の sim.timeout は 0 より大きく {SIM_MAX_TOTAL_TIMEOUT:g} 秒以下にしてください")
+
+    if genre == "scout":
+        problems += [f"{where} の sim：{problem}" for problem in scout_sim.check_spec(sim)]
+        return
 
     if "board" in sim:
         board = sim["board"]
@@ -315,22 +326,30 @@ def _grade_sim_case(
     hidden = bool(case.get("hidden", False))
     sim_spec = case["sim"]
     require_spec = sim_spec["require"]
-    cfg = genre_config if isinstance(genre_config, dict) else snake_sim.load_genre_config()
+    is_scout = sim_spec.get("genre") == "scout"
+    if is_scout:
+        cfg = scout_sim.load_genre_config()
+    else:
+        cfg = genre_config if isinstance(genre_config, dict) else snake_sim.load_genre_config()
     timing = cfg.get("timing") if isinstance(cfg.get("timing"), dict) else {}
     entry_name = str(cfg.get("entry_function", "update"))
     raw_actions = cfg.get("actions")
     actions = list(raw_actions) if isinstance(raw_actions, list) and raw_actions else list(snake_sim.DIRECTIONS)
 
-    sim = snake_sim.SnakeSim(
-        config=cfg,
-        board=sim_spec.get("board"),
-        rules=sim_spec.get("rules"),
-        targets=sim_spec.get("targets"),
-        seed=sim_spec.get("seed"),
-    )
+    if is_scout:
+        sim = scout_sim.ScoutSim(cfg, board=sim_spec.get("board"), rules=sim_spec.get("rules"),
+                                 rolls=sim_spec.get("rolls"), seed=sim_spec.get("seed"))
+    else:
+        sim = snake_sim.SnakeSim(
+            config=cfg,
+            board=sim_spec.get("board"),
+            rules=sim_spec.get("rules"),
+            targets=sim_spec.get("targets"),
+            seed=sim_spec.get("seed"),
+        )
 
     def make_entry(error: dict | None, stdout_text: str) -> dict:
-        actual = {
+        actual = sim.result() if is_scout else {
             "ticks": sim.tick,
             "score": sim.score,
             "targets": sim.targets_collected,
@@ -340,7 +359,7 @@ def _grade_sim_case(
             "name": case["name"],
             "hidden": hidden,
             "kind": "sim",
-            "passed": error is None and _meets_sim_require(actual, require_spec),
+            "passed": error is None and (scout_sim.meets if is_scout else _meets_sim_require)(actual, require_spec),
             "error": error,
             "require": {} if hidden else dict(require_spec),
             "actual": actual,

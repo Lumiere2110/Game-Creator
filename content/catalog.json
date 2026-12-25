@@ -25,6 +25,13 @@
       "status": "in_development"
     },
     {
+      "id": "scout",
+      "name": "セクター探索（タクティカル・スカウト）",
+      "description": "エネルギーを管理しながらコアを集め、監視ドローンを避けて脱出する。",
+      "languages": ["python"],
+      "status": "in_development"
+    },
+    {
       "id": "website",
       "name": "ウェブサイト制作",
       "description": "自分だけのウェブサイトを完成させる。",
