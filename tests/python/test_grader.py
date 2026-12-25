@@ -216,6 +216,24 @@ class CallCaseTest(unittest.TestCase):
         self.assertEqual(result["cases"][0]["error"]["name"], "Timeout")
 
 
+class KeepArgsTest(unittest.TestCase):
+    CASE = {"name": "元を変えない", "call": "without_tail", "args": "[1, 2, 3]", "expect": "[1, 2]", "keep_args": True}
+
+    def test_changed_argument_is_wrong_even_if_result_is_right(self):
+        changing = "def without_tail(body):\n    body.pop()\n    return body[:]\n"
+        result = grade(changing, [self.CASE])
+        self.assertFalse(result["passed"])
+        self.assertEqual(result["cases"][0]["error"]["name"], "ArgumentChanged")
+        self.assertTrue(grade(changing, [{k: v for k, v in self.CASE.items() if k != "keep_args"}])["passed"])
+
+    def test_unchanged_argument_passes(self):
+        self.assertTrue(grade("def without_tail(body):\n    return body[:-1]\n", [self.CASE])["passed"])
+
+    def test_rejects_wrong_use(self):
+        self.assertTrue(runner.grader.check_cases([dict(self.CASE, keep_args="yes")]))
+        self.assertTrue(runner.grader.check_cases([{"name": "x", "stdout": "", "keep_args": True}]))
+
+
 class ExpectInCaseTest(unittest.TestCase):
     CASES = [
         {"name": "斜め移動", "call": "choose", "args": "1", "expect_in": "('up', 'left')"},

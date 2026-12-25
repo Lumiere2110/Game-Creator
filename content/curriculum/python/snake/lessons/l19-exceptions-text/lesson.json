@@ -27,12 +27,14 @@
       {"name": "数が3つ", "call": "parse_coord", "args": "'1,2,3', 10, 8", "expect": "None"},
       {"name": "盤面の外（大きすぎる）", "call": "parse_coord", "args": "'10,2', 10, 8", "expect": "None"},
       {"name": "盤面の外（負の数）", "call": "parse_coord", "args": "'-1,2', 10, 8", "expect": "None"},
+      {"name": "盤面の外（下にはみ出す）", "call": "parse_coord", "args": "'2,8', 10, 8", "expect": "None"},
+      {"name": "盤面の外（上にはみ出す）", "call": "parse_coord", "args": "'2,-1', 10, 8", "expect": "None"},
       {"name": "空の文字列", "call": "parse_coord", "args": "'', 10, 8", "expect": "None"},
       {"name": "端のマス", "call": "parse_coord", "args": "'9,7', 10, 8", "expect": "(9, 7)", "hidden": true}
     ],
     "wrong_solutions": [
       {"file": "wrong_no_try.py", "why": "整数として読めない文字列で ValueError になり、そこで止まる", "fails": ["数ではない文字", "小数の文字列"]},
-      {"file": "wrong_no_bounds.py", "why": "盤面の外かどうかを確かめていない", "fails": ["盤面の外（大きすぎる）", "盤面の外（負の数）"]},
+      {"file": "wrong_no_bounds.py", "why": "盤面の外かどうかを確かめていない", "fails": ["盤面の外（大きすぎる）", "盤面の外（負の数）", "盤面の外（下にはみ出す）", "盤面の外（上にはみ出す）"]},
       {"file": "wrong_no_len_check.py", "why": "分けた数を確かめないと、1つのときは IndexError、3つのときは余りを見逃す", "fails": ["数が1つだけ", "数が3つ"]},
       {"file": "wrong_return_list.py", "why": "タプルではなくリストを返している", "fails": ["ふつうの座標", "空白の入った座標", "端のマス"]}
     ]

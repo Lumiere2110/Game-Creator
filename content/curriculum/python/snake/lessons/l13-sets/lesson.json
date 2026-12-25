@@ -7,7 +7,7 @@
     {"type": "text", "body": "集合（set）は、同じ値を1つしか持たないデータ構造です。{値, 値, ...} と書くか、set(リスト) で作ります。重複は自動で1つにまとまり、順番はありません。要素を足すには add() を使います。"},
     {"type": "code", "code": "cells = set([(1, 2), (3, 4), (1, 2)])\nprint(len(cells))\ncells.add((5, 6))\nprint((5, 6) in cells)\nprint(cells == {(5, 6), (3, 4), (1, 2)})\n", "output": "2\nTrue\nTrue\n"},
     {"type": "text", "body": "空の集合は set() と書きます。{} は空の「辞書」になるので注意しましょう。"},
-    {"type": "code", "code": "print(type(set()).__name__)\nprint(type({}).__name__)\n", "output": "set\ndict\n"},
+    {"type": "code", "code": "print(type(set()))\nprint(type({}))\n", "output": "<class 'set'>\n<class 'dict'>\n"},
     {"type": "text", "body": "2つの集合を合わせるには |（和集合）を使います。両方にあるものは &（積集合）、左だけにあるものは -（差集合）です。どれも新しい集合を作り、元の集合は変わりません。"},
     {"type": "code", "code": "body = {(5, 5), (4, 5)}\nobstacles = {(4, 5), (7, 1)}\nprint(len(body | obstacles))\nprint(body & obstacles)\nprint(body - obstacles)\n", "output": "3\n{(4, 5)}\n{(5, 5)}\n"},
     {"type": "text", "body": "「含まれているか」を調べる in は、リストだと先頭から順に比べるので、要素が増えるほど時間がかかります。集合は値からしまう場所を計算して探すため、要素が増えても平均ではほぼ同じ時間で済みます。何度も in を使うなら集合が向いています。"},

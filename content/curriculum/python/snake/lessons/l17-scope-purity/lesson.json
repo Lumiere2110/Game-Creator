@@ -12,7 +12,7 @@
     {"type": "text", "body": "関数の中で代入した変数は、その関数の中だけのもの（ローカル変数）です。関数の外にある変数は読むだけなら使えますが、関数の中のどこかで同じ名前に代入すると、その名前は関数全体でローカル変数になります。そのため、代入する前に読もうとすると UnboundLocalError になります。"},
     {"type": "code", "code": "count = 0\n\ndef tick():\n    count = count + 1\n    return count\n\ntick()\n", "error": "UnboundLocalError", "error_line": 4},
     {"type": "text", "body": "外の変数を書き換える代わりに、引数で受け取り、新しい値を return しましょう。DIRECTIONS のように書き換えない値は、大文字の名前にして関数の外に置くのが習慣です。"},
-    {"type": "text", "body": "新しいリストを作るときは、リスト内包表記も便利です。[式 for 変数 in 並び if 条件] と書くと、条件に合うものだけから新しいリストを作れます。元のリストは変わりません。"},
+    {"type": "text", "body": "新しいリストを作るときは、リスト内包表記も便利です。[式 for 変数 in 並び if 条件] と書くと、条件に合うものだけから新しいリストを作れます。if 条件 を省くと、すべての要素を使います。タプルの並びなら、for x, y in 並び のように2つの変数で受け取れます。元のリストは変わりません。"},
     {"type": "code", "code": "cells = [(5, 5), (4, 5), (3, 2)]\nprint([x for x, y in cells])\nprint([pos for pos in cells if pos[1] == 5])\n", "output": "[5, 4, 3]\n[(5, 5), (4, 5)]\n"}
   ],
   "task": {
@@ -20,16 +20,17 @@
     "starter": "starter.py",
     "solution": "solution.py",
     "tests": [
-      {"name": "2つの向きの先読みが混ざらない", "call": "simulate_candidates", "args": "[(5, 5), (4, 5), (3, 5)], ['up', 'right'], (9, 9)", "expect": "{'up': [(5, 4), (5, 5), (4, 5)], 'right': [(6, 5), (5, 5), (4, 5)]}"},
-      {"name": "目標に当たる向きだけ伸びる", "call": "simulate_candidates", "args": "[(5, 5), (4, 5), (3, 5)], ['up', 'down'], (5, 4)", "expect": "{'up': [(5, 4), (5, 5), (4, 5), (3, 5)], 'down': [(5, 6), (5, 5), (4, 5)]}"},
-      {"name": "向きが1つもない", "call": "simulate_candidates", "args": "[(2, 3)], [], (5, 5)", "expect": "{}"},
-      {"name": "長さ1の体", "call": "simulate_candidates", "args": "[(2, 3)], ['left', 'down'], (9, 9)", "expect": "{'left': [(1, 3)], 'down': [(2, 4)]}"},
-      {"name": "4方向すべての先読み", "call": "simulate_candidates", "args": "[(6, 4), (5, 4)], ['up', 'down', 'left', 'right'], (7, 4)", "expect": "{'up': [(6, 3), (6, 4)], 'down': [(6, 5), (6, 4)], 'left': [(5, 4), (6, 4)], 'right': [(7, 4), (6, 4), (5, 4)]}", "hidden": true}
+      {"name": "2つの向きの先読みが混ざらない", "call": "simulate_candidates", "keep_args": true, "args": "[(5, 5), (4, 5), (3, 5)], ['up', 'right'], (9, 9)", "expect": "{'up': [(5, 4), (5, 5), (4, 5)], 'right': [(6, 5), (5, 5), (4, 5)]}"},
+      {"name": "目標に当たる向きだけ伸びる", "call": "simulate_candidates", "keep_args": true, "args": "[(5, 5), (4, 5), (3, 5)], ['up', 'down'], (5, 4)", "expect": "{'up': [(5, 4), (5, 5), (4, 5), (3, 5)], 'down': [(5, 6), (5, 5), (4, 5)]}"},
+      {"name": "向きが1つもない", "call": "simulate_candidates", "keep_args": true, "args": "[(2, 3)], [], (5, 5)", "expect": "{}"},
+      {"name": "長さ1の体", "call": "simulate_candidates", "keep_args": true, "args": "[(2, 3)], ['left', 'down'], (9, 9)", "expect": "{'left': [(1, 3)], 'down': [(2, 4)]}"},
+      {"name": "4方向すべての先読み", "call": "simulate_candidates", "keep_args": true, "args": "[(6, 4), (5, 4)], ['up', 'down', 'left', 'right'], (7, 4)", "expect": "{'up': [(6, 3), (6, 4)], 'down': [(6, 5), (6, 4)], 'left': [(5, 4), (6, 4)], 'right': [(7, 4), (6, 4), (5, 4)]}", "hidden": true}
     ],
     "wrong_solutions": [
       {"file": "wrong_mutate_body.py", "why": "new_body = body はコピーではないので、どの向きの結果も同じリストになってしまう", "fails": ["2つの向きの先読みが混ざらない", "目標に当たる向きだけ伸びる", "長さ1の体", "4方向すべての先読み"]},
       {"file": "wrong_ignore_growth.py", "why": "目標に当たったときも尻尾を取り除いている", "fails": ["目標に当たる向きだけ伸びる", "4方向すべての先読み"]},
-      {"file": "wrong_unbound_local.py", "why": "関数の外の変数と同じ名前に代入すると、代入の前には読めず UnboundLocalError になる", "fails": ["2つの向きの先読みが混ざらない", "目標に当たる向きだけ伸びる", "向きが1つもない", "長さ1の体", "4方向すべての先読み"]}
+      {"file": "wrong_unbound_local.py", "why": "関数の外の変数と同じ名前に代入すると、代入の前には読めず UnboundLocalError になる", "fails": ["2つの向きの先読みが混ざらない", "目標に当たる向きだけ伸びる", "向きが1つもない", "長さ1の体", "4方向すべての先読み"]},
+      {"file": "wrong_pop_original.py", "why": "戻り値は正しくても、元の body から尻尾を取り除いてしまっている", "fails": ["2つの向きの先読みが混ざらない", "目標に当たる向きだけ伸びる", "向きが1つもない", "長さ1の体", "4方向すべての先読み"]}
     ]
   },
   "quiz": [

@@ -33,7 +33,7 @@ class Board:
         return pos not in self.obstacles and pos not in blocked
 
     def explore(self, start, blocked):
-        """start から行けるマスと、そこまでの手数を辞書で返す。"""
+        # start から行けるマスと、そこまでの手数を辞書で返す。
         distances = {start: 0}
         queue = deque([start])
         while queue:

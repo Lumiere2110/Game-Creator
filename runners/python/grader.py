@@ -8,6 +8,7 @@ Godot（RunnerClient）も教材の検証ツール（tools/validate）もこの�
 
     出力を比べる  ：{"name": "...", "stdin": "20\\n15\\n", "stdout": "マスの数: 300\\n"}
     関数を呼ぶ    ：{"name": "...", "call": "next_position", "args": "5, 5, 'up'", "expect": "(5, 4)"}
+    引数の保護  ：call か class に "keep_args": true を足すと、渡した引数を書き換えたら不正解にする
     候補のいずれか：{"name": "...", "call": "update", "args": "...", "expect_in": "('up', 'left')"}
     クラスを呼ぶ  ：{"name": "...", "class": "Board", "init_args": "10, 8, []",
                      "method": "is_inside", "args": "(9, 7)", "expect": "True"}
@@ -33,7 +34,7 @@ import snake_sim  # noqa: E402
 
 CASE_KEYS = {
     "name", "stdin", "stdout", "call", "class", "init_args", "method",
-    "args", "expect", "expect_in", "sim", "hidden",
+    "args", "expect", "expect_in", "keep_args", "sim", "hidden",
 }
 SIM_KEYS = {
     "seed", "ticks", "board", "rules", "targets", "inputs", "require",
@@ -235,13 +236,13 @@ def check_cases(cases: object) -> list:
         if has_stdout:
             if not isinstance(case["stdout"], str):
                 problems.append(f"{where} の stdout が文字列ではありません")
-            extra = sorted(set(case) & {"args", "init_args", "method", "expect", "expect_in"})
+            extra = sorted(set(case) & {"args", "init_args", "method", "expect", "expect_in", "keep_args"})
             if extra:
                 problems.append(f"{where} の stdout テストには使えない項目があります: {extra}")
             continue
 
         if has_sim:
-            extra = sorted(set(case) & {"stdin", "args", "init_args", "method", "expect", "expect_in"})
+            extra = sorted(set(case) & {"stdin", "args", "init_args", "method", "expect", "expect_in", "keep_args"})
             if extra:
                 problems.append(f"{where} の sim テストには使えない項目があります: {extra}")
             _check_sim_spec(case["sim"], where, problems)
@@ -265,6 +266,8 @@ def check_cases(cases: object) -> list:
         args = case.get("args", "")
         if not isinstance(args, str) or (args.strip() and not _is_literal(f"({args},)")):
             problems.append(f"{where} の args を Python の値として読めません")
+        if not isinstance(case.get("keep_args", False), bool):
+            problems.append(f"{where} の keep_args は true か false にしてください")
         has_expect = "expect" in case
         has_expect_in = "expect_in" in case
         if has_expect == has_expect_in:
@@ -480,11 +483,11 @@ def grade(
         is_class = "class" in case
         is_call = ("call" in case) or is_class
         if is_class:
-            check_keys = ("class", "init_args", "method", "args", "expect", "expect_in")
+            check_keys = ("class", "init_args", "method", "args", "expect", "expect_in", "keep_args")
             checks = [{k: case[k] for k in check_keys if k in case}]
             call_label = f"{case['class']}({case.get('init_args', '')}).{case['method']}({case.get('args', '')})"
         elif is_call:
-            check_keys = ("call", "args", "expect", "expect_in")
+            check_keys = ("call", "args", "expect", "expect_in", "keep_args")
             checks = [{k: case[k] for k in check_keys if k in case}]
             call_label = f"{case['call']}({case.get('args', '')})"
         else:
