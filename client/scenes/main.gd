@@ -784,6 +784,7 @@ func show_message(title: String, detail: String) -> void:
 ## 起動時チェックで問題があったときの原因別トラブル案内画面。
 func show_startup_error(report: Dictionary) -> void:
 	var column: VBoxContainer = _begin_screen("startup_error", 640)
+	print("起動の準備ができませんでした\n", str(report.get("diagnostics", "")))  # 配布前の自動確認がログから探す
 	copy_diagnostics_button = null
 	column.add_child(_label("▲ 起動の準備ができませんでした", 28, SFTheme.WARN))
 	column.add_child(_label("下の確認ポイントを見直してから、もう一度起動してください。", 16, SFTheme.MUTED))
