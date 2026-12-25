@@ -148,6 +148,61 @@ class SessionNormalTest(unittest.TestCase):
             self.assertLess(init["elapsed_ms"], 500)
 
 
+class SessionDroneTest(unittest.TestCase):
+    """自由開発モードの state と update_drone(state, drone)。"""
+
+    DRONES = [
+        {"id": "drone_1", "pos": [4, 4], "dir": "right", "behavior": "patrol_h"},
+        {"id": "drone_2", "pos": [6, 6], "dir": "left", "behavior": "custom"},
+    ]
+
+    def run_tick(self, code: str, **options) -> dict:
+        with runner.GameSession(init_timeout=2.0, tick_timeout=1.0, **options) as session:
+            init = session.start(code=code)
+            self.assertTrue(init["ok"], init)
+            return session.tick(0, sample_state(
+                targets=[[14, 7], [3, 3]], bonus=[1, 2], drones=self.DRONES, wall_mode="wrap"))
+
+    def test_extended_state_and_custom_drone(self):
+        result = self.run_tick(
+            "def update(state):\n"
+            "    assert state['targets'] == [(14, 7), (3, 3)]\n"
+            "    assert state['bonus'] == (1, 2)\n"
+            "    assert state['drones'][0]['pos'] == (4, 4)\n"
+            "    state['drones'].clear()\n"
+            "    return 'up'\n"
+            "def update_drone(state, drone):\n"
+            "    assert len(state['drones']) == 2, 'update の書き換えが見えてはいけない'\n"
+            "    assert drone['id'] == 'drone_2' and drone['pos'] == (6, 6)\n"
+            "    return 'down'\n"
+        )
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["action"], "up")
+        self.assertEqual(result["drone_actions"], {"drone_2": "down"})
+
+    def test_drone_function_errors(self):
+        base = "def update(state):\n    return 'up'\n"
+        cases = [
+            (base, "MissingFunction"),
+            (base + "def update_drone(state, drone):\n    return 'north'\n", "InvalidAction"),
+            (base + "def update_drone(state, drone):\n    return 1 // 0\n", "ZeroDivisionError"),
+            (base + "def update_drone(state, drone):\n    open('x', 'w')\n", "SandboxError"),
+            (base + "def update_drone(state, drone):\n    while True:\n        pass\n", "Timeout"),
+        ]
+        for code, name in cases:
+            with self.subTest(name=name):
+                result = self.run_tick(code)
+                self.assertFalse(result["ok"], result)
+                self.assertEqual(result["error"]["name"], name, result)
+
+    def test_without_custom_drone_function_is_not_called(self):
+        with runner.GameSession(init_timeout=2.0, tick_timeout=1.0) as session:
+            session.start(code="def update(state):\n    return 'up'\n")
+            result = session.tick(0, sample_state(drones=self.DRONES[:1]))
+        self.assertTrue(result["ok"], result)
+        self.assertNotIn("drone_actions", result)
+
+
 class SessionErrorTest(unittest.TestCase):
     def test_init_syntax_error_and_worker_exits(self):
         with runner.GameSession(init_timeout=2.0, tick_timeout=1.0) as session:

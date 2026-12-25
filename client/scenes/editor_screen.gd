@@ -24,6 +24,13 @@ const ERROR_LINE_COLOR := Color(1.0, 0.36, 0.48, 0.22)
 ## この文字数以上の単語を打つと補完の候補を出す。
 const MIN_COMPLETION_CHARS := 2
 const MAX_GAME_OUTPUT_CHARS := 20000
+const AUTOSAVE_SEC := 30.0
+const DRONE_TEMPLATE := """
+
+def update_drone(state, drone):
+    # 自作コードのドローンが次に進む向きを返します。今の位置は drone["pos"] です。
+    return drone["dir"]
+"""
 
 var language: Dictionary = {}
 var genre: Dictionary = {}
@@ -102,6 +109,12 @@ var _saved_button_disabled: Array[bool] = []
 var _saved_text := ""
 var _thread: Thread
 var _is_one_shot_running: bool = false
+## 自由開発モードで開いている作品（それ以外では null / 空）。
+var freedev_projects: FreeDevStore = null
+var freedev_project: Dictionary = {}
+var freedev_panel: FreeDevOverlay = null
+var _base_genre_config: Dictionary = {}
+var _autosave_sec: float = 0.0
 var _word_before_caret := RegEx.create_from_string("[A-Za-z_][A-Za-z0-9_]*$")
 var _identifier := RegEx.create_from_string("[A-Za-z_][A-Za-z0-9_]*")
 
@@ -205,6 +218,8 @@ func _notification(what: int) -> void:
 
 
 func _process(delta: float) -> void:
+	if is_freedev():
+		_autosave_freedev(delta)
 	if not game_mode or not is_running or _is_one_shot_running or game_session == null or game == null:
 		return
 	if not game_session.is_ready() or game_session.is_in_flight():
@@ -218,14 +233,14 @@ func _process(delta: float) -> void:
 			_send_next_tick()
 		return
 	_tick_accum_msec += delta * 1000.0
-	var interval_ms: float = float(game_panel.get_tick_ms()) if game_panel != null else 180.0
+	var interval_ms: float = float(game.effective_tick_ms(game_panel.get_tick_ms())) if game_panel != null else 180.0
 	if _tick_accum_msec >= interval_ms:
 		_tick_accum_msec = 0.0
 		_send_next_tick()
 
 
 func _shortcut_input(event: InputEvent) -> void:
-	if practice_panel != null or quiz_panel != null:
+	if practice_panel != null or quiz_panel != null or freedev_panel != null:
 		return
 	var key := event as InputEventKey
 	if key == null or not key.pressed or key.echo:
@@ -254,6 +269,131 @@ func _unhandled_input(event: InputEvent) -> void:
 	if dir_name != "":
 		game.queue_input(dir_name)
 		get_viewport().set_input_as_handled()
+
+
+# --- 自由開発モード ---------------------------------------------------------
+
+## 自由開発モードの作品を開く。setup() の代わりに、add_child の前に呼ぶ。
+func setup_freedev(content: ContentDB, p_language: Dictionary, p_genre: Dictionary,
+		projects: FreeDevStore, project: Dictionary) -> void:
+	setup(content, p_language, p_genre, projects.root, {}, true)
+	freedev_projects = projects
+	freedev_project = project
+	_base_genre_config = genre_config
+	store = FreeDevCodeStore.new(projects, str(project["id"]))
+	genre_config = FreeDevConfig.to_game_config(project["config"], _base_genre_config)
+	game = FreeDevGame.new(genre_config)
+	projects.remember_opened_code(str(project["id"]))
+
+
+func is_freedev() -> bool:
+	return freedev_projects != null
+
+
+func _add_freedev_buttons(bar: Control) -> void:
+	bar.add_child(_button("ルール", open_rules))
+	bar.add_child(_button("お題", open_challenges))
+	var revert_button: Button = _button("開いた時に戻す", revert_to_opened)
+	revert_button.tooltip_text = "コードを、この作品を開いたときの内容に戻します（Ctrl+Z で取り消せます）"
+	bar.add_child(revert_button)
+
+
+func _open_freedev_panel(panel: FreeDevOverlay) -> void:
+	if is_running:
+		stop_game(true, false)
+	freedev_panel = panel
+	_set_background_locked(true)
+	panel.closed.connect(close_freedev_panel)
+	add_child(panel)
+
+
+func close_freedev_panel() -> void:
+	if freedev_panel == null:
+		return
+	freedev_panel.queue_free()
+	freedev_panel = null
+	_set_background_locked(false)
+	editor.grab_focus()
+
+
+func _can_open_freedev_panel() -> bool:
+	return is_freedev() and freedev_panel == null and practice_panel == null and not _is_one_shot_running
+
+
+func open_rules() -> void:
+	if not _can_open_freedev_panel():
+		return
+	var panel := FreeDevRulePanel.new()
+	panel.setup(freedev_project["config"], _base_genre_config, _has_drone_function())
+	panel.applied.connect(_on_rules_applied)
+	_open_freedev_panel(panel)
+
+
+func _has_drone_function() -> bool:
+	return RegEx.create_from_string("(?m)^def\\s+update_drone\\s*\\(").search(editor.text) != null
+
+
+func open_challenges() -> void:
+	if not _can_open_freedev_panel():
+		return
+	save_code()
+	var panel := FreeDevChallengePanel.new()
+	panel.setup(_content_db.get_challenges(str(genre.get("id", ""))), _base_genre_config, editor.text,
+		str(freedev_project["challenge_id"]))
+	panel.board_requested.connect(func(challenge: Dictionary) -> void:
+		var challenge_config: Dictionary = challenge["config"]
+		if apply_freedev_config(challenge_config, str(challenge["id"])):
+			close_freedev_panel()
+			status_label.text = "お題「%s」の盤面にしました" % challenge["title"])
+	_open_freedev_panel(panel)
+
+
+func _on_rules_applied(new_config: Dictionary, add_drone_code: bool) -> void:
+	if not apply_freedev_config(new_config, str(freedev_project["challenge_id"])):
+		return
+	close_freedev_panel()
+	if add_drone_code:
+		editor.set_caret_line(editor.get_line_count() - 1)
+		editor.set_caret_column(editor.get_line(editor.get_line_count() - 1).length())
+		editor.insert_text_at_caret(DRONE_TEMPLATE)
+		_refresh_dirty()
+
+
+## 設定を保存し、ゲームに反映する。保存できなければ何も変えない。
+func apply_freedev_config(new_config: Dictionary, challenge_id: String) -> bool:
+	var clean: Dictionary = FreeDevConfig.sanitize(new_config, _base_genre_config)
+	if not freedev_projects.save_config(str(freedev_project["id"]), clean, challenge_id):
+		status_label.text = "設定を保存できませんでした：" + freedev_projects.last_error
+		return false
+	freedev_project["config"] = clean
+	freedev_project["challenge_id"] = challenge_id
+	genre_config = FreeDevConfig.to_game_config(clean, _base_genre_config)
+	game.configure(genre_config)
+	game.reset(game_panel.get_seed_value())
+	game_panel.set_tick_ms(int(genre_config["timing"]["default_tick_ms"]))
+	game_panel.refresh("")
+	status_label.text = "設定を保存しました"
+	return true
+
+
+func revert_to_opened() -> void:
+	if not is_freedev() or is_running:
+		status_label.text = "ゲームを停止してから戻してください"
+		return
+	editor.begin_complex_operation()
+	editor.select_all()
+	editor.insert_text_at_caret(freedev_projects.get_opened_code(str(freedev_project["id"])))
+	editor.end_complex_operation()
+	_refresh_dirty()
+	status_label.text = "開いたときのコードに戻しました（Ctrl+Z で取り消せます）"
+
+
+## 最後の保存から時間がたった変更を保存する。
+func _autosave_freedev(delta: float) -> void:
+	_autosave_sec = _autosave_sec + delta if is_dirty else 0.0
+	if _autosave_sec >= AUTOSAVE_SEC:
+		_autosave_sec = 0.0
+		save_code()
 
 
 # --- 実行 -------------------------------------------------------------------
@@ -1004,6 +1144,9 @@ func _on_game_tick_received(response: Dictionary) -> void:
 		show_no_error()
 
 	var action_str: String = str(response.get("action", ""))
+	if game is FreeDevGame:
+		var freedev_game: FreeDevGame = game
+		freedev_game.drone_actions = FreeDevGame.as_dict(response.get("drone_actions"))
 	if game != null:
 		game.step(action_str)
 	_tick_seq += 1
@@ -1209,6 +1352,8 @@ func _build_ui() -> void:
 		title.text = "%s × %s（ゲーム）" % [language.get("name", ""), genre.get("name", "")]
 	else:
 		title.text = "%s × %s" % [language.get("name", ""), genre.get("name", "")]
+	if is_freedev():
+		title.text = str(freedev_project["title"])
 	title.add_theme_font_size_override("font_size", 22)
 	title.add_theme_color_override("font_color", SFTheme.ACCENT)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1229,6 +1374,8 @@ func _build_ui() -> void:
 		sample_button.visible = not has_lesson()
 		sample_button.disabled = has_lesson()
 		bar.add_child(sample_button)
+		if is_freedev():
+			_add_freedev_buttons(bar)
 	else:
 		run_button = _button("実行（F5）", run_code)
 		bar.add_child(run_button)

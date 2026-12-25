@@ -115,6 +115,12 @@ func get_tick_ms() -> int:
 	return int(speed_slider.value) if speed_slider != null else _default_tick_ms
 
 
+## 作品の設定に合わせて間隔を変える。
+func set_tick_ms(value: int) -> void:
+	if speed_slider != null:
+		speed_slider.value = value
+
+
 func set_controls_locked(locked: bool) -> void:
 	if seed_spin != null:
 		seed_spin.editable = not locked

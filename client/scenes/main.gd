@@ -12,6 +12,10 @@ var project_root: String = ProjectStore.DEFAULT_ROOT
 ## 学習進捗の保存先（テストでは別の場所にする）。
 var progress_path: String = ProgressStore.DEFAULT_PATH
 var progress_clock: Callable = Callable()
+## 自由開発モードの作品の保存先（テストでは別の場所にする）。
+var freedev_root: String = FreeDevStore.DEFAULT_ROOT
+var freedev_button: Button = null
+var freedev_hub: FreeDevHub = null
 var progress_store: ProgressStore = null
 
 var review_panel: ReviewPanel = null
@@ -196,6 +200,8 @@ func show_course(genre: Dictionary) -> void:
 	if content.has_genre_config(genre_id):
 		column.add_child(_button("ゲームを動かす", show_game.bind(genre)))
 	column.add_child(_button("自由に書く", show_editor.bind(genre)))
+	if not course.is_empty() and content.has_genre_config(genre_id):
+		_add_freedev_entry(column, summary)
 	if not course.is_empty():
 		reset_course_button = _button("このコースの進捗をリセット", request_reset_course)
 		column.add_child(reset_course_button)
@@ -226,6 +232,76 @@ func show_editor(genre: Dictionary) -> void:
 ## ゲームを動かす（ゲームモードのエディタ）。
 func show_game(genre: Dictionary) -> void:
 	_open_editor(genre, {}, true)
+
+
+## 自由開発モードの入口。全レッスンをクリアするまでは押せず、条件を並べて表示する。
+func _add_freedev_entry(column: VBoxContainer, summary: Dictionary) -> void:
+	freedev_button = _button("自由開発モード", show_freedev_hub)
+	freedev_button.disabled = not bool(summary.get("is_completed", false))
+	column.add_child(freedev_button)
+	if freedev_button.disabled:
+		column.add_child(_label("自由開発モードは、全レッスンをクリアすると使えます（現在 %d / %d）" % [
+			int(summary.get("cleared_lessons", 0)), int(summary.get("total_lessons", 0))], 15, SFTheme.MUTED))
+	else:
+		freedev_button.add_theme_stylebox_override("normal", SFTheme.box(Color(SFTheme.ACCENT, 0.14), SFTheme.ACCENT, 2))
+
+
+func _freedev_store() -> FreeDevStore:
+	var genre_id: String = str(selected_genre.get("id", ""))
+	return FreeDevStore.new(freedev_root, str(selected_language.get("id", "")), genre_id, content.get_genre_config(genre_id))
+
+
+## 自由開発モードの作品一覧。
+func show_freedev_hub() -> void:
+	var column: VBoxContainer = _begin_screen("freedev_hub", 760)
+	column.add_child(_label("自由開発モード", 30, SFTheme.ACCENT))
+	column.add_child(_label("盤面やルールを変えて、自分のゲームを作れます。作品はこの PC の中だけに保存されます。", 16, SFTheme.MUTED))
+	freedev_hub = FreeDevHub.new()
+	freedev_hub.setup(_freedev_store(), _freedev_sources())
+	freedev_hub.open_requested.connect(open_freedev_project)
+	column.add_child(freedev_hub)
+	column.add_child(_button("戻る", func() -> void: show_course(selected_genre)))
+
+
+## 新しい作品の出発点。「ゲームを動かす」で書いたコードがあれば先頭に置く。
+func _freedev_sources() -> Array[Dictionary]:
+	var language_id: String = str(selected_language.get("id", ""))
+	var genre_id: String = str(selected_genre.get("id", ""))
+	var own := ProjectStore.new(project_root, language_id, genre_id,
+		str(content.get_editor_config(language_id).get("file_name", "main.txt")))
+	own.slot = "game"
+	var starter: String = content.get_genre_template(genre_id, language_id, "starter")
+	var own_code: String = own.load_code()
+	var sources: Array[Dictionary] = []
+	if own_code != "":
+		sources.append({"name": "「ゲームを動かす」で書いたコードから", "code": own_code, "config": {}, "challenge_id": ""})
+	sources.append({"name": "最小のコードから", "code": starter, "config": {}, "challenge_id": ""})
+	sources.append({"name": "見本の AI から", "code": content.get_genre_template(genre_id, language_id, "sample"),
+		"config": {}, "challenge_id": ""})
+	for challenge: Dictionary in content.get_challenges(genre_id):
+		sources.append({"name": "お題：" + str(challenge["title"]), "code": own_code if own_code != "" else starter,
+			"config": challenge["config"], "challenge_id": str(challenge["id"])})
+	return sources
+
+
+func open_freedev_project(project_id: String) -> void:
+	var store: FreeDevStore = _freedev_store()
+	var loaded: Dictionary = store.load_project(project_id)
+	if not bool(loaded["ok"]):
+		freedev_hub.show_notice(store.last_error)
+		return
+	_clear_screen("editor")
+	var project: Dictionary = loaded["project"]
+	var screen := EditorScreen.new()
+	screen.setup_freedev(content, selected_language, selected_genre, store, project)
+	if str(project["notice"]) != "":
+		screen.show_progress_notice(str(project["notice"]))
+	var lang_id: String = str(selected_language.get("id", ""))
+	screen.error_occurred.connect(_on_editor_error_occurred.bind(screen, lang_id))
+	screen.error_resolved.connect(_on_editor_error_resolved.bind(screen, lang_id))
+	screen.practice_finished.connect(_on_editor_practice_finished.bind(screen, lang_id))
+	screen.back_requested.connect(show_freedev_hub)
+	_screen_root.add_child(screen)
 
 
 ## コース画面から復習セッションを開く。
