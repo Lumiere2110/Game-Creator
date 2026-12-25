@@ -129,8 +129,14 @@ def run_code(source: str, timeout: float = DEFAULT_TIMEOUT, memory_bytes: int = 
     checks を渡すと、実行の後でプレイヤーの関数を呼んで結果を比べる（grader.py が使う）。
     grading が True のときは、input() のメッセージと入力した文字を出力に書かない。
     """
+    return run_worker(WORKER, {"code": source, "stdin": stdin, "checks": checks or [], "grading": grading},
+                      timeout, memory_bytes)
+
+
+def run_worker(worker: Path, payload: dict, timeout: float, memory_bytes: int = MEMORY_LIMIT_BYTES) -> dict:
+    """worker を制限つきの別プロセスで起動し、payload を渡して結果を受け取る（runners/web も使う）。"""
     timeout = max(0.1, min(float(timeout), MAX_TIMEOUT))
-    command = [sys.executable, "-I", "-B", "-X", "utf8", str(WORKER)]
+    command = [sys.executable, "-I", "-B", "-X", "utf8", str(worker)]
     # CPU 時間の上限は予備の安全策。先に壁時計のタイムアウトが効くよう、少し長くする。
     limiter = ProcessLimiter(memory_bytes, timeout + CPU_GRACE_SECONDS)
     token = secrets.token_hex(16)
@@ -148,9 +154,7 @@ def run_code(source: str, timeout: float = DEFAULT_TIMEOUT, memory_bytes: int = 
             for reader in readers:
                 reader.start()
             try:
-                payload = json.dumps({"code": source, "stdin": stdin, "checks": checks or [],
-                                      "grading": grading, "token": token}, ensure_ascii=False)
-                proc.stdin.write(payload.encode("utf-8"))
+                proc.stdin.write(json.dumps({**payload, "token": token}, ensure_ascii=False).encode("utf-8"))
                 proc.stdin.close()
             except (BrokenPipeError, OSError):
                 pass  # worker が先に終わった。結果は下で判定する
