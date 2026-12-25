@@ -345,7 +345,9 @@ static func _test_screens(tree: SceneTree, check_fn: Callable) -> void:
 	for unit: Dictionary in course["units"]:
 		for lesson_id: Variant in unit["lessons"]:
 			main.progress_store.record_task_pass("python", "snake", str(lesson_id))
-			main.progress_store.record_quiz_session("python", "snake", str(lesson_id), {"lesson_id": lesson_id, "completed": true, "passed": true, "items": []})
+			main.progress_store.record_quiz_session("python", "snake", str(lesson_id), {
+				"lesson_id": lesson_id, "completed": true, "passed": true,
+				"items": [{"quiz_id": "q1", "outcome": "first_try", "mistakes": 0}]})
 	var summary: Dictionary = main.progress_store.get_course_summary("python", "snake", course)
 	check_fn.call(bool(summary["is_completed"]), "全レッスンをクリアした状態を作れる %s" % summary)
 	main.show_course(genre)
