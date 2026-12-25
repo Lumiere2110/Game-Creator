@@ -554,7 +554,14 @@ def check_lesson(lesson_dir: Path, lesson_id: str, report: Report, where: str) -
         for i, section in enumerate(sections):
             check_section(section, report, f"{where} 解説{i + 1}")
 
-    check_task(lesson["task"], lesson_dir, report, f"{where} 課題")
+    # sim の盤面は、そのコースのジャンルのものだけ（書き忘れると、別のゲームで採点してしまう）
+    genre = lesson_dir.parents[1].name
+    task = lesson["task"]
+    for case in task.get("tests", []) if isinstance(task, dict) and isinstance(task.get("tests"), list) else []:
+        sim = case.get("sim") if isinstance(case, dict) else None
+        if genre == "scout" and isinstance(sim, dict) and sim.get("genre") != "scout":
+            report.error(f"{where} 課題", f"テスト「{case.get('name')}」の sim に \"genre\": \"scout\" がありません")
+    check_task(task, lesson_dir, report, f"{where} 課題")
 
     quiz = lesson["quiz"]
     if not isinstance(quiz, list) or not quiz:
