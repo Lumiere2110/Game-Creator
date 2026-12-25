@@ -16,7 +16,7 @@
     {"type": "code", "code": "def next_position(x, y, direction):\n    if direction == \"up\":\n        return (x, y - 1)\n    elif direction == \"down\":\n        return (x, y + 1)\n    elif direction == \"left\":\n        return (x - 1, y)\n    else:\n        return (x + 1, y)\n\nfor d in [\"up\", \"right\"]:\n    print(d, next_position(3, 5, d))\n", "output": "up (3, 4)\nright (4, 5)\n"}
   ],
   "task": {
-    "prompt": "関数 safe_directions(x, y, width, height, blocked) を完成させよう。マス (x, y) から \"up\"、\"down\"、\"left\"、\"right\" の順に1マス進んだ先を調べ、安全に進める向きをすべてリストにして return します。\n\n安全に進める条件は次の2つです。\n- 盤面の中であること（0 <= nx < width かつ 0 <= ny < height）\n- blocked（入れない座標タプルのリスト）に含まれていないこと\n\n安全に進める向きが1つもないときは空のリスト [] を返します。最初のコードに入っている補助関数 next_position(x, y, direction) を呼び出して使おう。",
+    "prompt": "関数 safe_directions(x, y, width, height, blocked) を完成させよう。マス (x, y) から \"up\"、\"down\"、\"left\"、\"right\" の順に1マス進んだ先を調べ、安全に進める向きをこの順ですべてリストにして return します。\n\n安全に進める条件は次の2つです。\n- 盤面の中であること（0 <= nx < width かつ 0 <= ny < height）\n- blocked（入れない座標タプルのリスト）に含まれていないこと\n\n安全に進める向きが1つもないときは空のリスト [] を返します。最初のコードに入っている補助関数 next_position(x, y, direction) を呼び出して使おう。",
     "starter": "starter.py",
     "solution": "solution.py",
     "tests": [
@@ -31,7 +31,8 @@
       {"file": "wrong_early_return.py", "why": "return を for ループの中に字下げして書くと、最初の1方向を調べただけで関数が終わってしまう", "fails": ["中央で全方向安全", "左上の角", "右下の角（サイズ違い）", "入れないマスを避ける", "壁と障害物の組み合わせ"]},
       {"file": "wrong_no_blocked.py", "why": "盤面の外かどうかだけを見て blocked を調べていない", "fails": ["入れないマスを避ける", "四方が塞がれて空リスト", "壁と障害物の組み合わせ"]},
       {"file": "wrong_hardcoded_size.py", "why": "幅 20・高さ 15 を直接書くと、違う大きさの盤面で正しく判定できない", "fails": ["右下の角（サイズ違い）", "壁と障害物の組み合わせ"]},
-      {"file": "wrong_assign_append.py", "why": "append() は None を返すので、result = result.append(d) とすると result が None になり、2回目で AttributeError になる", "fails": ["中央で全方向安全", "左上の角", "右下の角（サイズ違い）", "入れないマスを避ける", "壁と障害物の組み合わせ"]}
+      {"file": "wrong_assign_append.py", "why": "append() は None を返すので、result = result.append(d) とすると result が None になり、1回だけでも None が返り、2回目で AttributeError になる", "fails": ["中央で全方向安全", "左上の角", "右下の角（サイズ違い）", "入れないマスを避ける", "壁と障害物の組み合わせ"]},
+      {"file": "wrong_wrong_order.py", "why": "調べる向きの順が違うと、返されるリストの並びも指示と合わなくなる", "fails": ["中央で全方向安全", "左上の角"]}
     ]
   },
   "quiz": [
