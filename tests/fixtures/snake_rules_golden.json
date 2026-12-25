@@ -1,0 +1,545 @@
+{
+  "version": 1,
+  "scenarios": [
+    {
+      "name": "basic_move_and_turn",
+      "board": {
+        "width": 6,
+        "height": 5,
+        "obstacles": []
+      },
+      "initial": {
+        "body": [[2, 2], [1, 2], [0, 2]],
+        "direction": "right"
+      },
+      "rules": {
+        "allow_reverse": false,
+        "points_per_target": 10,
+        "max_ticks": 20
+      },
+      "targets": [[5, 4]],
+      "steps": [
+        {
+          "action": "right",
+          "expect": {
+            "head": [3, 2],
+            "body": [[3, 2], [2, 2], [1, 2]],
+            "direction": "right",
+            "score": 0,
+            "tick": 1,
+            "target": [5, 4],
+            "status": "running",
+            "end_reason": ""
+          }
+        },
+        {
+          "action": "up",
+          "expect": {
+            "head": [3, 1],
+            "body": [[3, 1], [3, 2], [2, 2]],
+            "direction": "up",
+            "score": 0,
+            "tick": 2,
+            "target": [5, 4],
+            "status": "running",
+            "end_reason": ""
+          }
+        },
+        {
+          "action": "left",
+          "expect": {
+            "head": [2, 1],
+            "body": [[2, 1], [3, 1], [3, 2]],
+            "direction": "left",
+            "score": 0,
+            "tick": 3,
+            "target": [5, 4],
+            "status": "running",
+            "end_reason": ""
+          }
+        },
+        {
+          "action": "down",
+          "expect": {
+            "head": [2, 2],
+            "body": [[2, 2], [2, 1], [3, 1]],
+            "direction": "down",
+            "score": 0,
+            "tick": 4,
+            "target": [5, 4],
+            "status": "running",
+            "end_reason": ""
+          }
+        }
+      ]
+    },
+    {
+      "name": "wall_collision",
+      "board": {
+        "width": 4,
+        "height": 3,
+        "obstacles": []
+      },
+      "initial": {
+        "body": [[2, 1], [1, 1]],
+        "direction": "right"
+      },
+      "rules": {
+        "allow_reverse": false,
+        "points_per_target": 10,
+        "max_ticks": 10
+      },
+      "targets": [[0, 0]],
+      "steps": [
+        {
+          "action": "right",
+          "expect": {
+            "head": [3, 1],
+            "body": [[3, 1], [2, 1]],
+            "direction": "right",
+            "score": 0,
+            "tick": 1,
+            "target": [0, 0],
+            "status": "running",
+            "end_reason": ""
+          }
+        },
+        {
+          "action": "right",
+          "expect": {
+            "head": [3, 1],
+            "body": [[3, 1], [2, 1]],
+            "direction": "right",
+            "score": 0,
+            "tick": 1,
+            "target": [0, 0],
+            "status": "gameover",
+            "end_reason": "wall"
+          }
+        }
+      ]
+    },
+    {
+      "name": "obstacle_collision",
+      "board": {
+        "width": 5,
+        "height": 4,
+        "obstacles": [[3, 1]]
+      },
+      "initial": {
+        "body": [[2, 1], [1, 1]],
+        "direction": "right"
+      },
+      "rules": {
+        "allow_reverse": false,
+        "points_per_target": 10,
+        "max_ticks": 10
+      },
+      "targets": [[4, 3]],
+      "steps": [
+        {
+          "action": "right",
+          "expect": {
+            "head": [2, 1],
+            "body": [[2, 1], [1, 1]],
+            "direction": "right",
+            "score": 0,
+            "tick": 0,
+            "target": [4, 3],
+            "status": "gameover",
+            "end_reason": "obstacle"
+          }
+        }
+      ]
+    },
+    {
+      "name": "tail_move_without_growth",
+      "board": {
+        "width": 6,
+        "height": 5,
+        "obstacles": []
+      },
+      "initial": {
+        "body": [[3, 2], [2, 2], [2, 3], [3, 3]],
+        "direction": "right"
+      },
+      "rules": {
+        "allow_reverse": false,
+        "points_per_target": 10,
+        "max_ticks": 10
+      },
+      "targets": [[0, 0]],
+      "steps": [
+        {
+          "action": "down",
+          "expect": {
+            "head": [3, 3],
+            "body": [[3, 3], [3, 2], [2, 2], [2, 3]],
+            "direction": "down",
+            "score": 0,
+            "tick": 1,
+            "target": [0, 0],
+            "status": "running",
+            "end_reason": ""
+          }
+        }
+      ]
+    },
+    {
+      "name": "self_collision_body",
+      "board": {
+        "width": 6,
+        "height": 5,
+        "obstacles": []
+      },
+      "initial": {
+        "body": [[3, 2], [3, 1], [2, 1], [2, 2], [2, 3]],
+        "direction": "down"
+      },
+      "rules": {
+        "allow_reverse": false,
+        "points_per_target": 10,
+        "max_ticks": 10
+      },
+      "targets": [[5, 4]],
+      "steps": [
+        {
+          "action": "left",
+          "expect": {
+            "head": [3, 2],
+            "body": [[3, 2], [3, 1], [2, 1], [2, 2], [2, 3]],
+            "direction": "down",
+            "score": 0,
+            "tick": 0,
+            "target": [5, 4],
+            "status": "gameover",
+            "end_reason": "self"
+          }
+        }
+      ]
+    },
+    {
+      "name": "growth_then_self_collision",
+      "board": {
+        "width": 5,
+        "height": 5,
+        "obstacles": []
+      },
+      "initial": {
+        "body": [[2, 1], [1, 1], [1, 2], [2, 2]],
+        "direction": "right"
+      },
+      "rules": {
+        "allow_reverse": false,
+        "points_per_target": 10,
+        "max_ticks": 10
+      },
+      "targets": [[3, 1], [4, 4]],
+      "steps": [
+        {
+          "action": "right",
+          "expect": {
+            "head": [3, 1],
+            "body": [[3, 1], [2, 1], [1, 1], [1, 2], [2, 2]],
+            "direction": "right",
+            "score": 10,
+            "tick": 1,
+            "target": [4, 4],
+            "status": "running",
+            "end_reason": ""
+          }
+        },
+        {
+          "action": "down",
+          "expect": {
+            "head": [3, 2],
+            "body": [[3, 2], [3, 1], [2, 1], [1, 1], [1, 2]],
+            "direction": "down",
+            "score": 10,
+            "tick": 2,
+            "target": [4, 4],
+            "status": "running",
+            "end_reason": ""
+          }
+        },
+        {
+          "action": "left",
+          "expect": {
+            "head": [2, 2],
+            "body": [[2, 2], [3, 2], [3, 1], [2, 1], [1, 1]],
+            "direction": "left",
+            "score": 10,
+            "tick": 3,
+            "target": [4, 4],
+            "status": "running",
+            "end_reason": ""
+          }
+        },
+        {
+          "action": "up",
+          "expect": {
+            "head": [2, 2],
+            "body": [[2, 2], [3, 2], [3, 1], [2, 1], [1, 1]],
+            "direction": "left",
+            "score": 10,
+            "tick": 3,
+            "target": [4, 4],
+            "status": "gameover",
+            "end_reason": "self"
+          }
+        }
+      ]
+    },
+    {
+      "name": "reverse_ignored_length_2_plus",
+      "board": {
+        "width": 6,
+        "height": 4,
+        "obstacles": []
+      },
+      "initial": {
+        "body": [[2, 1], [1, 1], [0, 1]],
+        "direction": "right"
+      },
+      "rules": {
+        "allow_reverse": false,
+        "points_per_target": 10,
+        "max_ticks": 10
+      },
+      "targets": [[5, 3]],
+      "steps": [
+        {
+          "action": "left",
+          "expect": {
+            "head": [3, 1],
+            "body": [[3, 1], [2, 1], [1, 1]],
+            "direction": "right",
+            "score": 0,
+            "tick": 1,
+            "target": [5, 3],
+            "status": "running",
+            "end_reason": ""
+          }
+        },
+        {
+          "action": "down",
+          "expect": {
+            "head": [3, 2],
+            "body": [[3, 2], [3, 1], [2, 1]],
+            "direction": "down",
+            "score": 0,
+            "tick": 2,
+            "target": [5, 3],
+            "status": "running",
+            "end_reason": ""
+          }
+        },
+        {
+          "action": "up",
+          "expect": {
+            "head": [3, 3],
+            "body": [[3, 3], [3, 2], [3, 1]],
+            "direction": "down",
+            "score": 0,
+            "tick": 3,
+            "target": [5, 3],
+            "status": "running",
+            "end_reason": ""
+          }
+        }
+      ]
+    },
+    {
+      "name": "reverse_allowed_length_1",
+      "board": {
+        "width": 5,
+        "height": 4,
+        "obstacles": []
+      },
+      "initial": {
+        "body": [[2, 1]],
+        "direction": "right"
+      },
+      "rules": {
+        "allow_reverse": false,
+        "points_per_target": 10,
+        "max_ticks": 10
+      },
+      "targets": [[4, 3]],
+      "steps": [
+        {
+          "action": "left",
+          "expect": {
+            "head": [1, 1],
+            "body": [[1, 1]],
+            "direction": "left",
+            "score": 0,
+            "tick": 1,
+            "target": [4, 3],
+            "status": "running",
+            "end_reason": ""
+          }
+        }
+      ]
+    },
+    {
+      "name": "reverse_allowed_by_rule_hits_self",
+      "board": {
+        "width": 6,
+        "height": 4,
+        "obstacles": []
+      },
+      "initial": {
+        "body": [[3, 1], [2, 1], [1, 1]],
+        "direction": "right"
+      },
+      "rules": {
+        "allow_reverse": true,
+        "points_per_target": 10,
+        "max_ticks": 10
+      },
+      "targets": [[5, 3]],
+      "steps": [
+        {
+          "action": "left",
+          "expect": {
+            "head": [3, 1],
+            "body": [[3, 1], [2, 1], [1, 1]],
+            "direction": "right",
+            "score": 0,
+            "tick": 0,
+            "target": [5, 3],
+            "status": "gameover",
+            "end_reason": "self"
+          }
+        }
+      ]
+    },
+    {
+      "name": "target_collect_score_and_transition",
+      "board": {
+        "width": 6,
+        "height": 4,
+        "obstacles": []
+      },
+      "initial": {
+        "body": [[1, 1], [0, 1]],
+        "direction": "right"
+      },
+      "rules": {
+        "allow_reverse": false,
+        "points_per_target": 25,
+        "max_ticks": 10
+      },
+      "targets": [[2, 1], [3, 1], [5, 3]],
+      "steps": [
+        {
+          "action": "right",
+          "expect": {
+            "head": [2, 1],
+            "body": [[2, 1], [1, 1], [0, 1]],
+            "direction": "right",
+            "score": 25,
+            "tick": 1,
+            "target": [3, 1],
+            "status": "running",
+            "end_reason": ""
+          }
+        },
+        {
+          "action": "right",
+          "expect": {
+            "head": [3, 1],
+            "body": [[3, 1], [2, 1], [1, 1], [0, 1]],
+            "direction": "right",
+            "score": 50,
+            "tick": 2,
+            "target": [5, 3],
+            "status": "running",
+            "end_reason": ""
+          }
+        }
+      ]
+    },
+    {
+      "name": "board_clear_no_empty_cells",
+      "board": {
+        "width": 3,
+        "height": 2,
+        "obstacles": [[0, 0], [2, 0], [0, 1]]
+      },
+      "initial": {
+        "body": [[1, 1], [1, 0]],
+        "direction": "right"
+      },
+      "rules": {
+        "allow_reverse": false,
+        "points_per_target": 10,
+        "max_ticks": 10
+      },
+      "targets": [[2, 1]],
+      "steps": [
+        {
+          "action": "right",
+          "expect": {
+            "head": [2, 1],
+            "body": [[2, 1], [1, 1], [1, 0]],
+            "direction": "right",
+            "score": 10,
+            "tick": 1,
+            "target": null,
+            "status": "clear",
+            "end_reason": "clear"
+          }
+        }
+      ]
+    },
+    {
+      "name": "max_ticks_reached",
+      "board": {
+        "width": 6,
+        "height": 4,
+        "obstacles": []
+      },
+      "initial": {
+        "body": [[1, 2], [0, 2]],
+        "direction": "right"
+      },
+      "rules": {
+        "allow_reverse": false,
+        "points_per_target": 10,
+        "max_ticks": 2
+      },
+      "targets": [[5, 0]],
+      "steps": [
+        {
+          "action": "right",
+          "expect": {
+            "head": [2, 2],
+            "body": [[2, 2], [1, 2]],
+            "direction": "right",
+            "score": 0,
+            "tick": 1,
+            "target": [5, 0],
+            "status": "running",
+            "end_reason": ""
+          }
+        },
+        {
+          "action": "right",
+          "expect": {
+            "head": [3, 2],
+            "body": [[3, 2], [2, 2]],
+            "direction": "right",
+            "score": 0,
+            "tick": 2,
+            "target": [5, 0],
+            "status": "gameover",
+            "end_reason": "max_ticks"
+          }
+        }
+      ]
+    },
+    {"name":"体と重なる固定ターゲットは飛ばして次へ進む","board":{"width":6,"height":4,"obstacles":[[5,3]]},"initial":{"body":[[1,1],[0,1]],"direction":"right"},"rules":{"allow_reverse":false,"points_per_target":10,"max_ticks":100},"targets":[[2,1],[2,1],[5,3],[4,1]],"steps":[{"action":"right","expect":{"head":[2,1],"body":[[2,1],[1,1],[0,1]],"direction":"right","score":10,"tick":1,"target":[4,1],"status":"running","end_reason":""}},{"action":"right","expect":{"head":[3,1],"body":[[3,1],[2,1],[1,1]],"direction":"right","score":10,"tick":2,"target":[4,1],"status":"running","end_reason":""}}]}
+  ]
+}

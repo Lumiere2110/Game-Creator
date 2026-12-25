@@ -39,6 +39,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from limits import ProcessLimiter  # noqa: E402
 import grader  # noqa: E402
+import snake_sim  # noqa: E402
 
 PROTOCOL = 1
 WORKER = Path(__file__).resolve().with_name("worker.py")
@@ -205,11 +206,24 @@ def handle_request(request: object) -> dict:
     timeout = request.get("timeout", DEFAULT_TIMEOUT)
     if isinstance(timeout, bool) or not isinstance(timeout, (int, float)):
         return _failure(_error("crash", "BadRequest", "timeout は数値にしてください"))
+    sim_timeout = request.get("sim_timeout")
+    if sim_timeout is not None and (isinstance(sim_timeout, bool) or not isinstance(sim_timeout, (int, float))):
+        return _failure(_error("crash", "BadRequest", "sim_timeout は数値にしてください"))
     if "cases" in request:
         problems = grader.check_cases(request["cases"])
         if problems:
             return _failure(_error("crash", "BadRequest", "採点のテストが正しくありません: " + " / ".join(problems)))
-        return grader.grade(request["code"], request["cases"], timeout, run_code)
+        has_sim = any(isinstance(c, dict) and "sim" in c for c in request["cases"])
+        genre_config = snake_sim.load_genre_config() if has_sim else None
+        return grader.grade(
+            request["code"],
+            request["cases"],
+            timeout,
+            run_code,
+            session_cls=GameSession,
+            genre_config=genre_config,
+            sim_total_timeout=sim_timeout,
+        )
     return run_code(request["code"], timeout, stdin=stdin)
 
 

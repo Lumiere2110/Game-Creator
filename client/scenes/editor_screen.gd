@@ -92,6 +92,8 @@ var _practice_counts: Dictionary = {}
 
 var _content_db: ContentDB = null
 var _content_root: Control = null
+var _toolbar: HBoxContainer = null
+var _lesson_panel: Control = null
 var _bg_locked: bool = false
 var _saved_focus_controls: Array[Control] = []
 var _saved_focus_modes: Array[Control.FocusMode] = []
@@ -99,6 +101,7 @@ var _saved_buttons: Array[BaseButton] = []
 var _saved_button_disabled: Array[bool] = []
 var _saved_text := ""
 var _thread: Thread
+var _is_one_shot_running: bool = false
 var _word_before_caret := RegEx.create_from_string("[A-Za-z_][A-Za-z0-9_]*$")
 var _identifier := RegEx.create_from_string("[A-Za-z_][A-Za-z0-9_]*")
 
@@ -202,7 +205,7 @@ func _notification(what: int) -> void:
 
 
 func _process(delta: float) -> void:
-	if not game_mode or not is_running or game_session == null or game == null:
+	if not game_mode or not is_running or _is_one_shot_running or game_session == null or game == null:
 		return
 	if not game_session.is_ready() or game_session.is_in_flight():
 		return
@@ -240,7 +243,7 @@ func _shortcut_input(event: InputEvent) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not game_mode or not is_running or practice_panel != null or quiz_panel != null or game == null:
+	if not game_mode or not is_running or _is_one_shot_running or practice_panel != null or quiz_panel != null or game == null:
 		return
 	if editor != null and editor.has_focus():
 		return
@@ -267,24 +270,39 @@ func run_code() -> void:
 
 
 ## レッスンの課題のテストを実行する。結果は run_finished で受け取れる（mode が "grade"）。
+## ゲームモード実行中に押されたときは、先に常駐セッションを止めてから採点を始める。
 func grade_code() -> void:
-	if not has_lesson():
+	if not has_lesson() or _is_one_shot_running or practice_panel != null or quiz_panel != null:
 		return
-	_start({
+	if game_mode and (is_running or (game_session != null and game_session.is_active())):
+		stop_game(true, false)
+	var task_var: Variant = lesson.get("task", {})
+	var task: Dictionary = task_var if task_var is Dictionary else {}
+	var request: Dictionary = {
 		"code": editor.text,
-		"cases": lesson.get("task", {}).get("tests", []),
+		"cases": task.get("tests", []),
 		"timeout": config.get("timeout", 5),
-	}, "採点中…")
+	}
+	_start(request, "採点中…")
 
 
 func _start(request: Dictionary, message: String) -> void:
-	if is_running or practice_panel != null or quiz_panel != null:
+	if is_running or _is_one_shot_running or practice_panel != null or quiz_panel != null:
 		return
 	request["code"] = editor.text
 	save_code()
 	clear_error_line()
+	_is_one_shot_running = true
 	is_running = true
 	run_button.disabled = true
+	if pause_button != null:
+		pause_button.disabled = true
+	if step_button != null:
+		step_button.disabled = true
+	if stop_button != null:
+		stop_button.disabled = true
+	if sample_button != null:
+		sample_button.disabled = true
 	if grade_button != null:
 		grade_button.disabled = true
 	if quiz_button != null:
@@ -308,12 +326,15 @@ func _finish_run(result: Dictionary) -> void:
 	if _thread != null:
 		_thread.wait_to_finish()
 		_thread = null
+	_is_one_shot_running = false
 	is_running = false
 	run_button.disabled = false
 	if grade_button != null:
 		grade_button.disabled = false
 	if quiz_button != null:
 		quiz_button.disabled = not _has_quiz_items()
+	if game_mode:
+		_update_game_buttons()
 	if result.get("mode") == "grade":
 		show_grade_result(result)
 	else:
@@ -559,12 +580,12 @@ func _update_help_buttons() -> void:
 	answer_button.disabled = is_running or not can_show_answer() or answer_shown
 	answer_button.tooltip_text = "" if can_show_answer() else "ヒントをすべて見ると、原因と直し方を見られます"
 	practice_button.visible = not practice_offer.is_empty()
-	practice_button.disabled = is_running and not game_mode
+	practice_button.disabled = _is_one_shot_running or (is_running and not game_mode)
 
 
 ## 類似問題を開く。同じエラーの問題を順番に出す。
 func open_practice() -> void:
-	if practice_offer.is_empty() or quiz_panel != null:
+	if practice_offer.is_empty() or _is_one_shot_running or quiz_panel != null:
 		return
 	if is_running:
 		if game_mode:
@@ -611,7 +632,7 @@ func _on_practice_closed(result: Dictionary = {}) -> void:
 
 ## レッスンの理解度クイズを開く。
 func open_quiz(rng: RandomNumberGenerator = null) -> void:
-	if not has_lesson() or practice_panel != null or quiz_panel != null:
+	if not has_lesson() or _is_one_shot_running or practice_panel != null or quiz_panel != null:
 		return
 	if is_running:
 		if game_mode:
@@ -681,19 +702,60 @@ func _apply_local_quiz_progress(final_result: Dictionary) -> void:
 ## 合格しなかったテストの説明（期待した結果と実際の結果）。
 static func describe_case(case: Dictionary) -> PackedStringArray:
 	var lines := PackedStringArray()
-	if case.get("kind") == "call":
+	var kind: String = str(case.get("kind", ""))
+	if kind == "call":
 		lines.append("呼び出し：" + str(case.get("call", "")))
 	var error: Variant = case.get("error")
 	if error is Dictionary:
 		lines.append("エラー：%s %s" % [str(error.get("name", "")), str(error.get("message", ""))])
 		return lines
-	if case.get("hidden"):
+	if bool(case.get("hidden", false)):
 		lines.append("（このテストの答えは非公開です）")
 		return lines
-	var expected := str(case.get("expected", ""))
-	var actual := str(case.get("actual", ""))
-	if case.get("kind") == "call":
-		lines.append("期待した値：" + expected)
+	if kind == "sim":
+		var req_var: Variant = case.get("require")
+		if req_var is Dictionary:
+			var req: Dictionary = req_var
+			var req_parts: PackedStringArray = PackedStringArray()
+			if bool(req.get("no_collision", false)):
+				req_parts.append("衝突しないこと")
+			if req.has("min_ticks_survived") and req.get("min_ticks_survived") != null:
+				req_parts.append("%d ティック以上生存" % int(req.get("min_ticks_survived", 0)))
+			if req.has("min_targets") and req.get("min_targets") != null:
+				req_parts.append("目標 %d 個以上" % int(req.get("min_targets", 0)))
+			if req.has("min_score") and req.get("min_score") != null:
+				req_parts.append("スコア %d 以上" % int(req.get("min_score", 0)))
+			if not req_parts.is_empty():
+				lines.append("期待した条件：" + " / ".join(req_parts))
+		var act_var: Variant = case.get("actual")
+		if act_var is Dictionary:
+			var act: Dictionary = act_var
+			var act_parts: PackedStringArray = PackedStringArray()
+			if act.has("ticks") and act.get("ticks") != null:
+				act_parts.append("%d ティック" % int(act.get("ticks", 0)))
+			if act.has("targets") and act.get("targets") != null:
+				act_parts.append("目標 %d 個" % int(act.get("targets", 0)))
+			if act.has("score") and act.get("score") != null:
+				act_parts.append("スコア %d" % int(act.get("score", 0)))
+			var reason_var: Variant = act.get("end_reason")
+			var reason_str: String = str(reason_var) if reason_var != null else ""
+			var reason_label: String = (
+				str(SnakeGame.END_REASON_LABELS.get(reason_str, reason_str))
+				if reason_str != ""
+				else "完走"
+			)
+			act_parts.append("終了：" + reason_label)
+			lines.append("実際の結果：" + " / ".join(act_parts))
+		return lines
+	var expected: String = str(case.get("expected", ""))
+	var actual: String = str(case.get("actual", ""))
+	if kind == "call":
+		var expect_in_var: Variant = case.get("expect_in")
+		var expect_in_text: String = str(expect_in_var) if expect_in_var != null else ""
+		if expect_in_text != "":
+			lines.append("期待した値（いずれか）：" + expect_in_text)
+		else:
+			lines.append("期待した値：" + expected)
 		lines.append("返した値：" + actual)
 	else:
 		lines.append("期待した出力：" + (expected.strip_edges(false, true).replace("\n", " ⏎ ") if expected != "" else "（なし）"))
@@ -722,7 +784,7 @@ func clear_error_line() -> void:
 
 ## ゲームモードで常駐セッションを起動し、ゲームループを開始する。
 func start_game(start_paused: bool = false) -> void:
-	if not game_mode or practice_panel != null or quiz_panel != null or game == null or game_session == null:
+	if not game_mode or _is_one_shot_running or practice_panel != null or quiz_panel != null or game == null or game_session == null:
 		return
 	if is_running or game_session.is_active():
 		stop_game(false, false)
@@ -772,7 +834,7 @@ func start_game(start_paused: bool = false) -> void:
 
 
 func toggle_pause_game() -> void:
-	if not game_mode or not is_running:
+	if not game_mode or not is_running or _is_one_shot_running:
 		return
 	is_game_paused = not is_game_paused
 	_game_step_pending = false
@@ -784,7 +846,7 @@ func toggle_pause_game() -> void:
 
 ## 一時停止中に 1 ティックだけ進める。未起動なら一時停止状態で起動して 1 ティック進める。
 func step_game() -> void:
-	if not game_mode or practice_panel != null or quiz_panel != null or game == null or game_session == null:
+	if not game_mode or _is_one_shot_running or practice_panel != null or quiz_panel != null or game == null or game_session == null:
 		return
 	if not is_running:
 		start_game(true)
@@ -824,9 +886,9 @@ func stop_game(update_ui: bool = true, force_kill: bool = false) -> void:
 		game_stopped.emit("stopped")
 
 
-## 見本コード（sample）をエディタへ読み込む。
+## 見本コード（sample）をエディタへ読み込む。レッスン中はカンニング防止のため無効。
 func load_sample_code() -> void:
-	if not game_mode or _content_db == null or practice_panel != null or quiz_panel != null:
+	if not game_mode or has_lesson() or _is_one_shot_running or _content_db == null or practice_panel != null or quiz_panel != null:
 		return
 	var sample_code: String = _content_db.get_genre_template(
 		str(genre.get("id", "")), str(language.get("id", "")), "sample"
@@ -860,7 +922,7 @@ func _send_next_tick() -> bool:
 
 
 func _on_game_session_started(response: Dictionary) -> void:
-	if not game_mode or not is_running:
+	if not game_mode or not is_running or _is_one_shot_running:
 		return
 	last_result = response
 	_append_game_io(response)
@@ -902,7 +964,7 @@ func _on_game_session_started(response: Dictionary) -> void:
 
 
 func _on_game_tick_received(response: Dictionary) -> void:
-	if not game_mode or not is_running:
+	if not game_mode or not is_running or _is_one_shot_running:
 		return
 	if str(response.get("op", "")) != "tick":
 		return
@@ -955,7 +1017,7 @@ func _on_game_tick_received(response: Dictionary) -> void:
 
 
 func _on_game_session_closed(reason: String) -> void:
-	if not game_mode or not is_running:
+	if not game_mode or not is_running or _is_one_shot_running:
 		return
 	is_running = false
 	is_game_paused = false
@@ -1018,18 +1080,20 @@ func _append_game_output(piece: String) -> void:
 func _update_game_buttons() -> void:
 	if not game_mode:
 		return
+	var game_running: bool = is_running and not _is_one_shot_running
 	if run_button != null:
-		run_button.text = "最初から（F5）" if is_running else "ゲーム開始（F5）"
-		run_button.disabled = false
+		run_button.text = "最初から（F5）" if game_running else "ゲーム開始（F5）"
+		run_button.disabled = _is_one_shot_running
 	if pause_button != null:
-		pause_button.disabled = not is_running
+		pause_button.disabled = not game_running
 		pause_button.text = "再開" if is_game_paused else "一時停止"
 	if step_button != null:
-		step_button.disabled = false
+		step_button.disabled = _is_one_shot_running
 	if stop_button != null:
-		stop_button.disabled = not is_running
+		stop_button.disabled = not game_running
 	if sample_button != null:
-		sample_button.disabled = false
+		sample_button.visible = not has_lesson()
+		sample_button.disabled = has_lesson() or _is_one_shot_running
 
 
 func _on_game_seed_changed(new_seed: int) -> void:
@@ -1137,7 +1201,8 @@ func _build_ui() -> void:
 	margin.add_child(root)
 
 	var bar := HBoxContainer.new()
-	bar.add_theme_constant_override("separation", 10)
+	_toolbar = bar
+	bar.add_theme_constant_override("separation", 6 if (game_mode and has_lesson()) else 10)
 	root.add_child(bar)
 	var title := Label.new()
 	if game_mode:
@@ -1161,6 +1226,8 @@ func _build_ui() -> void:
 		stop_button.disabled = true
 		bar.add_child(stop_button)
 		sample_button = _button("見本を読む", load_sample_code)
+		sample_button.visible = not has_lesson()
+		sample_button.disabled = has_lesson()
 		bar.add_child(sample_button)
 	else:
 		run_button = _button("実行（F5）", run_code)
@@ -1188,23 +1255,25 @@ func _build_ui() -> void:
 	split.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	if has_lesson():
 		var outer := HSplitContainer.new()
+		outer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		outer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		root.add_child(outer)
-		outer.add_child(_build_lesson_panel())
+		_lesson_panel = _build_lesson_panel()
+		outer.add_child(_lesson_panel)
 		split.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		split.size_flags_stretch_ratio = 2.2
+		split.size_flags_stretch_ratio = 2.6 if game_mode else 2.2
 		outer.add_child(split)
 	else:
 		root.add_child(split)
 
 	editor = _build_editor()
 	editor.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	editor.size_flags_stretch_ratio = 1.3 if game_mode else 1.6
+	editor.size_flags_stretch_ratio = 1.4 if (game_mode and has_lesson()) else (1.3 if game_mode else 1.6)
 	split.add_child(editor)
 
 	var side := VBoxContainer.new()
 	side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	side.size_flags_stretch_ratio = 1.2 if game_mode else 1.0
+	side.size_flags_stretch_ratio = 1.15 if (game_mode and has_lesson()) else (1.2 if game_mode else 1.0)
 	side.add_theme_constant_override("separation", 6)
 	split.add_child(side)
 
@@ -1225,7 +1294,7 @@ func _build_ui() -> void:
 	side.add_child(_caption("出力・ログ" if game_mode else "実行結果"))
 	output_box = TextEdit.new()
 	output_box.editable = false
-	output_box.custom_minimum_size = Vector2(0, 72 if game_mode else 0)
+	output_box.custom_minimum_size = Vector2(0, 56 if (game_mode and has_lesson()) else (72 if game_mode else 0))
 	output_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	output_box.size_flags_stretch_ratio = 0.7 if game_mode else 1.0
 	output_box.add_theme_font_override("font", SFTheme.code_font())
@@ -1233,7 +1302,7 @@ func _build_ui() -> void:
 
 	side.add_child(_caption("エラー"))
 	error_view = RichTextLabel.new()
-	error_view.custom_minimum_size = Vector2(0, 120 if game_mode else 160)
+	error_view.custom_minimum_size = Vector2(0, 96 if (game_mode and has_lesson()) else (120 if game_mode else 160))
 	error_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	error_view.selection_enabled = true
 	error_view.add_theme_stylebox_override("normal", SFTheme.box(Color(SFTheme.BG, 0.92), SFTheme.ACCENT_DIM))
@@ -1256,6 +1325,7 @@ func _build_ui() -> void:
 	root.add_child(status_bar)
 	status_label = _caption("F5 で実行・Ctrl+S で保存・Ctrl+Space で補完")
 	status_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	status_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	status_bar.add_child(status_label)
 	save_label = _caption("")
 	status_bar.add_child(save_label)

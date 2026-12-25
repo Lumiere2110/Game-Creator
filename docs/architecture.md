@@ -264,3 +264,12 @@ AI が書いた解説文はテストでは正しさを確かめられないた�
 
 - **単元2 `u02-data-loops` の追加**：`content/curriculum/python/snake/` に `l06-lists`・`l07-for-loop`・`l08-while-loop`・`l09-dicts` の4レッスンを追加し、`course.json` に登録した（各レッスン4問の段階6形式クイズ・正解コード・初期コード・`wrong_*.py` を含む）。進捗集計・UI テストの総レッスン数は `course.json` から動的に算出するよう改め、今後のレッスン追加でもテストの意図を保てるようにした。
 - **リリース書き出しの先祖返り防止（`.github/workflows/release.yml`）**：`main` へ連続 push したときに古いコミットの書き出しが後から終わって `latest` を古い版に戻す問題を防ぐため、`release` ジョブに `concurrency`（`group: release-latest`, `cancel-in-progress: false`）と `main` 先頭コミット確認（`GITHUB_SHA` が先頭でなければ公開せず正常終了）を追加した。さらに、GitHub Actions の concurrency キュー上限（待機1件）により古いコミットが待機中の新しいコミットを押し出してキャンセルするのを防ぐため、`package` ジョブ末尾でも `main` の先頭コミットかを事前確認し、古いコミットは `release` ジョブに入らないようにした。
+
+### 段階7 バッチ0（採点基盤・シミュレータ一本化・CI 並列化）の追記（2026-12-25）
+
+- **スネーク盤面シミュレータの一本化と共有ゴールデンテスト**：`runners/python/snake_sim.py` を新設し、`content/genres/snake/config.json` を正本とする盤面ルールを `grader.py`（採点）と `tools/validate/validate_content.py`（テンプレート検証）の両方から共通利用するようにした。`client/scripts/snake_game.gd` とのルール食い違いを構造的に防ぐため、境界ルール（移動・壁/障害物/自己衝突・尻尾抜け・逆走・成長・盤面クリア・`max_ticks`）を記述した `tests/fixtures/snake_rules_golden.json` を追加し、Python（`tests/python/test_snake_sim.py`）と Godot の両方で同じ JSON を検証する（理由：Godot と Python の PRNG は別方式のため乱数列一致には依存せず、固定ターゲット列でルールの一致を保証する）。
+- **採点形式の拡張（`expect_in`・`class`/`init_args`/`method`・`sim`）**：
+  - `worker.py` の `_make_check_runner` に `expect_in`（許容候補のタプル・リスト・集合リテラル）と `class`/`init_args`/`method`（クラス定義とメソッド呼び出しの検証。クラス未定義・非クラスは `kind: "grading"`, `name: "MissingClass"`）を追加した。教材文字列はすべてプレイヤーコード実行前に `ast.literal_eval` のみで解釈し、比較用関数・型はすべてクロージャに束縛して偽造や任意コード実行を防ぐ。
+  - `grader.py` と `runner.py` に複数ティック通し採点（`sim` ケース）を追加した。常駐 `GameSession`（段階5のトークン検証・独自 JSON 符号化/復号・OS 制限・監査フックをそのまま適用）と親プロセス側の `SnakeSim` で実行し、結果に `require` と `actual: {ticks, score, targets, end_reason}` を返す。終わらない `update()` は1ティック上限（既定 `0.2` 秒）で即座に停止し、さらに1回の採点全体のウォールクロック上限（既定 `20` 秒、最大 `30` 秒、1ケース既定 `10` 秒）を設けて毎ティック粘る遅いコードでも短時間で停止するようにした。
+  - `validate_content.py` に `lesson.json` の任意項目 `"game_mode"`（`bool`）を追加し、クイズ等の `check` で `sim` を禁止・`class` を許可した。
+- **CI の Python ジョブ並列化（`.github/workflows/ci.yml`）**：教材増加に伴う所要時間増を抑えるため、`python` ジョブを `python-validate`（教材検証）と `python-tests`（単体テスト）の2ジョブに分割し、`ubuntu-latest` と `windows-latest` の両方で並列実行するようにした。

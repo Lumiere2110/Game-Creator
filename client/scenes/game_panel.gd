@@ -42,7 +42,7 @@ func _build_ui() -> void:
 
 	# ステータス行（スコア・ティック・状態）
 	var info_bar := HBoxContainer.new()
-	info_bar.add_theme_constant_override("separation", 14)
+	info_bar.add_theme_constant_override("separation", 10)
 	add_child(info_bar)
 
 	score_label = _make_label("スコア: 0", SFTheme.ACCENT)
@@ -54,6 +54,7 @@ func _build_ui() -> void:
 	state_label = _make_label("待機中", SFTheme.MUTED)
 	state_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	state_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	state_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	info_bar.add_child(state_label)
 
 	# 盤面キャンバス
@@ -70,7 +71,7 @@ func _build_ui() -> void:
 
 	# シード・速度バー
 	var ctrl_bar := HBoxContainer.new()
-	ctrl_bar.add_theme_constant_override("separation", 10)
+	ctrl_bar.add_theme_constant_override("separation", 6)
 	add_child(ctrl_bar)
 
 	ctrl_bar.add_child(_make_label("シード:", SFTheme.MUTED))
@@ -79,7 +80,7 @@ func _build_ui() -> void:
 	seed_spin.max_value = 999999
 	seed_spin.step = 1
 	seed_spin.value = _default_seed
-	seed_spin.custom_minimum_size = Vector2(90, 0)
+	seed_spin.custom_minimum_size = Vector2(76, 0)
 	seed_spin.value_changed.connect(_on_seed_value_changed)
 	ctrl_bar.add_child(seed_spin)
 
@@ -94,11 +95,12 @@ func _build_ui() -> void:
 	ctrl_bar.add_child(speed_slider)
 
 	speed_label = _make_label("%d ms" % _default_tick_ms, SFTheme.TEXT)
-	speed_label.custom_minimum_size = Vector2(58, 0)
+	speed_label.custom_minimum_size = Vector2(54, 0)
 	ctrl_bar.add_child(speed_label)
 
 	hint_label = _make_label("盤面クリック後、矢印キーまたは WASD で方向入力できます", SFTheme.MUTED)
 	hint_label.add_theme_font_size_override("font_size", 12)
+	hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(hint_label)
 
 

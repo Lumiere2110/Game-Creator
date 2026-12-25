@@ -558,6 +558,69 @@ class BrokenContentTest(unittest.TestCase):
         self.content.save(lesson)
         self.assertFinds("レッスンのフォルダの直下")
 
+    def test_game_mode_flag_validation(self):
+        lesson = self.content.lesson()
+        lesson["game_mode"] = True
+        self.content.save(lesson)
+        self.assertEqual(self.content.errors(), [])
+
+        lesson["game_mode"] = "yes"
+        self.content.save(lesson)
+        self.assertFinds("game_mode は true か false")
+
+    def test_fill_blank_check_rejects_sim(self):
+        lesson = self.content.lesson()
+        item = self._sample_fill_blank()
+        del item["expect_output"]
+        item["check"] = {"sim": {"ticks": 5, "require": {"no_collision": True}}}
+        lesson["quiz"].append(item)
+        self.content.save(lesson)
+        self.assertFinds("check には sim を書けません")
+
+    def test_task_with_sim_and_expect_in_and_class_validation(self):
+        lesson = self.content.lesson()
+        lesson["game_mode"] = True
+        lesson["task"] = {
+            "prompt": "update(state) と Helper クラスを作る。",
+            "starter": "starter.py",
+            "solution": "solution.py",
+            "tests": [
+                {"name": "方向候補", "call": "update", "args": "{'direction': 'right'}", "expect_in": "('right', 'up')"},
+                {"name": "クラス確認", "class": "Helper", "init_args": "2", "method": "scale", "args": "5", "expect": "10"},
+                {
+                    "name": "直進sim",
+                    "sim": {
+                        "ticks": 5,
+                        "targets": [[12, 7]],
+                        "require": {"no_collision": True, "min_targets": 1},
+                    },
+                },
+            ],
+            "wrong_solutions": [
+                {"file": "wrong_one_line.py", "why": "左へ進み目標を取れない", "fails": ["方向候補", "直進sim"]},
+            ],
+        }
+        self.content.save(lesson)
+        self.content.write(
+            "solution.py",
+            "class Helper:\n    def __init__(self, k):\n        self.k = k\n"
+            "    def scale(self, v):\n        return self.k * v\n"
+            "def update(state):\n    return 'right'\n",
+        )
+        self.content.write("starter.py", "def update(state):\n    return 'up'\n")
+        self.content.write(
+            "wrong_one_line.py",
+            "class Helper:\n    def __init__(self, k):\n        self.k = k\n"
+            "    def scale(self, v):\n        return self.k * v\n"
+            "def update(state):\n    return 'down'\n",
+        )
+        self.assertEqual(self.content.errors(), [])
+
+        # sim テストの require が壊れていれば検出する
+        lesson["task"]["tests"][2]["sim"]["require"] = {}
+        self.content.save(lesson)
+        self.assertFinds("sim.require")
+
 
 class BrokenErrorCatalogTest(unittest.TestCase):
     """エラー解説（errors.json）の誤りを見つけられるか。速くするため NameError だけにしぼる。"""

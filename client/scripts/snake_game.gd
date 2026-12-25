@@ -37,6 +37,9 @@ var points_per_target: int = 10
 var max_ticks: int = 2000
 var default_seed: int = 42
 var initial_obstacles: Array[Vector2i] = []
+var initial_body: Array[Vector2i] = []
+var scripted_targets: Array[Vector2i] = []
+var use_scripted_targets: bool = false
 
 var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 var current_seed: int = 42
@@ -53,6 +56,7 @@ var collision_pos: Vector2i = Vector2i(-1, -1)
 var has_collision: bool = false
 var input_queue: Array[String] = []
 var last_input: Variant = null
+var _scripted_target_index: int = 0
 
 
 func _init(cfg: Dictionary = {}) -> void:
@@ -72,6 +76,10 @@ func configure(cfg: Dictionary) -> void:
 	max_ticks = 2000
 	default_seed = 42
 	initial_obstacles.clear()
+	initial_body.clear()
+	scripted_targets.clear()
+	use_scripted_targets = false
+	_scripted_target_index = 0
 
 	if cfg.is_empty():
 		return
@@ -106,8 +114,47 @@ func configure(cfg: Dictionary) -> void:
 		points_per_target = int(rules.get("points_per_target", points_per_target))
 		max_ticks = maxi(1, int(rules.get("max_ticks", max_ticks)))
 
+	var initial_var: Variant = cfg.get("initial")
+	if initial_var is Dictionary:
+		var initial_dict: Dictionary = initial_var
+		var init_dir_text: String = str(initial_dict.get("direction", initial_direction))
+		if init_dir_text in DIRECTIONS:
+			initial_direction = init_dir_text
+		var init_body_var: Variant = initial_dict.get("body")
+		if init_body_var is Array:
+			var init_body_arr: Array = init_body_var
+			for cell_var: Variant in init_body_arr:
+				if cell_var is Array:
+					var cell_arr: Array = cell_var
+					if cell_arr.size() >= 2:
+						initial_body.append(Vector2i(int(cell_arr[0]), int(cell_arr[1])))
+
+	var targets_var: Variant = cfg.get("targets")
+	if targets_var is Array:
+		var targets_arr: Array = targets_var
+		use_scripted_targets = true
+		for target_item_var: Variant in targets_arr:
+			if target_item_var is Array:
+				var target_cell: Array = target_item_var
+				if target_cell.size() >= 2:
+					scripted_targets.append(Vector2i(int(target_cell[0]), int(target_cell[1])))
+
 	if cfg.has("default_seed"):
 		default_seed = int(cfg.get("default_seed", default_seed))
+
+
+## 固定ターゲット列を設定する。空配列を渡すと「目標なし（使い切り）」の固定モードになる。
+func set_scripted_targets(targets: Array[Vector2i]) -> void:
+	scripted_targets = targets.duplicate()
+	use_scripted_targets = true
+	_scripted_target_index = 0
+
+
+## 固定ターゲット列を解除して乱数スポーンへ戻す。
+func clear_scripted_targets() -> void:
+	scripted_targets.clear()
+	use_scripted_targets = false
+	_scripted_target_index = 0
 
 
 ## 乱数の種を固定して盤面を初期状態に戻す。
@@ -126,19 +173,24 @@ func reset(seed_value: Variant = null) -> void:
 	input_queue.clear()
 	last_input = null
 	obstacles = initial_obstacles.duplicate()
+	_scripted_target_index = 0
 
 	body.clear()
-	var dir_vec_var: Variant = DIR_VECTORS.get(initial_direction, Vector2i(1, 0))
-	var dir_vec: Vector2i = dir_vec_var if dir_vec_var is Vector2i else Vector2i(1, 0)
-	for i: int in range(initial_length):
-		body.append(initial_head - dir_vec * i)
+	if not initial_body.is_empty():
+		body = initial_body.duplicate()
+	else:
+		var dir_vec_var: Variant = DIR_VECTORS.get(initial_direction, Vector2i(1, 0))
+		var dir_vec: Vector2i = dir_vec_var if dir_vec_var is Vector2i else Vector2i(1, 0)
+		for i: int in range(initial_length):
+			body.append(initial_head - dir_vec * i)
 
 	if not _spawn_target():
 		status = "clear"
 		end_reason = "clear"
 
 
-## 空きマスを (y, x) の昇順で集めて乱数で1マス選ぶ。空きマスがなければ false。
+## 空きマスを (y, x) の昇順で集めて目標を配置する。空きマスがなければ false（盤面クリア）。
+## 固定ターゲット列（scripted_targets）が有効なときは先頭から順に使い、使い切ったら目標なし（has_target=false）で true。
 func _spawn_target() -> bool:
 	var occupied: Dictionary = {}
 	for cell: Vector2i in body:
@@ -157,6 +209,20 @@ func _spawn_target() -> bool:
 		has_target = false
 		target = Vector2i(-1, -1)
 		return false
+
+	if use_scripted_targets or not scripted_targets.is_empty():
+		while _scripted_target_index < scripted_targets.size():
+			var next_pos: Vector2i = scripted_targets[_scripted_target_index]
+			_scripted_target_index += 1
+			if (next_pos.x >= 0 and next_pos.x < width
+					and next_pos.y >= 0 and next_pos.y < height
+					and not occupied.has(next_pos)):
+				target = next_pos
+				has_target = true
+				return true
+		has_target = false
+		target = Vector2i(-1, -1)
+		return true
 
 	var index: int = rng.randi_range(0, empty_cells.size() - 1)
 	target = empty_cells[index]

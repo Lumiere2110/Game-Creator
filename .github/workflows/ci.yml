@@ -5,8 +5,8 @@ on:
   workflow_dispatch:
 
 jobs:
-  python:
-    name: Python (${{ matrix.os }})
+  python-validate:
+    name: Python validate (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -19,6 +19,19 @@ jobs:
           python-version: "3.13"
       - name: Validate content (run every example, solution and quiz)
         run: python tools/validate/validate_content.py
+
+  python-tests:
+    name: Python tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
       - name: Runner and content tests
         run: python -m unittest discover -s tests/python -v
 

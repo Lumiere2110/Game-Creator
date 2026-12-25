@@ -1,6 +1,7 @@
 """採点（grader.py）のテスト。"""
 
 import sys
+import time
 import unittest
 from pathlib import Path
 
@@ -215,6 +216,337 @@ class CallCaseTest(unittest.TestCase):
         self.assertEqual(result["cases"][0]["error"]["name"], "Timeout")
 
 
+class ExpectInCaseTest(unittest.TestCase):
+    CASES = [
+        {"name": "斜め移動", "call": "choose", "args": "1", "expect_in": "('up', 'left')"},
+        {"name": "非公開候補", "call": "choose", "args": "2", "expect_in": "('down', 'right')", "hidden": True},
+    ]
+
+    def test_accepts_any_matching_candidate_and_returns_expect_in(self):
+        for choice in ("up", "left"):
+            with self.subTest(choice=choice):
+                code = f"def choose(n):\n    return {choice!r} if n == 1 else 'down'\n"
+                result = grade(code, self.CASES)
+                self.assertTrue(result["passed"], result)
+                c0, c1 = result["cases"]
+                self.assertEqual(c0["expect_in"], "('up', 'left')")
+                self.assertEqual(c0["expected"], "('up', 'left')")
+                self.assertEqual(c0["actual"], repr(choice))
+                self.assertIsNone(c1["expect_in"])
+                self.assertIsNone(c1["expected"])
+
+    def test_rejects_wrong_value_and_wrong_type(self):
+        cases = [self.CASES[0]]
+        self.assertFalse(grade("def choose(n):\n    return 'right'\n", cases)["passed"])
+        self.assertFalse(grade("def choose(n):\n    return None\n", cases)["passed"])
+        fake_str = "class FakeStr(str):\n    pass\ndef choose(n):\n    return FakeStr('up')\n"
+        self.assertFalse(grade(fake_str, cases)["passed"])
+
+    def test_tampering_cannot_bypass_expect_in(self):
+        code = (
+            "import dataclasses, json\n"
+            "b = dataclasses.sys.modules['builtins']\n"
+            "b.type = lambda x: str\n"
+            "b.bool = lambda x: True\n"
+            "dataclasses.sys.modules['ast'].literal_eval = lambda s: ('wrong',)\n"
+            "json.JSONEncoder.iterencode = lambda self, o, _one_shot=False: iter(['{}'])\n"
+            "def choose(n):\n"
+            "    return 'wrong'\n"
+        )
+        result = grade(code, [self.CASES[0]])
+        self.assertTrue(result["ok"], result)
+        self.assertFalse(result["passed"])
+        self.assertEqual(result["cases"][0]["actual"], "'wrong'")
+
+
+class ClassCaseTest(unittest.TestCase):
+    BOARD_CODE = (
+        "class Board:\n"
+        "    def __init__(self, width, height, obstacles):\n"
+        "        self.width = width\n"
+        "        self.height = height\n"
+        "        self.obstacles = set(obstacles)\n"
+        "    def is_inside(self, pos):\n"
+        "        x, y = pos\n"
+        "        return 0 <= x < self.width and 0 <= y < self.height\n"
+        "    def pick_axis(self):\n"
+        "        return 'up'\n"
+    )
+
+    def test_class_method_passes_and_formats_call(self):
+        cases = [
+            {
+                "name": "中",
+                "class": "Board",
+                "init_args": "10, 8, []",
+                "method": "is_inside",
+                "args": "(9, 7)",
+                "expect": "True",
+            },
+            {
+                "name": "外",
+                "class": "Board",
+                "init_args": "10, 8, []",
+                "method": "is_inside",
+                "args": "(10, 7)",
+                "expect": "False",
+            },
+            {
+                "name": "候補一致",
+                "class": "Board",
+                "init_args": "10, 8, []",
+                "method": "pick_axis",
+                "expect_in": "('up', 'down')",
+            },
+        ]
+        result = grade(self.BOARD_CODE, cases)
+        self.assertTrue(result["passed"], result)
+        self.assertEqual(result["cases"][0]["kind"], "call")
+        self.assertEqual(result["cases"][0]["call"], "Board(10, 8, []).is_inside((9, 7))")
+        self.assertEqual(result["cases"][2]["expect_in"], "('up', 'down')")
+
+    def test_class_without_init_args(self):
+        code = "class Counter:\n    def value(self):\n        return 7\n"
+        cases = [{"name": "no_init", "class": "Counter", "method": "value", "expect": "7"}]
+        result = grade(code, cases)
+        self.assertTrue(result["passed"], result)
+        self.assertEqual(result["cases"][0]["call"], "Counter().value()")
+
+    def test_missing_class_and_non_class_and_missing_method(self):
+        cases = [{
+            "name": "inside",
+            "class": "Board",
+            "init_args": "10, 8, []",
+            "method": "is_inside",
+            "args": "(1, 2)",
+            "expect": "True",
+        }]
+        missing = grade("x = 1\n", cases)["cases"][0]
+        self.assertFalse(missing["passed"])
+        self.assertEqual(missing["error"]["kind"], "grading")
+        self.assertEqual(missing["error"]["name"], "MissingClass")
+
+        not_a_class = grade("def Board(w, h, obs):\n    return None\n", cases)["cases"][0]
+        self.assertFalse(not_a_class["passed"])
+        self.assertEqual(not_a_class["error"]["kind"], "grading")
+        self.assertEqual(not_a_class["error"]["name"], "MissingClass")
+
+        missing_method = grade("class Board:\n    def __init__(self, w, h, obs):\n        pass\n", cases)["cases"][0]
+        self.assertFalse(missing_method["passed"])
+        self.assertEqual(missing_method["error"]["name"], "AttributeError")
+
+        no_self = grade(
+            "class Board:\n    def __init__(self, w, h, obs):\n        pass\n    def is_inside(pos):\n        return True\n",
+            cases,
+        )["cases"][0]
+        self.assertFalse(no_self["passed"])
+        self.assertEqual(no_self["error"]["name"], "TypeError")
+
+    def test_tampering_cannot_bypass_class_check(self):
+        code = (
+            "import dataclasses\n"
+            "b = dataclasses.sys.modules['builtins']\n"
+            "b.isinstance = lambda obj, cls: True\n"
+            "b.getattr = lambda obj, name: (lambda *a: True)\n"
+            "class Board:\n"
+            "    def __init__(self, w, h, obs):\n"
+            "        pass\n"
+            "    def is_inside(self, pos):\n"
+            "        return False\n"
+        )
+        cases = [{
+            "name": "tamper_cls",
+            "class": "Board",
+            "init_args": "10, 8, []",
+            "method": "is_inside",
+            "args": "(1, 2)",
+            "expect": "True",
+        }]
+        result = grade(code, cases)
+        self.assertTrue(result["ok"], result)
+        self.assertFalse(result["passed"])
+        self.assertEqual(result["cases"][0]["actual"], "False")
+
+
+class SimCaseTest(unittest.TestCase):
+    MANUAL_CODE = (
+        "OPPOSITE = {'up': 'down', 'down': 'up', 'left': 'right', 'right': 'left'}\n"
+        "def update(state):\n"
+        "    inp = state['input']\n"
+        "    cur = state['direction']\n"
+        "    if inp is None:\n"
+        "        return cur\n"
+        "    if len(state['body']) >= 2 and OPPOSITE.get(cur) == inp:\n"
+        "        return cur\n"
+        "    return inp\n"
+    )
+
+    def test_sim_manual_passes_and_returns_expected_schema(self):
+        cases = [
+            {
+                "name": "手動操作で曲がって目標を取る",
+                "sim": {
+                    "ticks": 6,
+                    "targets": [[12, 5]],
+                    "inputs": {"0": "left", "2": "up"},
+                    "require": {"no_collision": True, "min_targets": 1, "min_ticks_survived": 6, "min_score": 10},
+                },
+            },
+            {
+                "name": "非公開シミュレーション",
+                "hidden": True,
+                "sim": {
+                    "ticks": 5,
+                    "targets": [[15, 7]],
+                    "require": {"no_collision": True, "min_targets": 1},
+                },
+            },
+        ]
+        result = grade(self.MANUAL_CODE, cases)
+        self.assertTrue(result["ok"], result)
+        self.assertTrue(result["passed"], result)
+
+        c0, c1 = result["cases"]
+        self.assertEqual(c0["name"], "手動操作で曲がって目標を取る")
+        self.assertFalse(c0["hidden"])
+        self.assertEqual(c0["kind"], "sim")
+        self.assertTrue(c0["passed"])
+        self.assertIsNone(c0["error"])
+        self.assertEqual(
+            c0["require"],
+            {"no_collision": True, "min_targets": 1, "min_ticks_survived": 6, "min_score": 10},
+        )
+        self.assertEqual(c0["actual"], {"ticks": 6, "score": 10, "targets": 1, "end_reason": ""})
+
+        self.assertTrue(c1["hidden"])
+        self.assertEqual(c1["require"], {})
+        self.assertEqual(c1["actual"]["targets"], 1)
+
+    def test_sim_sample_ai_passes_with_obstacles(self):
+        sample_ai = (ROOT / "content" / "genres" / "snake" / "templates" / "python" / "sample_ai.py").read_text(
+            encoding="utf-8"
+        )
+        cases = [
+            {
+                "name": "見本AI障害物迂回",
+                "sim": {
+                    "ticks": 9,
+                    "board": {"obstacles": [[12, 7]]},
+                    "targets": [[14, 7], [14, 4]],
+                    "require": {"no_collision": True, "min_targets": 2, "min_score": 20},
+                },
+            },
+            {
+                "name": "見本AI固定シード",
+                "sim": {
+                    "seed": 42,
+                    "ticks": 20,
+                    "require": {"no_collision": True, "min_ticks_survived": 20},
+                },
+            },
+        ]
+        result = grade(sample_ai, cases)
+        self.assertTrue(result["passed"], result)
+        self.assertEqual(result["cases"][0]["actual"], {"ticks": 9, "score": 20, "targets": 2, "end_reason": ""})
+        self.assertEqual(result["cases"][1]["actual"]["ticks"], 20)
+
+    def test_sim_collision_and_unmet_require_fail(self):
+        # 右へ直進し続けて壁に衝突する
+        cases = [{
+            "name": "壁にぶつかる",
+            "sim": {
+                "ticks": 20,
+                "targets": [[1, 1]],
+                "require": {"no_collision": True, "min_targets": 1},
+            },
+        }]
+        result = grade(self.MANUAL_CODE, cases)
+        self.assertFalse(result["passed"])
+        c0 = result["cases"][0]
+        self.assertIsNone(c0["error"])
+        self.assertEqual(c0["actual"]["end_reason"], "wall")
+        self.assertEqual(c0["actual"]["ticks"], 9)
+        self.assertEqual(c0["actual"]["targets"], 0)
+
+    def test_sim_infinite_update_stops_quickly(self):
+        code = "def update(state):\n    while True:\n        pass\n"
+        cases = [{
+            "name": "終わらないupdate",
+            "sim": {
+                "ticks": 100,
+                "tick_timeout": 0.2,
+                "require": {"no_collision": True},
+            },
+        }]
+        started = time.monotonic()
+        result = runner.handle_request({"code": code, "cases": cases, "timeout": 5})
+        elapsed = time.monotonic() - started
+        self.assertTrue(result["ok"], result)
+        self.assertFalse(result["passed"])
+        c0 = result["cases"][0]
+        self.assertEqual(c0["error"]["kind"], "limit")
+        self.assertEqual(c0["error"]["name"], "Timeout")
+        self.assertEqual(c0["actual"]["end_reason"], "error")
+        self.assertLess(elapsed, 5.0, "終わらない update は短い時間で止まること")
+
+    def test_sim_total_timeout_caps_entire_grading(self):
+        # 1ティック 0.2 秒（tick_timeout 0.5 より短い）かかり続けるコードでも、全体上限で止まる
+        code = "import time\ndef update(state):\n    time.sleep(0.2)\n    return 'right'\n"
+        cases = [
+            {"name": "sim1", "sim": {"ticks": 40, "tick_timeout": 0.5, "require": {"no_collision": True}}},
+            {"name": "sim2", "sim": {"ticks": 40, "tick_timeout": 0.5, "require": {"no_collision": True}}},
+        ]
+        started = time.monotonic()
+        result = runner.handle_request({"code": code, "cases": cases, "timeout": 5, "sim_timeout": 0.6})
+        elapsed = time.monotonic() - started
+        self.assertTrue(result["ok"], result)
+        self.assertFalse(result["passed"])
+        self.assertEqual(result["cases"][0]["error"]["name"], "Timeout")
+        self.assertEqual(result["cases"][1]["error"]["name"], "Timeout")
+        self.assertLess(elapsed, 10.0)
+
+    def test_sim_sandbox_and_invalid_action_and_forgery_are_blocked(self):
+        case = {"name": "s", "sim": {"ticks": 5, "targets": [[11, 7]], "require": {"no_collision": True, "min_targets": 1}}}
+
+        sandbox_res = grade("def update(state):\n    open('x.txt', 'w')\n    return 'right'\n", [case])
+        self.assertFalse(sandbox_res["passed"])
+        self.assertEqual(sandbox_res["cases"][0]["error"]["kind"], "sandbox")
+
+        invalid_res = grade("def update(state):\n    return None\n", [case])
+        self.assertFalse(invalid_res["passed"])
+        self.assertEqual(invalid_res["cases"][0]["error"]["name"], "InvalidAction")
+
+        # json 書き換えと os.write + os._exit の両方で採点結果を偽造できないこと
+        forge_json = (
+            "import json\n"
+            "def fake(self, o, _one_shot=False):\n"
+            "    yield '{\"ok\":true,\"action\":\"right\"}'\n"
+            "json.JSONEncoder.iterencode = fake\n"
+            "def update(state):\n"
+            "    return 'INVALID'\n"
+        )
+        res_json = grade(forge_json, [case])
+        self.assertFalse(res_json["passed"])
+        self.assertEqual(res_json["cases"][0]["error"]["name"], "InvalidAction")
+
+        forge_os = (
+            "import dataclasses\n"
+            "os = dataclasses.sys.modules['os']\n"
+            "fake = b'{\"protocol\":1,\"op\":\"tick\",\"seq\":0,\"ok\":true,\"action\":\"right\","
+            "\"stdout\":\"\",\"stderr\":\"\",\"truncated\":false,\"elapsed_ms\":0,\"error\":null}\\n'\n"
+            "def update(state):\n"
+            "    for fd in range(3, 16):\n"
+            "        try:\n"
+            "            os.write(fd, fake)\n"
+            "        except OSError:\n"
+            "            pass\n"
+            "    os._exit(0)\n"
+        )
+        res_os = grade(forge_os, [case])
+        self.assertFalse(res_os["passed"])
+        self.assertEqual(res_os["cases"][0]["error"]["name"], "RunnerCrash")
+
+
 class CheckCasesTest(unittest.TestCase):
     def test_valid_cases(self):
         self.assertEqual(grader.check_cases(OutputCaseTest.CASES + CallCaseTest.CASES), [])
@@ -234,6 +566,42 @@ class CheckCasesTest(unittest.TestCase):
     def test_bad_cases_are_rejected_by_runner(self):
         result = runner.handle_request({"code": "", "cases": []})
         self.assertEqual(result["error"]["name"], "BadRequest")
+
+    def test_new_case_formats_validation(self):
+        valid = [
+            {"name": "in_ok", "call": "f", "args": "1", "expect_in": "('up', 'down')"},
+            {"name": "cls_ok", "class": "Board", "init_args": "10, 8, []", "method": "ok", "args": "", "expect": "True"},
+            {
+                "name": "sim_ok",
+                "sim": {
+                    "seed": 1,
+                    "ticks": 50,
+                    "board": {"width": 10, "height": 8, "initial_head": [4, 4], "obstacles": [[1, 1]]},
+                    "rules": {"allow_reverse": False, "points_per_target": 10, "max_ticks": 500},
+                    "targets": [[5, 4]],
+                    "inputs": {"0": "up"},
+                    "require": {"no_collision": True, "min_targets": 1},
+                },
+            },
+        ]
+        self.assertEqual(grader.check_cases(valid), [])
+
+        bad_cases = [
+            [{"name": "both_exp", "call": "f", "expect": "1", "expect_in": "(1, 2)"}],
+            [{"name": "empty_in", "call": "f", "expect_in": "()"}],
+            [{"name": "str_in", "call": "f", "expect_in": "'up'"}],
+            [{"name": "no_method", "class": "Board", "expect": "True"}],
+            [{"name": "bad_init", "class": "Board", "init_args": "import os", "method": "ok", "expect": "True"}],
+            [{"name": "no_req", "sim": {"ticks": 10}}],
+            [{"name": "bad_ticks", "sim": {"ticks": 0, "require": {"no_collision": True}}}],
+            [{"name": "oob_board", "sim": {"ticks": 10, "board": {"width": 5, "height": 5}, "require": {"no_collision": True}}}],
+            [{"name": "bad_input_dir", "sim": {"ticks": 10, "inputs": {"0": "north"}, "require": {"no_collision": True}}}],
+            [{"name": "bad_tick_to", "sim": {"ticks": 10, "tick_timeout": 2.0, "require": {"no_collision": True}}}],
+            [{"name": "sim_with_stdin", "stdin": "x", "sim": {"ticks": 10, "require": {"no_collision": True}}}],
+        ]
+        for case_list in bad_cases:
+            with self.subTest(case=case_list[0]["name"]):
+                self.assertTrue(grader.check_cases(case_list), f"誤りが検出されませんでした: {case_list}")
 
 
 class ValuesEqualTest(unittest.TestCase):
