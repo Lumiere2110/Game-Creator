@@ -105,6 +105,7 @@ func _build_ui() -> void:
 	speed_slider.step = 10
 	speed_slider.value = _default_tick_ms
 	speed_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	speed_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	speed_slider.value_changed.connect(_on_speed_value_changed)
 	ctrl_bar.add_child(speed_slider)
 

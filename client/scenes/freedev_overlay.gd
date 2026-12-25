@@ -96,4 +96,15 @@ static func make_spin(value: int, low: int, high: int) -> SpinBox:
 	spin.step = 1
 	spin.value = value
 	spin.custom_minimum_size = Vector2(90, 0)
+	# 人が打っている途中かどうかを覚える（text_changed は、コードから値を変えたときには出ない）
+	spin.get_line_edit().text_changed.connect(func(_text: String) -> void: spin.set_meta("typing", true))
+	spin.value_changed.connect(func(_value: float) -> void: spin.set_meta("typing", false))
 	return spin
+
+
+## 数字を打ってすぐボタンを押したときに、その数字を値に入れる。
+## 打っていないときに apply() を呼ぶと、欄に残った古い文字で値が戻ることがあるので呼ばない。
+static func commit_spin(spin: SpinBox) -> void:
+	if bool(spin.get_meta("typing", false)):
+		spin.apply()
+		spin.set_meta("typing", false)

@@ -267,6 +267,14 @@ func _draw_collision_ring(origin: Vector2, cell_size: float, cell: Vector2i) -> 
 	draw_arc(center, cell_size * 0.85, 0.0, TAU, 24, Color(SFTheme.ERROR, 0.45), 1.5)
 
 
+## 幅に入る文字の大きさ（wanted 以下、9 以上）。
+static func _fit_font_size(font: Font, text: String, wanted: int, width: float) -> int:
+	var font_size: int = wanted
+	while font_size > 9 and font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > width:
+		font_size -= 1
+	return font_size
+
+
 func _draw_overlay(board_rect: Rect2) -> void:
 	var font: Font = _coord_font if _coord_font != null else get_theme_default_font()
 	if font == null:
@@ -291,7 +299,8 @@ func _draw_overlay(board_rect: Rect2) -> void:
 		game.score, game.tick, game.current_seed
 	]
 
-	var box_w: float = minf(board_rect.size.x - 16.0, 380.0)
+	# 盤面より広くてもよいので、画面の幅に入る大きさにする
+	var box_w: float = minf(size.x - 16.0, 380.0)
 	var box_h: float = 76.0
 	var box_pos := Vector2(
 		board_rect.position.x + (board_rect.size.x - box_w) * 0.5,
@@ -307,7 +316,7 @@ func _draw_overlay(board_rect: Rect2) -> void:
 		title_text,
 		HORIZONTAL_ALIGNMENT_CENTER,
 		box_w,
-		16,
+		_fit_font_size(font, title_text, 16, box_w - 12.0),
 		border_color
 	)
 	draw_string(
@@ -316,6 +325,6 @@ func _draw_overlay(board_rect: Rect2) -> void:
 		detail_text,
 		HORIZONTAL_ALIGNMENT_CENTER,
 		box_w,
-		13,
+		_fit_font_size(font, detail_text, 13, box_w - 12.0),
 		SFTheme.TEXT
 	)

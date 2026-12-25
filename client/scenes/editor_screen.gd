@@ -1544,7 +1544,8 @@ func _build_ui() -> void:
 	var title := Label.new()
 	_title_label = title
 	if game_mode:
-		title.text = "%s × %s（ゲーム）" % [language.get("name", ""), genre.get("name", "")]
+		# ボタンが多いので短くする（長いと2段に折り返し、下の欄が狭くなる）
+		title.text = "%s（ゲーム）" % language.get("name", "")
 	else:
 		title.text = "%s × %s" % [language.get("name", ""), genre.get("name", "")]
 	if is_freedev():
@@ -1613,11 +1614,18 @@ func _build_ui() -> void:
 	editor.size_flags_stretch_ratio = 1.4 if (game_mode and has_lesson()) else (1.3 if game_mode else 1.6)
 	split.add_child(editor)
 
+	# 文字を大きくしたり窓を小さくしたりしても、画面の下が切れずにスクロールで見られるようにする
+	var side_scroll := ScrollContainer.new()
+	side_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	side_scroll.follow_focus = true
+	side_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	side_scroll.size_flags_stretch_ratio = 1.15 if (game_mode and has_lesson()) else (1.2 if game_mode else 1.0)
+	split.add_child(side_scroll)
 	var side := VBoxContainer.new()
 	side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	side.size_flags_stretch_ratio = 1.15 if (game_mode and has_lesson()) else (1.2 if game_mode else 1.0)
+	side.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	side.add_theme_constant_override("separation", 6)
-	split.add_child(side)
+	side_scroll.add_child(side)
 
 	if game_mode:
 		game_panel = GamePanel.new()

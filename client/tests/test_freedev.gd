@@ -379,6 +379,9 @@ static func _test_screens(tree: SceneTree, check_fn: Callable) -> void:
 	var panel: FreeDevRulePanel = screen.freedev_panel
 	check_fn.call(panel != null, "ルールの画面が開く")
 	panel.fields["width"].value = 12
+	var height_edit: LineEdit = panel.fields["height"].get_line_edit()
+	height_edit.text = "14"
+	height_edit.text_changed.emit("14")
 	check_fn.call(panel.map_editor.custom_minimum_size.x == 12.0 * FreeDevMapEditor.CELL, "幅を変えると編集用の盤面も変わる")
 	check_fn.call(panel.map_editor.toggle(Vector2i(0, 0)) and not panel.map_editor.toggle(Vector2i(6, 7)), "障害物を置ける。自機の上には置けない")
 	panel.add_drone()
@@ -387,7 +390,7 @@ static func _test_screens(tree: SceneTree, check_fn: Callable) -> void:
 	check_fn.call(panel.drone_code_check.visible, "自作のドローンを選ぶと、ひな形を足すか聞く")
 	panel.apply()
 	await tree.process_frame
-	check_fn.call(screen.freedev_panel == null and screen.game.width == 12 and screen.game.obstacles == [Vector2i(0, 0)], "設定がゲームに反映される")
+	check_fn.call(screen.freedev_panel == null and screen.game.width == 12 and screen.game.height == 14 and screen.game.obstacles == [Vector2i(0, 0)], "設定がゲームに反映される（打っただけの数字も入る）")
 	check_fn.call("def update_drone(state, drone):" in screen.editor.text and screen._has_drone_function(), "ひな形がコードに足される")
 	var project_id: String = str(screen.freedev_project["id"])
 	check_fn.call(int(main._freedev_store().load_project(project_id)["project"]["config"]["board"]["width"]) == 12, "設定が保存される")

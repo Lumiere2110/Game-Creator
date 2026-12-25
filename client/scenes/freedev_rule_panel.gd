@@ -273,10 +273,10 @@ func apply() -> void:
 	# 数字を打った直後に押しても、その数字が入るようにする
 	for key: String in fields:
 		var spin: SpinBox = fields[key]
-		spin.apply()
+		commit_spin(spin)
 	for parts: Dictionary in drone_rows:
 		var x_spin: SpinBox = parts["x"]
 		var y_spin: SpinBox = parts["y"]
-		x_spin.apply()
-		y_spin.apply()
+		commit_spin(x_spin)
+		commit_spin(y_spin)
 	applied.emit(read_config(), needs_drone_code() and drone_code_check.button_pressed)

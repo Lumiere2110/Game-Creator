@@ -66,7 +66,7 @@ func _run() -> void:
 	await _shot("freedev_hub")
 	_main.open_freedev_project(id)
 	screen = _editor()
-	await _play(screen, 42)
+	await _play(screen, 400)
 	await _shot("freedev_game")
 	screen.open_rules()
 	await _shot("freedev_rules")

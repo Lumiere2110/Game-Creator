@@ -192,6 +192,7 @@ func _ensure_built() -> void:
 	code_font_slider.max_value = SettingsStore.MAX_CODE_FONT_SIZE
 	code_font_slider.step = 1
 	code_font_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	code_font_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	code_font_slider.value_changed.connect(_on_font_slider_changed)
 	font_row.add_child(code_font_slider)
 

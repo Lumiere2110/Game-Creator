@@ -30,6 +30,27 @@ static func code_font() -> Font:
 	return font
 
 
+## 画面の文字用のフォント。日本語の字形で出るものを順に探す。
+## 指定しないと、OS によっては「、」「。」や漢字が中国語の字形になる。
+static func ui_font() -> Font:
+	var font := SystemFont.new()
+	font.font_names = PackedStringArray([
+		"Yu Gothic UI", "Meiryo UI", "Meiryo", "Hiragino Sans", "Noto Sans CJK JP", "Noto Sans JP", "IPAexGothic"])
+	font.font_weight = 500
+	return font
+
+
+## チェック欄の印。標準の絵は暗い背景で見えないので、枠を描いて作る。
+static func check_icon(checked: bool, size: int, color: Color) -> Texture2D:
+	var image: Image = Image.create_empty(size, size, false, Image.FORMAT_RGBA8)
+	for y: int in range(size):
+		for x: int in range(size):
+			var edge: int = mini(mini(x, y), mini(size - 1 - x, size - 1 - y))
+			if edge < 2 or (checked and edge >= 5):
+				image.set_pixel(x, y, color)
+	return ImageTexture.create_from_image(image)
+
+
 ## UI 文字倍率（0.9〜1.4）を適用したフォントサイズを返す。
 static func scaled_size(base_size: int, ui_scale: float = 1.0) -> int:
 	return maxi(11, int(round(float(base_size) * clampf(ui_scale, 0.9, 1.4))))
@@ -65,6 +86,7 @@ static func _bar_box(bg: Color, border: Color, thickness: int = 6) -> StyleBoxFl
 static func build(ui_scale: float = 1.0) -> Theme:
 	var t := Theme.new()
 	var scale: float = clampf(ui_scale, 0.9, 1.4)
+	t.default_font = ui_font()
 	t.default_font_size = scaled_size(18, scale)
 
 	t.set_color("font_color", "Label", TEXT)
@@ -89,6 +111,10 @@ static func build(ui_scale: float = 1.0) -> Theme:
 		t.set_color("font_hover_pressed_color", btn_type, ACCENT)
 		t.set_color("font_focus_color", btn_type, TEXT)
 		t.set_color("font_disabled_color", btn_type, MUTED)
+
+	var check_size: int = scaled_size(18, scale)
+	t.set_icon("checked", "CheckBox", check_icon(true, check_size, ACCENT))
+	t.set_icon("unchecked", "CheckBox", check_icon(false, check_size, MUTED))
 
 	t.set_stylebox("panel", "PanelContainer", box(Color(PANEL, 0.85), ACCENT_DIM))
 
