@@ -53,6 +53,19 @@ func _run() -> void:
 	await _play(screen, 40)
 	await _shot("game")
 
+	var scout: Dictionary = _main.content.get_genres_for("python")[1]
+	_main.show_game(scout)
+	screen = _editor()
+	screen.load_sample_code(true)
+	await _play(screen, 9)
+	await _shot("scout_game")
+	screen.stop_game()
+	await _play(screen, 60)
+	await _shot("scout_clear")
+	_main.show_course(scout)
+	await _shot("scout_course")
+	_main.show_course(genre)
+
 	var store: FreeDevStore = _main._freedev_store()
 	var sample: String = _main.content.get_genre_template("snake", "python", "sample")
 	var id: String = store.create_project("ネオンの迷路", sample, {

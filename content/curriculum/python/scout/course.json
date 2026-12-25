@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "language": "python",
+  "genre": "scout",
+  "title": "Python でセクター探索 AI を作る",
+  "description": "エネルギーと監視ドローンのあるセクターから、自分のコードで脱出する。",
+  "python_version": "3.13",
+  "units": [
+    {
+      "id": "u01-scout-basics",
+      "title": "基礎：盤面とエネルギー",
+      "lessons": []
+    }
+  ]
+}

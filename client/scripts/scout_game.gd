@@ -1,5 +1,5 @@
 class_name ScoutGame
-extends RefCounted
+extends GridGame
 ## セクター探索（scout）のルールと状態管理。UI に依存しない。
 ## runners/python/scout_sim.py と同じルールで、tests/fixtures/scout_rules_golden.json で一致を確かめる。
 ## ルールの数値は content/genres/scout/config.json だけに置き、ここには書かない。
@@ -23,7 +23,6 @@ const END_REASON_LABELS: Dictionary = {
 const STATE_RULES: Array[String] = [
 	"pulse_cost", "pulse_radius", "pulse_cooldown_ticks", "pulse_stun_ticks", "wait_recover", "bump_cost", "hazard_wait_cost",
 ]
-const NOWHERE := Vector2i(-1, -1)
 
 
 class Drone:
@@ -51,18 +50,9 @@ class Cache:
 var board: Dictionary = {}
 var rules: Dictionary = {}
 var terrain: Array[String] = []
-var width: int = 0
-var height: int = 0
 var exit_pos: Vector2i = Vector2i.ZERO
-var default_seed: int = 42
 var scripted_rolls: Array[float] = []
 
-var rng: RandomNumberGenerator = RandomNumberGenerator.new()
-var current_seed: int = 42
-var tick: int = 0
-var score: int = 0
-var status: String = "ready"  # ready / running / gameover / clear / stopped / error
-var end_reason: String = ""
 var pos: Vector2i = Vector2i.ZERO
 var energy: int = 0
 var max_energy: int = 0
@@ -86,12 +76,14 @@ func _init(cfg: Dictionary, board_override: Dictionary = {}, rules_override: Dic
 	width = terrain[0].length()
 	exit_pos = _cell(board["exit"])
 	default_seed = int(cfg.get("default_seed", 42))
-	reset(default_seed)
+	reset()
 
 
-func reset(seed_value: int) -> void:
-	current_seed = seed_value
-	rng.seed = seed_value
+func reset(seed_value: Variant = null) -> void:
+	current_seed = default_seed if seed_value == null else int(seed_value)
+	rng.seed = current_seed
+	input_queue.clear()
+	last_input = null
 	_roll_index = 0
 	tick = 0
 	score = 0
@@ -151,10 +143,6 @@ func _rule(key: String) -> int:
 
 func get_phase() -> String:
 	return "extract" if cores.is_empty() else "collect"
-
-
-func is_finished() -> bool:
-	return status in ["gameover", "clear", "stopped", "error"]
 
 
 func tile_at(cell: Vector2i) -> String:
@@ -390,5 +378,35 @@ func _look(drone: Drone) -> void:
 			drone.state = "patrol"
 
 
-func get_end_reason_label() -> String:
-	return str(END_REASON_LABELS.get(end_reason, end_reason))
+func get_actions() -> Array[String]:
+	return ACTIONS
+
+
+func action_for_key(keycode: Key) -> String:
+	match keycode:
+		KEY_SPACE:
+			return "wait"
+		KEY_E:
+			return "pulse"
+	return super.action_for_key(keycode)
+
+
+func hud_text() -> String:
+	return "エネルギー %d/%d　残りコア %d　パルス %s" % [
+		energy, max_energy, cores.size(), "使える" if pulse_cooldown == 0 else "あと%d" % pulse_cooldown,
+	]
+
+
+func hint_text() -> String:
+	return "盤面クリック（または Alt+G）後、矢印キー／WASD で移動、Space で待機、E でパルス。◆ コア　＋ 補給　？ 不安定な補給　＝ 高重力　！ 高負荷"
+
+
+func summarize_state(state: Dictionary) -> String:
+	if state.is_empty():
+		return ""
+	var player: Dictionary = state["player"]
+	var spot: Array = player["pos"]
+	return "%d ティック目：pos=(%d, %d), energy=%d, phase='%s', input=%s" % [
+		state["tick"], spot[0], spot[1], player["energy"], state["phase"],
+		"None" if state["input"] == null else "'%s'" % state["input"],
+	]

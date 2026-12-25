@@ -57,7 +57,7 @@ ERROR_KEYS = {"name", "kind", "python_error", "title", "meaning", "concepts", "h
 ERROR_KINDS = {"syntax", "runtime", "limit", "sandbox", "grading", "game"}
 PATTERN_KEYS = {"id", "match", "cause", "fix", "hints"}
 EXAMPLE_KEYS = {"code", "line", "pattern", "stdin", "timeout", "mode", "kind", "entry",
-                "init_timeout", "tick_timeout", "session_timeout"}
+                "init_timeout", "tick_timeout", "session_timeout", "actions"}
 PRACTICE_KEYS = {"id", "code", "fix_line", "choices", "answer", "expect_output", "explanation",
                  "error_line", "stdin", "timeout", "check"}
 MAX_LESSON_WORKERS = 3
@@ -668,6 +668,7 @@ def run_for_error(code: str, item: dict):
         return runner.run_session_sample(
             code,
             entry=item.get("entry", "update"),
+            actions=item.get("actions", runner.SESSION_DEFAULT_ACTIONS),
             init_timeout=item.get("init_timeout", runner.SESSION_DEFAULT_INIT_TIMEOUT),
             tick_timeout=item.get("tick_timeout", runner.SESSION_DEFAULT_TICK_TIMEOUT),
             session_timeout=item.get("session_timeout", runner.SESSION_DEFAULT_TIMEOUT),
@@ -895,12 +896,6 @@ def read_genre_template(genre_dir: Path, rel_path, report: Report, where: str):
 
 
 CHALLENGE_SAMPLE_TICKS = 40
-SCOUT_BOARD_KEYS = {"width", "height", "terrain", "initial_pos", "exit", "cores", "caches", "drones"}
-SCOUT_POSITIVE_RULES = {"initial_energy", "max_energy", "pulse_cooldown_ticks", "pulse_stun_ticks", "alert_duration", "max_ticks"}
-SCOUT_RULES_KEYS = SCOUT_POSITIVE_RULES | {
-    "terrain_costs", "bump_cost", "wait_recover", "hazard_wait_cost", "failed_pulse_cost", "pulse_cost", "pulse_radius",
-    "points_per_core", "energy_bonus_per_point",
-}
 CHALLENGE_GOAL_KEYS = {"max_ticks", "min_ticks", "min_score", "min_drone_directions"}
 
 
@@ -1023,68 +1018,11 @@ def _check_snake_rules(config: dict, actions: list, report: Report, where: str) 
 
 
 def _check_scout_rules(config: dict, report: Report, where: str) -> bool:
-    """セクター探索の board と rules を調べる。置いた物が壁の中や行けない場所にないことも確かめる。"""
-    before = len(report.errors)
-    board, rules = config["board"], config["rules"]
-    for part, value, keys in (("board", board, SCOUT_BOARD_KEYS), ("rules", rules, SCOUT_RULES_KEYS)):
-        if not isinstance(value, dict):
-            report.error(where, f"{part} が辞書ではありません")
-            return False
-        warn_unknown(value, keys, report, f"{where} {part}")
-        if not require(value, sorted(keys), report, f"{where} {part}"):
-            return False
-    rwhere, bwhere = f"{where} rules", f"{where} board"
-    costs = rules["terrain_costs"]
-    if (not isinstance(costs, dict) or set(costs) != {".", "=", "!"}
-            or not all(is_int(cost) and cost >= 1 for cost in costs.values())):
-        report.error(rwhere, "terrain_costs は . と = と ! の3つに 1 以上の整数を付けてください")
-    for key in sorted(SCOUT_RULES_KEYS - {"terrain_costs"}):
-        if not is_int(rules[key]) or rules[key] < (1 if key in SCOUT_POSITIVE_RULES else 0):
-            report.error(rwhere, f"{key} の値が正しくありません（{rules[key]!r}）")
-    terrain = board["terrain"]
-    if (not isinstance(terrain, list) or len(terrain) != board["height"]
-            or not all(isinstance(row, str) and len(row) == board["width"] and set(row) <= set(".#=!") for row in terrain)):
-        report.error(bwhere, "terrain は height 行・width 文字で、. # = ! だけを使ってください")
-        return False
-    if {*terrain[0], *terrain[-1], *(row[0] for row in terrain), *(row[-1] for row in terrain)} != {"#"}:
-        report.error(bwhere, "terrain の外側は全部 # にしてください")
-        return False
-
-    def is_cell(cell) -> bool:
-        return (isinstance(cell, list) and len(cell) == 2 and all(map(is_int, cell))
-                and 0 <= cell[0] < board["width"] and 0 <= cell[1] < board["height"] and terrain[cell[1]][cell[0]] != "#")
-
-    placed = [("initial_pos", board["initial_pos"]), ("exit", board["exit"]), *(("cores", cell) for cell in board["cores"])]
-    for cache in board["caches"]:
-        if (not isinstance(cache, dict) or set(cache) != {"pos", "kind", "energy", "penalty", "success_prob"}
-                or cache["kind"] not in ("stable", "unstable") or not is_int(cache["energy"]) or not is_int(cache["penalty"])
-                or not is_number(cache["success_prob"]) or not 0 <= cache["success_prob"] <= 1):
-            report.error(bwhere, f"caches の書き方が正しくありません: {cache!r}")
-            continue
-        placed.append(("caches", cache["pos"]))
-    for name, cell in placed:
-        if not is_cell(cell):
-            report.error(bwhere, f"{name} の {cell!r} が壁の中か盤面の外です")
-    for drone in board["drones"]:
-        if (not isinstance(drone, dict) or set(drone) != {"id", "vision_range", "dir", "route"} or not is_text(drone["id"])
-                or not is_int(drone["vision_range"]) or drone["dir"] not in scout_sim.DIRECTIONS
-                or not isinstance(drone["route"], list) or not drone["route"]):
-            report.error(bwhere, f"drones の書き方が正しくありません: {drone!r}")
-            continue
-        for number, cell in enumerate(drone["route"]):
-            if not is_cell(cell):
-                report.error(bwhere, f"{drone['id']} の巡回路の {cell!r} が壁の中か盤面の外です")
-            elif len(drone["route"]) > 1:
-                near = drone["route"][number - 1]
-                if is_cell(near) and abs(near[0] - cell[0]) + abs(near[1] - cell[1]) != 1:
-                    report.error(bwhere, f"{drone['id']} の巡回路の {near} と {cell} が隣り合っていません")
-    if len(report.errors) > before:
-        return False
-    sim = scout_sim.ScoutSim(config)
-    for name, cell in placed:
-        if tuple(cell) != sim.pos and not sim.first_step(sim.pos, tuple(cell)):
-            report.error(bwhere, f"{name} の {cell} へ行ける道がありません")
-    return len(report.errors) == before
+    """セクター探索の board と rules を調べる（採点のテストの盤面と同じ検査）。"""
+    problems = scout_sim.check_board(config["board"], config["rules"])
+    for problem in problems:
+        report.error(where, problem)
+    return not problems
 
 
 def check_genre_config(config_path: Path, catalog: dict, report: Report) -> None:

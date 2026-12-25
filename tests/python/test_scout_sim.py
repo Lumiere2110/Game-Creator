@@ -7,11 +7,10 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(ROOT / "runners" / "python"), str(ROOT / "tools" / "validate")]
+sys.path.insert(0, str(ROOT / "runners" / "python"))
 
 import runner  # noqa: E402
 import scout_sim  # noqa: E402
-import validate_content  # noqa: E402
 
 GOLDEN = json.loads((ROOT / "tests" / "fixtures" / "scout_rules_golden.json").read_text(encoding="utf-8"))
 GENRE_DIR = ROOT / "content" / "genres" / "scout"
@@ -64,9 +63,43 @@ class ConfigCheckTest(unittest.TestCase):
                 self.assertIn(message, " ".join(self._errors(config)))
 
     def _errors(self, config: dict) -> list:
-        report = validate_content.Report()
-        validate_content._check_scout_rules(config, report, "scout")
-        return report.errors
+        return scout_sim.check_board(config["board"], config["rules"])
+
+
+class GradeTest(unittest.TestCase):
+    """採点の sim テストに "genre": "scout" と書いたとき。"""
+
+    def _grade(self, code: str, **sim) -> dict:
+        case = {"name": "通し", "sim": {"genre": "scout", "ticks": 60, **sim}}
+        return runner.handle_request({"code": code, "cases": [case]})
+
+    def test_sample_passes_and_waiting_fails(self):
+        sample = (GENRE_DIR / "templates" / "python" / "sample_ai.py").read_text(encoding="utf-8")
+        require = {"escaped": True, "no_capture": True, "min_cores": 3, "min_energy_left": 5}
+        good = self._grade(sample, require=require)["cases"][0]
+        self.assertTrue(good["passed"], good)
+        self.assertEqual(good["actual"]["end_reason"], "escaped")
+        self.assertFalse(self._grade("def update(state):\n    return 'wait'\n", require=require)["passed"])
+
+    def test_inputs_and_small_board(self):
+        code = "def update(state):\n    return state['input'] or 'wait'\n"
+        board = {"terrain": ["#####", "#...#", "#####"], "initial_pos": [1, 1], "exit": [1, 1], "cores": [[3, 1]],
+                 "caches": [], "drones": []}
+        inputs = {"0": "right", "1": "right", "2": "left", "3": "left"}
+        result = self._grade(code, board=board, inputs=inputs, require={"escaped": True})
+        self.assertTrue(result["passed"], result)
+        self.assertEqual(result["cases"][0]["actual"]["ticks"], 4)
+
+    def test_bad_specs_are_rejected(self):
+        for spec, message in [({"require": {"no_collision": True}}, "require"), ({"require": {"escaped": False}}, "escaped"),
+                              ({"require": {"escaped": True}, "targets": [[1, 1]]}, "targets"),
+                              ({"require": {"escaped": True}, "inputs": {"0": "jump"}}, "inputs"),
+                              ({"require": {"escaped": True}, "board": {"exit": [0, 0]}}, "壁の中"),
+                              ({"require": {"escaped": True}, "rolls": [1.5]}, "rolls")]:
+            with self.subTest(message=message):
+                error = self._grade("", **spec)["error"]
+                self.assertEqual(error["name"], "BadRequest")
+                self.assertIn(message, error["message"])
 
 
 class SessionTest(unittest.TestCase):

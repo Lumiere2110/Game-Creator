@@ -46,3 +46,16 @@ static func run_all(check: Callable) -> void:
 	game.step("right")
 	game.reset(42)
 	check.call(game.build_state("up") == state, "リセットで最初に戻る")
+	check.call(game.action_for_key(KEY_SPACE) == "wait" and game.action_for_key(KEY_E) == "pulse"
+		and game.action_for_key(KEY_W) == "up" and game.action_for_key(KEY_Q) == "", "キーと行動の対応")
+	game.queue_input("jump")
+	for action: String in ["pulse", "wait", "up"]:
+		game.queue_input(action)
+	check.call(game.consume_input() == "pulse" and game.consume_input() == "wait" and game.consume_input() == null,
+		"入力は2つまで順番待ちに入り、知らない行動は入らない")
+	check.call(GridGame.describe_end_reason("captured") == "ドローンに捕まった" and GridGame.describe_end_reason("wall") == "壁に衝突",
+		"どちらのジャンルの終わり方も日本語で出る")
+	check.call(game.summarize_state(state) == "0 ティック目：pos=(1, 1), energy=65, phase='collect', input='up'", "state の要約")
+	var snake := GridGame.create("snake", _read_json("../content/genres/snake/config.json"))
+	check.call(snake is SnakeGame and GridGame.create("scout", real) is ScoutGame, "ジャンルに合うゲームを作る")
+	check.call(snake.action_for_key(KEY_SPACE) == "" and snake.hud_text() == "", "スネーク系には待機とエネルギーの表示がない")

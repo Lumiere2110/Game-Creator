@@ -21,6 +21,13 @@ DIRECTIONS = ("up", "down", "left", "right")
 ACTIONS = DIRECTIONS + ("wait", "pulse")
 DIR_VECTORS = {"up": (0, -1), "down": (0, 1), "left": (-1, 0), "right": (1, 0)}
 WALL = "#"
+BOARD_KEYS = {"width", "height", "terrain", "initial_pos", "exit", "cores", "caches", "drones"}
+POSITIVE_RULES = {"initial_energy", "max_energy", "pulse_cooldown_ticks", "pulse_stun_ticks", "alert_duration", "max_ticks"}
+RULES_KEYS = POSITIVE_RULES | {
+    "terrain_costs", "bump_cost", "wait_recover", "hazard_wait_cost", "failed_pulse_cost", "pulse_cost", "pulse_radius",
+    "points_per_core", "energy_bonus_per_point",
+}
+REQUIRE_KEYS = {"escaped", "no_capture", "min_cores", "min_energy_left", "min_score", "min_ticks_survived"}
 FINISHED_STATUSES = frozenset({"gameover", "clear", "stopped", "error"})
 
 
@@ -39,6 +46,91 @@ def _cell(raw) -> tuple[int, int]:
 
 def _distance(a: tuple[int, int], b: tuple[int, int]) -> int:
     return abs(a[0] - b[0]) + abs(a[1] - b[1])
+
+
+def _is_int(value) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def check_board(board: object, rules: object) -> list[str]:
+    """board と rules の誤りを返す。置いた物が壁の中や行けない場所にないことも確かめる。"""
+    for part, value, keys in (("board", board, BOARD_KEYS), ("rules", rules, RULES_KEYS)):
+        if not isinstance(value, dict):
+            return [f"{part} が辞書ではありません"]
+        if set(value) != keys:
+            return [f"{part} の項目が違います（足りない: {sorted(keys - set(value))} / 知らない: {sorted(set(value) - keys)}）"]
+    problems = []
+    costs = rules["terrain_costs"]
+    if not isinstance(costs, dict) or set(costs) != {".", "=", "!"} or not all(_is_int(one) and one >= 1 for one in costs.values()):
+        problems.append("terrain_costs は . と = と ! の3つに 1 以上の整数を付けてください")
+    for key in sorted(RULES_KEYS - {"terrain_costs"}):
+        if not _is_int(rules[key]) or rules[key] < (1 if key in POSITIVE_RULES else 0):
+            problems.append(f"{key} の値が正しくありません（{rules[key]!r}）")
+    terrain = board["terrain"]
+    if (not isinstance(terrain, list) or len(terrain) != board["height"] or len(terrain) < 3
+            or not all(isinstance(row, str) and len(row) == board["width"] and len(row) >= 3 and set(row) <= set(".#=!")
+                       for row in terrain)):
+        return [*problems, "terrain は height 行・width 文字で、. # = ! だけを使ってください"]
+    if {*terrain[0], *terrain[-1], *(row[0] for row in terrain), *(row[-1] for row in terrain)} != {WALL}:
+        return [*problems, "terrain の外側は全部 # にしてください"]
+    if not all(isinstance(board[key], list) for key in ("cores", "caches", "drones")):
+        return [*problems, "cores・caches・drones はリストにしてください"]
+
+    def is_open(cell) -> bool:
+        return (isinstance(cell, list) and len(cell) == 2 and all(map(_is_int, cell))
+                and 0 <= cell[0] < board["width"] and 0 <= cell[1] < board["height"] and terrain[cell[1]][cell[0]] != WALL)
+
+    placed = [("initial_pos", board["initial_pos"]), ("exit", board["exit"]), *(("cores", cell) for cell in board["cores"])]
+    for cache in board["caches"]:
+        if (not isinstance(cache, dict) or set(cache) != {"pos", "kind", "energy", "penalty", "success_prob"}
+                or cache["kind"] not in ("stable", "unstable") or not _is_int(cache["energy"]) or not _is_int(cache["penalty"])
+                or not isinstance(cache["success_prob"], (int, float)) or not 0 <= cache["success_prob"] <= 1):
+            problems.append(f"caches の書き方が正しくありません: {cache!r}")
+            continue
+        placed.append(("caches", cache["pos"]))
+    problems += [f"{name} の {cell!r} が壁の中か盤面の外です" for name, cell in placed if not is_open(cell)]
+    for drone in board["drones"]:
+        if (not isinstance(drone, dict) or set(drone) != {"id", "vision_range", "dir", "route"} or not isinstance(drone["id"], str)
+                or not _is_int(drone["vision_range"]) or drone["dir"] not in DIRECTIONS
+                or not isinstance(drone["route"], list) or not drone["route"]):
+            problems.append(f"drones の書き方が正しくありません: {drone!r}")
+            continue
+        for number, cell in enumerate(drone["route"]):
+            near = drone["route"][number - 1]
+            if not is_open(cell):
+                problems.append(f"{drone['id']} の巡回路の {cell!r} が壁の中か盤面の外です")
+            elif len(drone["route"]) > 1 and is_open(near) and _distance(near, cell) != 1:
+                problems.append(f"{drone['id']} の巡回路の {near} と {cell} が隣り合っていません")
+    if problems:
+        return problems
+    sim = ScoutSim({"board": board, "rules": rules})
+    return [f"{name} の {cell} へ行ける道がありません" for name, cell in placed
+            if tuple(cell) != sim.pos and not sim.first_step(sim.pos, tuple(cell))]
+
+
+def check_spec(spec: dict) -> list[str]:
+    """採点の sim テストのうち、このジャンルだけの項目の誤りを返す。"""
+    config = load_genre_config()
+    board, rules = spec.get("board", {}), spec.get("rules", {})
+    if not isinstance(board, dict) or not isinstance(rules, dict):
+        return ["board と rules は辞書にしてください"]
+    board = {**config["board"], **board}
+    if "terrain" in spec.get("board", {}) and isinstance(board["terrain"], list) and board["terrain"]:
+        board.update(height=len(board["terrain"]), width=len(str(board["terrain"][0])))
+    problems = check_board(board, {**config["rules"], **rules})
+    rolls = spec.get("rolls", [])
+    if not isinstance(rolls, list) or not all(isinstance(one, (int, float)) and 0 <= one < 1 for one in rolls):
+        problems.append("rolls は 0 以上 1 未満の数のリストにしてください")
+    inputs = spec.get("inputs", {})
+    if not isinstance(inputs, dict) or not all(key.isdecimal() and value in ACTIONS for key, value in inputs.items()):
+        problems.append("inputs は {\"ティック番号\": 行動} の形にしてください")
+    require = spec.get("require")
+    if not isinstance(require, dict) or not require or not set(require) <= REQUIRE_KEYS:
+        return [*problems, f"require に使えるのは {sorted(REQUIRE_KEYS)} です"]
+    for key, value in require.items():
+        if not (value is True if key in ("escaped", "no_capture") else _is_int(value) and value >= 0):
+            problems.append(f"require.{key} の値が正しくありません")
+    return problems
 
 
 class ScoutSim:
@@ -68,6 +160,7 @@ class ScoutSim:
         self.max_energy = int(self.rules["max_energy"])
         self.energy = min(self.max_energy, int(self.rules["initial_energy"]))
         self.pulse_cooldown = 0
+        self.cores_collected = 0
         self.cores = [_cell(one) for one in self.board.get("cores", [])]
         self.caches = [{"pos": _cell(one["pos"]), "kind": str(one["kind"]), "energy": int(one["energy"]),
                         "penalty": int(one.get("penalty", 0)), "success_prob": float(one.get("success_prob", 1.0))}
@@ -208,6 +301,7 @@ class ScoutSim:
     def _collect(self) -> None:
         if self.pos in self.cores:
             self.cores.remove(self.pos)
+            self.cores_collected += 1
             self.score += int(self.rules["points_per_core"])
         for cache in self.caches:
             if cache["pos"] != self.pos:
@@ -271,3 +365,18 @@ class ScoutSim:
             if drone["alert_ticks"] <= 0:
                 drone["alert_ticks"] = 0
                 drone["state"] = "patrol"
+
+    def result(self) -> dict:
+        """採点で見せる結果。"""
+        return {"ticks": self.tick, "score": self.score, "cores": self.cores_collected, "energy": self.energy,
+                "end_reason": self.end_reason}
+
+
+def meets(actual: dict, require: dict) -> bool:
+    """結果が合格の条件をすべて満たすか。"""
+    return (not (require.get("escaped") and actual["end_reason"] != "escaped")
+            and not (require.get("no_capture") and actual["end_reason"] == "captured")
+            and actual["cores"] >= require.get("min_cores", 0)
+            and actual["energy"] >= require.get("min_energy_left", 0)
+            and actual["score"] >= require.get("min_score", 0)
+            and actual["ticks"] >= require.get("min_ticks_survived", 0))
