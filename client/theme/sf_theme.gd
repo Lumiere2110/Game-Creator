@@ -29,7 +29,7 @@ const CODE_SYMBOL := Color("#9ab8c4")
 static func _web_font(file_name: String, weight: int) -> Font:
 	var font := FontVariation.new()
 	font.base_font = load(WEB_FONT_DIR + file_name)
-	font.variation_opentype = {"wght": weight}  # 太さを変えられるフォントは、指定しないと一番細い字になる
+	font.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): weight}  # 太さを変えられるフォントは、指定しないと一番細い字になる
 	font.fallbacks = [load(WEB_FONT_DIR + "symbols.ttf")]  # ✗ など、日本語のフォントにない記号
 	return font
 
