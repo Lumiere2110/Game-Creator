@@ -76,6 +76,7 @@ jobs:
           name: godot-export
           path: build/GameCreator.exe
           if-no-files-found: error
+          retention-days: 1  # 次のジョブに渡すだけ。置き場所にも無料枠がある
 
   package:
     name: Python を同梱して動作確認
@@ -321,6 +322,7 @@ jobs:
           name: windows-zip
           path: dist/${{ env.ZIP_NAME }}
           if-no-files-found: error
+          retention-days: 3
 
       - name: main の先頭コミットか事前確認する
         id: check_head
