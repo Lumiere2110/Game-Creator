@@ -6,7 +6,10 @@ MOVES = {"up": (0, -1), "down": (0, 1), "left": (-1, 0), "right": (1, 0)}
 
 
 def danger_costs(state):
-    """ドローンに見つかるマスと、すぐ隣のマスに、余分なコストを付ける。"""
+    """ドローンに見つかるマスと、すぐ隣のマスに、余分なコストを付ける。
+
+    見つかるマスのコストを大きくしすぎると、ドローンの前で行ったり来たりしてエネルギーが切れる。
+    """
     costs = {}
     for drone in state["drones"]:
         if drone["state"] == "stunned":
@@ -17,7 +20,7 @@ def danger_costs(state):
             cell = (x + dx * step, y + dy * step)
             if state["terrain"][cell[1]][cell[0]] == "#":
                 break  # 壁の向こうは見えない
-            costs[cell] = costs.get(cell, 0) + 8
+            costs[cell] = costs.get(cell, 0) + 3
         for dx, dy in MOVES.values():
             costs[(x + dx, y + dy)] = costs.get((x + dx, y + dy), 0) + 30
         costs[(x, y)] = 1000  # ドローンのいるマスには入らない
