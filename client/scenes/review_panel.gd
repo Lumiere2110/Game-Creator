@@ -263,6 +263,8 @@ func _mount_lesson_quiz(card: Dictionary) -> bool:
 		if not lesson_data.is_empty():
 			lesson_title = str(lesson_data.get("title", lesson_id))
 	var quiz_panel := QuizPanel.new()
+	if content != null:
+		quiz_panel.editor_config = content.get_editor_config(language_id)
 	quiz_panel.setup_single_question(
 		quiz_item,
 		"復習クイズ：%s" % lesson_title,
@@ -283,7 +285,9 @@ func _mount_error_practice(card: Dictionary) -> bool:
 	if practice_item.is_empty() or error_entry.is_empty():
 		return false
 	var panel := PracticePanel.new()
-	panel.setup(error_entry, practice_item, _highlighter)
+	var editor_config: Dictionary = content.get_editor_config(language_id) if content != null else {}
+	panel.setup(error_entry, practice_item, EditorScreen.build_highlighter(EditorScreen.item_config(editor_config, practice_item))
+		if editor_config.has("file_types") else _highlighter)
 	panel.closed.connect(_on_practice_item_closed.bind(panel))
 	# キーボードだけでステップ1→ステップ2を操作できるよう、行選択後にフォーカスを次へ送る
 	for line_btn: Button in panel.line_buttons:

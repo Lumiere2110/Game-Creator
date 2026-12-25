@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "language": "web",
+  "genre": "website",
+  "title": "自分のウェブサイトを作る",
+  "description": "HTML で構造を、CSS で見た目を、JavaScript で動きを作り、自分の紹介サイトを完成させる。",
+  "units": [
+    {
+      "id": "u01-html-structure",
+      "title": "HTML：意味に合った構造を作る",
+      "lessons": [
+        "w01-html-basics"
+      ]
+    }
+  ]
+}

@@ -855,7 +855,7 @@ func open_practice() -> void:
 		practice_panel.queue_free()
 	practice_panel = PracticePanel.new()
 	var selected_item: Dictionary = items[count % items.size()]
-	practice_panel.setup(practice_offer, selected_item, build_highlighter(_code_config(selected_item)))
+	practice_panel.setup(practice_offer, selected_item, build_highlighter(item_config(config, selected_item)))
 	practice_panel.apply_font_sizes(ui_scale, code_font_size)
 	practice_panel.closed.connect(_on_practice_closed)
 	add_child(practice_panel)
@@ -896,7 +896,8 @@ func open_quiz(rng: RandomNumberGenerator = null) -> void:
 	var task_ok: bool = bool(lesson_progress.get("task_passed", false))
 	var shuffle_q: bool = int(lesson_progress.get("quiz_attempts", 0)) > 0
 	quiz_panel = QuizPanel.new()
-	quiz_panel.setup(lesson, build_highlighter(_code_config({})), task_ok, shuffle_q, rng)
+	quiz_panel.editor_config = config
+	quiz_panel.setup(lesson, build_highlighter(item_config(config, {})), task_ok, shuffle_q, rng)
 	quiz_panel.apply_font_sizes(ui_scale, code_font_size)
 	quiz_panel.session_completed.connect(_on_quiz_session_completed)
 	quiz_panel.quiz_finished.connect(_on_quiz_closed)
@@ -1499,10 +1500,10 @@ func editor_config() -> Dictionary:
 
 
 ## クイズや類似問題のコードの色分けに使う設定。code_lang（html / css / js）がなければ js。
-func _code_config(item: Dictionary) -> Dictionary:
-	if not is_multi_file():
-		return config
-	return config["file_types"].get(str(item.get("code_lang", "js")), {})
+static func item_config(cfg: Dictionary, item: Dictionary) -> Dictionary:
+	if not cfg.has("file_types"):
+		return cfg
+	return cfg["file_types"].get(str(item.get("code_lang", "js")), {})
 
 
 func _load_files() -> void:
