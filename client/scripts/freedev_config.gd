@@ -180,9 +180,10 @@ static func preset_obstacles(preset: String, width: int, height: int) -> Array:
 	var cy: int = height / 2
 	match preset:
 		"gate":
-			for x: int in [cx - 5, cx + 5]:
+			var offset: int = mini(5, cx - 2)
+			for x: int in [cx - offset, cx + offset]:
 				for y: int in range(1, height - 1):
-					if absi(y - cy) > 1 and x > 0 and x < width - 1:
+					if absi(y - cy) > 1:
 						cells.append([x, y])
 		"cross":
 			# 自機の通る中央の行は空ける

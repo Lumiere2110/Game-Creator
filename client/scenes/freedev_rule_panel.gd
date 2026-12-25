@@ -34,6 +34,7 @@ var drone_code_check: CheckBox = null
 var apply_button: Button = null
 ## 1件は {name, x, y, dir, behavior}（それぞれの入力部品）
 var drone_rows: Array[Dictionary] = []
+var _is_showing: bool = false
 
 
 func setup(p_config: Dictionary, p_genre_config: Dictionary, p_code_has_drone_function: bool) -> void:
@@ -121,10 +122,13 @@ func _build_drones() -> void:
 ## config の内容を入力部品に映す。
 func _show_config() -> void:
 	var shown: Dictionary = config
+	_is_showing = true
 	for field: Array in NUMBER_FIELDS:
 		var section: Dictionary = shown[field[0]]
 		var spin: SpinBox = fields[str(field[1])]
-		spin.set_value_no_signal(int(section[field[1]]))
+		# set_value_no_signal() では欄の文字が古いまま残るので、value に入れて知らせだけ無視する
+		spin.value = int(section[field[1]])
+	_is_showing = false
 	var rules: Dictionary = shown["rules"]
 	var look: Dictionary = shown["look"]
 	_select(wall_option, str(rules["wall_mode"]))
@@ -227,6 +231,8 @@ func read_config() -> Dictionary:
 
 
 func _refresh_map() -> void:
+	if _is_showing:
+		return
 	config = read_config()
 	map_editor.show_config(config, genre_config)
 
