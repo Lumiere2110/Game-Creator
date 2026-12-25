@@ -18,6 +18,7 @@ var mistakes := 0
 var solved_first_try := false
 
 var scroll_container: ScrollContainer
+var panel_container: PanelContainer
 var intro_label: Label
 var code_view: CodeEdit
 var question_label: Label
@@ -27,7 +28,40 @@ var choice_buttons: Array[Button] = []
 var _choices_box: VBoxContainer
 var _lines_box: HFlowContainer
 var _close_button: Button
+var _title_label: Label
 var _emitted_closed: bool = false
+
+
+func _ready() -> void:
+	_update_panel_width()
+	var vp: Viewport = get_viewport()
+	if vp != null and not vp.size_changed.is_connected(_update_panel_width):
+		vp.size_changed.connect(_update_panel_width)
+	_focus_current_step()
+
+
+func _shortcut_input(event: InputEvent) -> void:
+	if not visible:
+		return
+	var key: InputEventKey = event as InputEventKey
+	if key == null or not key.pressed or key.echo:
+		return
+	var ctrl: bool = key.is_command_or_control_pressed()
+	if key.keycode == KEY_F5 or (ctrl and key.keycode == KEY_S):
+		_mark_input_handled()
+		return
+	if key.keycode == KEY_ESCAPE:
+		close()
+		_mark_input_handled()
+
+
+func apply_font_sizes(ui_scale: float, code_font_size: int) -> void:
+	if _title_label != null:
+		_title_label.add_theme_font_size_override("font_size", SFTheme.scaled_size(22, ui_scale))
+	if question_label != null:
+		question_label.add_theme_font_size_override("font_size", SFTheme.scaled_size(18, ui_scale))
+	if code_view != null:
+		code_view.add_theme_font_size_override("font_size", SettingsStore.sanitize_code_font_size(code_font_size))
 
 
 func setup(p_entry: Dictionary, p_item: Dictionary, highlighter: SyntaxHighlighter = null) -> void:
@@ -71,16 +105,17 @@ func choose_line(line_number: int) -> bool:
 		return false
 	if line_number == fix_line():
 		step = 2
-		feedback_label.text = "そうです。%d 行目を直します。" % line_number
+		feedback_label.text = "✓ そうです。%d 行目を直します。" % line_number
 		feedback_label.add_theme_color_override("font_color", SFTheme.SUCCESS)
 		code_view.set_line_background_color(line_number - 1, Color(SFTheme.ACCENT, 0.18))
 		for button in line_buttons:
 			button.disabled = true
 		question_label.text = "%d 行目をどう直す？" % line_number
 		_choices_box.visible = true
+		_focus_current_step()
 		return true
 	mistakes += 1
-	feedback_label.text = "その行ではありません。エラーが表示された行と、原因がある行が違うこともあります。"
+	feedback_label.text = "▲ その行ではありません。エラーが表示された行と、原因がある行が違うこともあります。"
 	feedback_label.add_theme_color_override("font_color", SFTheme.WARN)
 	return false
 
@@ -94,16 +129,17 @@ func choose_fix(index: int) -> bool:
 	if index == int(item.get("answer", -1)):
 		step = 3
 		solved_first_try = mistakes == 0
-		feedback_label.text = ("正解！ " if solved_first_try else "正解。") + str(item.get("explanation", ""))
+		feedback_label.text = ("✓ 正解！ " if solved_first_try else "✓ 正解。") + str(item.get("explanation", ""))
 		feedback_label.add_theme_color_override("font_color", SFTheme.SUCCESS)
 		for button in choice_buttons:
 			button.disabled = true
-		question_label.text = "類似問題をクリアしました。"
+		question_label.text = "★ 類似問題をクリアしました。"
 		_close_button.text = "閉じる"
+		_focus_current_step()
 		return true
 	mistakes += 1
 	choice_buttons[index].disabled = true
-	feedback_label.text = "違います。その直し方では、まだエラーが出るか、結果が変わってしまいます。"
+	feedback_label.text = "▲ 違います。その直し方では、まだエラーが出るか、結果が変わってしまいます。"
 	feedback_label.add_theme_color_override("font_color", SFTheme.WARN)
 	return false
 
@@ -129,18 +165,18 @@ func _build(highlighter: SyntaxHighlighter) -> void:
 	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	margin.add_child(center)
-	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(760, 0)
-	center.add_child(panel)
+	panel_container = PanelContainer.new()
+	panel_container.custom_minimum_size = Vector2(760, 0)
+	center.add_child(panel_container)
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 10)
-	panel.add_child(column)
+	panel_container.add_child(column)
 
-	var title := Label.new()
-	title.text = "類似問題：%s（%s）" % [str(entry.get("name", "")), str(entry.get("title", ""))]
-	title.add_theme_font_size_override("font_size", 22)
-	title.add_theme_color_override("font_color", SFTheme.ACCENT)
-	column.add_child(title)
+	_title_label = Label.new()
+	_title_label.text = "類似問題：%s（%s）" % [str(entry.get("name", "")), str(entry.get("title", ""))]
+	_title_label.add_theme_font_size_override("font_size", 22)
+	_title_label.add_theme_color_override("font_color", SFTheme.ACCENT)
+	column.add_child(_title_label)
 	intro_label = Label.new()
 	intro_label.text = "このコードを実行すると %s になります。" % str(entry.get("name", ""))
 	var err_line: Variant = item.get("error_line")
@@ -210,6 +246,42 @@ func _build(highlighter: SyntaxHighlighter) -> void:
 	_close_button = _button("あとでやる")
 	_close_button.pressed.connect(close)
 	column.add_child(_close_button)
+
+
+func _update_panel_width() -> void:
+	if panel_container == null:
+		return
+	var vp: Viewport = get_viewport()
+	if vp == null:
+		return
+	var vp_w: float = vp.get_visible_rect().size.x
+	if vp_w > 0.0:
+		panel_container.custom_minimum_size = Vector2(clampf(vp_w - 48.0, 320.0, 760.0), 0.0)
+
+
+func _focus_current_step() -> void:
+	if not is_inside_tree():
+		return
+	if step == 1:
+		for btn: Button in line_buttons:
+			if not btn.disabled:
+				btn.grab_focus()
+				return
+	elif step == 2:
+		for btn: Button in choice_buttons:
+			if not btn.disabled:
+				btn.grab_focus()
+				return
+	if _close_button != null:
+		_close_button.grab_focus()
+
+
+func _mark_input_handled() -> void:
+	if not is_inside_tree():
+		return
+	var vp: Viewport = get_viewport()
+	if vp != null:
+		vp.set_input_as_handled()
 
 
 func _button(text: String) -> Button:

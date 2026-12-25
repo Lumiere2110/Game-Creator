@@ -4,6 +4,9 @@ extends Control
 
 signal closed
 
+## 設定画面で選んだ文字の倍率。main.gd が設定を反映するときに入れる。
+static var ui_scale: float = 1.0
+
 var body: VBoxContainer = null
 var footer: HBoxContainer = null
 var close_button: Button = null
@@ -58,7 +61,7 @@ static func make_label(text: String, size: int = 16, color: Color = SFTheme.TEXT
 	label.text = text
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	label.add_theme_font_size_override("font_size", size)
+	label.add_theme_font_size_override("font_size", SFTheme.scaled_size(size, ui_scale))
 	label.add_theme_color_override("font_color", color)
 	return label
 

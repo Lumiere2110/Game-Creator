@@ -333,6 +333,7 @@ static func _test_screens(tree: SceneTree, check_fn: Callable) -> void:
 	main.progress_path = TEST_PROGRESS_DIR + "/progress.json"
 	main.project_root = TEST_PROJECTS
 	main.freedev_root = TEST_ROOT
+	main.settings_path = TEST_PROGRESS_DIR + "/settings.json"
 	tree.root.add_child(main)
 	await tree.process_frame
 	main.selected_language = main.content.get_languages()[0]
@@ -352,6 +353,9 @@ static func _test_screens(tree: SceneTree, check_fn: Callable) -> void:
 	check_fn.call(bool(summary["is_completed"]), "全レッスンをクリアした状態を作れる %s" % summary)
 	main.show_course(genre)
 	check_fn.call(not main.freedev_button.disabled, "全レッスンをクリアすると使える")
+	check_fn.call(main.freedev_unlock_label != null, "使えるようになったことを知らせる")
+	main.show_course(genre)
+	check_fn.call(main.freedev_unlock_label == null, "知らせるのは1回だけ")
 
 	var own := ProjectStore.new(TEST_PROJECTS, "python", "snake", "main.py")
 	own.slot = "game"

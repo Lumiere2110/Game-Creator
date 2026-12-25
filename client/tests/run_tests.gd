@@ -36,6 +36,8 @@ func _run() -> void:
 	await progress_ui_script.run_all(self, _check)
 	var freedev_script: GDScript = load("res://tests/test_freedev.gd")
 	await freedev_script.run_all(self, _check)
+	var polish_script: GDScript = load("res://tests/test_polish.gd")
+	await polish_script.run_all(self, _check)
 	print("%d 件中 %d 件失敗" % [_count, _failures])
 	if _failures == 0:
 		print("GC_TESTS_PASSED")

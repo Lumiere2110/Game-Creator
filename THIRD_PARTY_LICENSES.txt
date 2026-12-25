@@ -1,0 +1,16 @@
+Game Creator — サードパーティライセンス通知について
+================================================================
+
+このリポジトリ直下のファイルは開発用の案内です。
+Windows 配布版（GameCreator-Windows.zip）に同梱される THIRD_PARTY_LICENSES.txt は、
+リリースビルド（.github/workflows/release.yml）の実行時に、以下の公式原文ファイルから
+そのままコピーして自動生成されます。
+
+1. Godot Engine
+   - 公式リポジトリの該当リリースタグにある LICENSE.txt
+   - 公式リポジトリの該当リリースタグにある COPYRIGHT.txt
+   ※ 開発環境でも、アプリ内の「このアプリについて」画面から
+     Godot Engine 組み込みのライセンス文と著作権情報を確認できます。
+
+2. Python（Windows embeddable package）
+   - 同梱する python-<version>-embed-amd64.zip 内に含まれる LICENSE.txt
