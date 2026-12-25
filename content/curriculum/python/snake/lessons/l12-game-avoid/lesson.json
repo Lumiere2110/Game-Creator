@@ -1,0 +1,80 @@
+{
+  "id": "l12-game-avoid",
+  "title": "壁・障害物・自分の体をよける",
+  "concepts": ["関数に分ける", "タプルの大小比較", "min()", "候補が空のときの備え"],
+  "review": {"status": "unreviewed"},
+  "game_mode": true,
+  "sections": [
+    {"type": "text", "body": "前のレッスンのコードは、障害物や自分の体に平気でぶつかります。そこで「安全な向きだけを候補に集める」→「候補の中で目標に一番近いものを選ぶ」の2段階に分けます。「そのマスは安全か」を調べる部分を is_safe という関数にすると、それぞれを短く書けて、間違いも見つけやすくなります。"},
+    {"type": "text", "body": "安全なマスの条件は次の3つです。\n1. 盤面の中にある\n2. state[\"obstacles\"] に含まれていない\n3. 進んだ後に体が残っているマスではない\n\n3つ目は body[:-1] で調べます。1マス進むと尻尾のマスは空くので、そこへは入れるからです。目標を取って伸びるときだけ尻尾は残りますが、目標は体と重ならない場所に出るので、body[:-1] を調べれば十分です。"},
+    {"type": "code", "code": "body = [(5, 5), (4, 5), (4, 4), (5, 4)]\nprint((5, 4) in body)\nprint((5, 4) in body[:-1])\n", "output": "True\nFalse\n"},
+    {"type": "text", "body": "候補は (距離, 向き) のタプルにしてリストへ入れておくと便利です。タプルどうしの大小は、まず先頭の要素で比べ、同じなら次の要素で比べます。min(リスト) は一番小さい要素を返すので、距離が最も小さい候補が選ばれます。文字列は、英小文字だけなら辞書に並ぶ順（a が小さい）で比べます。"},
+    {"type": "code", "code": "candidates = [(4, \"up\"), (2, \"right\"), (4, \"down\")]\nprint(min(candidates))\nprint(min(candidates)[1])\nprint((4, \"down\") < (4, \"up\"))\n", "output": "(2, 'right')\nright\nTrue\n"},
+    {"type": "text", "body": "四方がふさがると、候補のリストは空になります。空のリストに min() を使うと ValueError です。先に「候補がないとき」を調べて、何か有効な向きを返しましょう。空のリストは条件としては False と同じ扱いになるので、if not candidates: と書けます。"},
+    {"type": "code", "code": "candidates = []\nprint(not candidates)\nprint(min(candidates))\n", "error": "ValueError", "error_line": 3}
+  ],
+  "task": {
+    "prompt": "壁・障害物・自分の体をよけながら目標へ向かう update(state) を完成させよう。\n\n1. is_safe(pos, state)：pos が盤面の中で、障害物でも、進んだ後に残る体（state[\"body\"][:-1]）でもなければ True を返す\n2. update(state)：逆走を除いた向きのうち、is_safe が True になる向きを候補に集める。候補の中で、進んだ先から目標までのマンハッタン距離が最も小さい向きを返す\n3. 候補が1つもないときも、None ではなく有効な向き（たとえば state[\"direction\"]）を返す\n\n同じ距離の向きがいくつかあるときは、どれを返しても正解です。",
+    "starter": "starter.py",
+    "solution": "solution.py",
+    "tests": [
+      {"name": "正面の障害物をよける", "call": "update", "args": "{'width': 20, 'height': 15, 'tick': 0, 'score': 0, 'direction': 'right', 'head': (5, 5), 'body': [(5, 5), (4, 5), (3, 5)], 'target': (8, 5), 'obstacles': [(6, 5)], 'input': None}", "expect_in": "('up', 'down')"},
+      {"name": "自分の体をよける", "call": "update", "args": "{'width': 20, 'height': 15, 'tick': 0, 'score': 0, 'direction': 'up', 'head': (5, 5), 'body': [(5, 5), (5, 6), (6, 6), (6, 5), (6, 4)], 'target': (8, 5), 'obstacles': [(4, 5)], 'input': None}", "expect": "'up'"},
+      {"name": "尻尾が空くマスへは入れる", "call": "update", "args": "{'width': 20, 'height': 15, 'tick': 0, 'score': 0, 'direction': 'right', 'head': (5, 5), 'body': [(5, 5), (4, 5), (4, 4), (5, 4)], 'target': (9, 5), 'obstacles': [(6, 5), (5, 6)], 'input': None}", "expect": "'up'"},
+      {"name": "四方がふさがっても有効な向きを返す", "call": "update", "args": "{'width': 20, 'height': 15, 'tick': 0, 'score': 0, 'direction': 'left', 'head': (0, 0), 'body': [(0, 0), (1, 0), (2, 0)], 'target': (9, 5), 'obstacles': [(0, 1)], 'input': None}", "expect_in": "('up', 'down', 'left', 'right')"},
+      {"name": "障害物をよけて目標を5つ取る", "sim": {"ticks": 200, "board": {"obstacles": [[13, 7], [15, 5], [10, 3], [5, 8], [9, 11]]}, "targets": [[15, 7], [15, 3], [5, 3], [5, 11], [14, 11]], "require": {"no_collision": true, "min_targets": 5}}},
+      {"name": "体が伸びても目標を8つ取る", "sim": {"ticks": 300, "targets": [[16, 2], [3, 2], [3, 12], [16, 12], [16, 4], [4, 4], [4, 10], [14, 10]], "require": {"no_collision": true, "min_targets": 8}}},
+      {"name": "大きさの違う盤面で目標を5つ取る", "hidden": true, "sim": {"ticks": 200, "board": {"width": 12, "height": 10, "initial_head": [5, 5], "obstacles": [[3, 8], [10, 5], [6, 1]]}, "targets": [[1, 8], [10, 8], [10, 1], [2, 1], [2, 6]], "require": {"no_collision": true, "min_targets": 5}}}
+    ],
+    "wrong_solutions": [
+      {"file": "wrong_no_obstacles.py", "why": "障害物を調べていないので、正面の障害物へ進んでしまう", "fails": ["正面の障害物をよける", "障害物をよけて目標を5つ取る", "大きさの違う盤面で目標を5つ取る"]},
+      {"file": "wrong_no_body.py", "why": "自分の体を調べていないので、体のあるマスへ進んでしまう", "fails": ["自分の体をよける"]},
+      {"file": "wrong_ignore_tail.py", "why": "body 全体で調べると、空くはずの尻尾のマスを危険とみなしてしまう", "fails": ["尻尾が空くマスへは入れる"]},
+      {"file": "wrong_empty_crash.py", "why": "候補が空のときに min() を呼ぶと ValueError になる", "fails": ["四方がふさがっても有効な向きを返す"]}
+    ]
+  },
+  "quiz": [
+    {
+      "id": "q1-output",
+      "type": "predict_output",
+      "question": "このプログラムの実行結果は？",
+      "code": "candidates = [(3, \"up\"), (1, \"left\"), (3, \"down\")]\nprint(min(candidates)[1])\nprint((3, \"up\") < (3, \"down\"))\n",
+      "answer": "left\nFalse\n",
+      "explanation": "先頭の数が最も小さい (1, \"left\") が選ばれます。(3, \"up\") と (3, \"down\") は先頭が同じなので文字列で比べ、\"up\" は \"down\" より後なので < は False です。"
+    },
+    {
+      "id": "q2-fill",
+      "type": "fill_blank",
+      "question": "候補が空のときは \"right\" を返したい。空欄に入る条件は？",
+      "code": "def choose(candidates):\n    if ___:\n        return \"right\"\n    return min(candidates)[1]\n\nprint(choose([]))\nprint(choose([(2, \"up\")]))\n",
+      "blank": "___",
+      "choices": ["not candidates", "candidates", "candidates is None", "len(candidates) == 1"],
+      "answer": 0,
+      "expect_output": "right\nup\n",
+      "explanation": "空のリストは条件としては False と同じ扱いなので、not candidates が True になります。[] は None とは別の値なので、is None では見分けられません。"
+    },
+    {
+      "id": "q3-choice",
+      "type": "choice",
+      "question": "body = [(2, 2), (2, 3), (3, 3), (3, 2)] で、目標を取らずに右の (3, 2) へ進みます。body[:-1] を使って調べると、(3, 2) は安全？",
+      "choices": ["安全", "危険"],
+      "answer": 0,
+      "verify_code": "body = [(2, 2), (2, 3), (3, 3), (3, 2)]\nif (3, 2) not in body[:-1]:\n    print(\"安全\")\nelse:\n    print(\"危険\")\n",
+      "explanation": "(3, 2) は尻尾のマスです。頭が進むと同時に尻尾も動いて空くので、入れます。"
+    },
+    {
+      "id": "q4-error",
+      "type": "error_cause",
+      "question": "このコードを実行すると ValueError になります。原因として正しいものはどれ？",
+      "code": "candidates = []\nbest = min(candidates)\nprint(best)\n",
+      "expected_error": "ValueError",
+      "expected_line": 2,
+      "show_error_name": true,
+      "choices": ["空のリストから最小値を選ぼうとしている", "min() はリストに使えない", "candidates に None が入っている", "best という変数を先に用意していない"],
+      "answer": 0,
+      "verify_fix": "candidates = [(2, \"up\")]\nbest = min(candidates)\nprint(best)\n",
+      "expect_output": "(2, 'up')\n",
+      "explanation": "要素が1つもないと「最小の要素」が決まらないので ValueError になります。min() を呼ぶ前に、空でないかを確かめます。"
+    }
+  ]
+}

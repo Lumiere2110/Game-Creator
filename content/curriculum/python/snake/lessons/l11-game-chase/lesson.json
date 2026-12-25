@@ -1,0 +1,80 @@
+{
+  "id": "l11-game-chase",
+  "title": "目標を自動で追いかける（貪欲法）",
+  "concepts": ["abs()", "マンハッタン距離", "最小値を探す", "貪欲法"],
+  "review": {"status": "unreviewed"},
+  "game_mode": true,
+  "sections": [
+    {"type": "text", "body": "今回は、キーを押さなくても自分で目標を取りに行くコードを書きます。まず「目標までどれくらい離れているか」を数で表しましょう。abs(n) は n の絶対値（0 からの距離）を返します。"},
+    {"type": "code", "code": "print(abs(3 - 8))\nprint(abs(8 - 3))\n", "output": "5\n5\n"},
+    {"type": "text", "body": "このゲームでは斜めに動けません。障害物がなければ、(x1, y1) から (x2, y2) までの最短の手数は、横の差と縦の差を足した abs(x1 - x2) + abs(y1 - y2) です。これをマンハッタン距離といいます。"},
+    {"type": "code", "code": "x, y = (2, 3)\ntx, ty = (6, 1)\nprint(abs(x - tx) + abs(y - ty))\n", "output": "6\n"},
+    {"type": "text", "body": "いくつかの候補から最も小さいものを選ぶには、「いままでで一番小さい値」と「そのときの候補」を変数に覚えておき、もっと小さい値が見つかるたびに書き換えます。最初はまだ何も見ていないので None にしておきます。ループの前に変数を用意し忘れると、最初に比べるところでエラーになります。"},
+    {"type": "code", "code": "distances = {\"up\": 5, \"down\": 7, \"left\": 3}\nbest_distance = None\nbest_direction = None\nfor d in [\"up\", \"down\", \"left\"]:\n    if best_distance is None or distances[d] < best_distance:\n        best_distance = distances[d]\n        best_direction = d\nprint(best_direction, best_distance)\n", "output": "left 3\n"},
+    {"type": "text", "body": "「いまの1手だけを見て、一番よさそうなものを選ぶ」やり方を貪欲法（どんよくほう）といいます。書きやすくて速い方法ですが、先のことは考えません。そのため、障害物の裏へ回り込んだり、長くなった自分の体を避けたりするのは苦手です。この弱点は、次のレッスンから直していきます。"}
+  ],
+  "task": {
+    "prompt": "キー入力を使わず、目標へ自動で向かう update(state) を作ろう。\"up\"、\"down\"、\"left\"、\"right\" のうち、1マス進んだ先から state[\"target\"] までのマンハッタン距離が最も小さくなる向きを return します。\n\nただし、次の向きは選びません。\n- 盤面の外に出る向き\n- 体の長さが 2 以上のときの、いまの向きの真逆\n\n同じ距離の向きがいくつかあるときは、どれを返しても正解です。障害物と自分の体は、まだ気にしなくてかまいません（次のレッスンで扱います）。",
+    "starter": "starter.py",
+    "solution": "solution.py",
+    "tests": [
+      {"name": "まっすぐ右にある目標を追う", "call": "update", "args": "{'width': 20, 'height': 15, 'tick': 0, 'score': 0, 'direction': 'right', 'head': (5, 7), 'body': [(5, 7), (4, 7), (3, 7)], 'target': (9, 7), 'obstacles': [], 'input': None}", "expect": "'right'"},
+      {"name": "左上にある目標（上でも左でも正解）", "call": "update", "args": "{'width': 20, 'height': 15, 'tick': 0, 'score': 0, 'direction': 'up', 'head': (8, 6), 'body': [(8, 6), (8, 7), (8, 8)], 'target': (5, 3), 'obstacles': [], 'input': None}", "expect_in": "('up', 'left')"},
+      {"name": "背後の目標へは折り返して向かう", "call": "update", "args": "{'width': 20, 'height': 15, 'tick': 0, 'score': 0, 'direction': 'right', 'head': (10, 7), 'body': [(10, 7), (9, 7), (8, 7)], 'target': (5, 7), 'obstacles': [], 'input': None}", "expect_in": "('up', 'down')"},
+      {"name": "右端で壁に出ない", "call": "update", "args": "{'width': 20, 'height': 15, 'tick': 0, 'score': 0, 'direction': 'right', 'head': (19, 7), 'body': [(19, 7), (18, 7), (17, 7)], 'target': (5, 7), 'obstacles': [], 'input': None}", "expect_in": "('up', 'down')"},
+      {"name": "上端で壁に出ない", "call": "update", "args": "{'width': 20, 'height': 15, 'tick': 0, 'score': 0, 'direction': 'up', 'head': (7, 0), 'body': [(7, 0), (7, 1), (7, 2)], 'target': (7, 9), 'obstacles': [], 'input': None}", "expect_in": "('left', 'right')"},
+      {"name": "盤面の目標を3つ取る", "sim": {"ticks": 80, "targets": [[14, 4], [6, 10], [3, 3]], "require": {"min_targets": 3}}},
+      {"name": "大きさの違う盤面で目標を3つ取る", "hidden": true, "sim": {"ticks": 80, "board": {"width": 12, "height": 9, "initial_head": [5, 4]}, "targets": [[11, 0], [0, 8], [9, 3]], "require": {"min_targets": 3}}}
+    ],
+    "wrong_solutions": [
+      {"file": "wrong_manual_only.py", "why": "いまの向きを返すだけでは、目標の方へ曲がれない", "fails": ["背後の目標へは折り返して向かう", "右端で壁に出ない", "上端で壁に出ない", "盤面の目標を3つ取る", "大きさの違う盤面で目標を3つ取る"]},
+      {"file": "wrong_allow_reverse.py", "why": "逆走を除いていないと、背後の目標に対して真逆の向きを返してしまう", "fails": ["背後の目標へは折り返して向かう", "右端で壁に出ない", "上端で壁に出ない"]},
+      {"file": "wrong_away.py", "why": "比べる向きが逆だと、目標から最も遠ざかる向きを選んでしまう", "fails": ["まっすぐ右にある目標を追う", "左上にある目標（上でも左でも正解）", "盤面の目標を3つ取る", "大きさの違う盤面で目標を3つ取る"]},
+      {"file": "wrong_no_wall_check.py", "why": "盤面の外かどうかを調べないと、上端でさらに上へ出てしまう", "fails": ["上端で壁に出ない"]}
+    ]
+  },
+  "quiz": [
+    {
+      "id": "q1-output",
+      "type": "predict_output",
+      "question": "このプログラムの実行結果は？",
+      "code": "x, y = (7, 2)\ntx, ty = (4, 6)\nprint(abs(x - tx))\nprint(abs(x - tx) + abs(y - ty))\n",
+      "answer": "3\n7\n",
+      "explanation": "横の差は abs(7 - 4) で 3、縦の差は abs(2 - 6) で 4 なので、マンハッタン距離は 7 です。"
+    },
+    {
+      "id": "q2-fill",
+      "type": "fill_blank",
+      "question": "一番小さい数を best に入れたい。空欄に入る条件は？",
+      "code": "best = None\nfor n in [6, 2, 9, 4]:\n    if ___:\n        best = n\nprint(best)\n",
+      "blank": "___",
+      "choices": ["best is None or n < best", "best is None or n > best", "n < best", "best is None"],
+      "answer": 0,
+      "expect_output": "2\n",
+      "explanation": "最初は best が None なので、まず best is None を調べます。n < best だけだと、最初に整数と None を比べて TypeError になります。"
+    },
+    {
+      "id": "q3-choice",
+      "type": "choice",
+      "question": "頭が (5, 5)、目標が (5, 9) です。上・下・左・右へ1マス進んだ先のうち、目標までのマンハッタン距離が最も小さいのは？",
+      "choices": ["down", "up", "left", "right"],
+      "answer": 0,
+      "verify_code": "moves = {\"up\": (5, 4), \"down\": (5, 6), \"left\": (4, 5), \"right\": (6, 5)}\nbest = None\nname = None\nfor d in moves:\n    x, y = moves[d]\n    distance = abs(x - 5) + abs(y - 9)\n    if best is None or distance < best:\n        best = distance\n        name = d\nprint(name)\n",
+      "explanation": "下へ進むと (5, 6) になり、距離は 3 です。上は 5、左と右も 5 です。y は下へ行くほど大きくなることに注意しましょう。"
+    },
+    {
+      "id": "q4-error",
+      "type": "error_cause",
+      "question": "このコードを実行すると TypeError になります。原因として正しいものはどれ？",
+      "code": "best = None\nfor n in [6, 2, 9]:\n    if n < best:\n        best = n\nprint(best)\n",
+      "expected_error": "TypeError",
+      "expected_line": 3,
+      "show_error_name": true,
+      "choices": ["最初の回で、整数と None を < で比べている", "リストの数が小さい順に並んでいない", "for ループの中で if は使えない", "best という名前は変数に使えない"],
+      "answer": 0,
+      "verify_fix": "best = None\nfor n in [6, 2, 9]:\n    if best is None or n < best:\n        best = n\nprint(best)\n",
+      "expect_output": "2\n",
+      "explanation": "整数と None は大小を比べられません。best is None を先に調べると、or の右側は最初の回には実行されません。"
+    }
+  ]
+}

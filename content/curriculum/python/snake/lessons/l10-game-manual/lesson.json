@@ -1,0 +1,80 @@
+{
+  "id": "l10-game-manual",
+  "title": "update(state) を書いてキー操作で動かす",
+  "concepts": ["update(state)", "1ティック", "state[\"input\"]", "戻り値のルール", "InvalidAction / MissingFunction"],
+  "review": {"status": "unreviewed"},
+  "game_mode": true,
+  "sections": [
+    {"type": "text", "body": "ここからは、自分のコードでゲームを動かします。ゲームは「1ティック（1コマ）」ずつ進みます。ティックのたびにゲーム本体が関数 update(state) を1回呼び出し、返ってきた向きへ頭を1マス進めます。くり返しはゲーム本体が受け持つので、update の中にゲーム全体のループを書く必要はありません。「いまの盤面を見て、次の1マスの向きを1つ返す」ことだけを考えます。"},
+    {"type": "text", "body": "引数 state は、いまの盤面を表す辞書です。次のキーが入っています。\n- \"width\"、\"height\"：盤面の幅と高さ\n- \"tick\"：いまのティック番号（0 から）\n- \"score\"：スコア\n- \"direction\"：いまの向き\n- \"head\"：頭の座標 (x, y)\n- \"body\"：頭から尻尾までの座標タプルのリスト\n- \"target\"：目標（エナジーノード）の座標\n- \"obstacles\"：障害物の座標タプルのリスト\n- \"input\"：押された方向キー。押されていなければ None"},
+    {"type": "code", "code": "def update(state):\n    return state[\"direction\"]\n\nstate = {\"direction\": \"right\", \"input\": None}\nfor tick in range(3):\n    print(tick, update(state))\n", "output": "0 right\n1 right\n2 right\n"},
+    {"type": "text", "body": "update が返してよいのは \"up\"、\"down\"、\"left\"、\"right\" の4つの文字列だけです。\"UP\" のような大文字や None を返すと、ゲームは InvalidAction というエラーで止まります。また、update という名前の関数が見つからないと MissingFunction になります。この2つは Python のエラーではなく、このゲームが決めているエラーです。"},
+    {"type": "text", "body": "よくある失敗は、return を通らない道が残っていることです。if の条件が False のときに何も return しないと、関数は None を返します。"},
+    {"type": "code", "code": "def update(state):\n    if state[\"input\"] is not None:\n        return state[\"input\"]\n\nprint(update({\"direction\": \"right\", \"input\": \"up\"}))\nprint(update({\"direction\": \"right\", \"input\": None}))\n", "output": "up\nNone\n"},
+    {"type": "text", "body": "キーの入力は state[\"input\"] から読みます。input() は使いません。input() は文字の入力を待つ関数で、毎ティックすぐに答えを返す必要がある update には向かないからです（使うとエラーになります）。"}
+  ],
+  "task": {
+    "prompt": "関数 update(state) を完成させて、方向キーで操作できるようにしよう。次に進む向き（\"up\"、\"down\"、\"left\"、\"right\" のどれか）を return します。\n\n1. state[\"input\"] が None なら、いまの向き state[\"direction\"] を返す\n2. 体の長さが 2 以上で、入力がいまの向きの真逆なら、いまの向きを返す\n3. それ以外は state[\"input\"] を返す\n\n「ゲーム開始」を押すと、書いたコードで実際に遊べます。盤面をクリックしてから、矢印キーか WASD で操作しよう。",
+    "starter": "starter.py",
+    "solution": "solution.py",
+    "tests": [
+      {"name": "入力なしで直進", "call": "update", "args": "{'width': 20, 'height': 15, 'tick': 0, 'score': 0, 'direction': 'right', 'head': (10, 7), 'body': [(10, 7), (9, 7), (8, 7)], 'target': (3, 2), 'obstacles': [], 'input': None}", "expect": "'right'"},
+      {"name": "キー入力で上へ曲がる", "call": "update", "args": "{'width': 20, 'height': 15, 'tick': 0, 'score': 0, 'direction': 'right', 'head': (10, 7), 'body': [(10, 7), (9, 7), (8, 7)], 'target': (3, 2), 'obstacles': [], 'input': 'up'}", "expect": "'up'"},
+      {"name": "逆走の入力は無視する", "call": "update", "args": "{'width': 20, 'height': 15, 'tick': 0, 'score': 0, 'direction': 'right', 'head': (10, 7), 'body': [(10, 7), (9, 7), (8, 7)], 'target': (3, 2), 'obstacles': [], 'input': 'left'}", "expect": "'right'"},
+      {"name": "長さ1なら逆方向へも進める", "call": "update", "args": "{'width': 20, 'height': 15, 'tick': 0, 'score': 0, 'direction': 'down', 'head': (4, 6), 'body': [(4, 6)], 'target': (3, 2), 'obstacles': [], 'input': 'up'}", "expect": "'up'"},
+      {"name": "キー操作で曲がって目標を取る", "sim": {"ticks": 10, "targets": [[12, 5]], "inputs": {"0": "left", "2": "up"}, "require": {"no_collision": true, "min_targets": 1}}},
+      {"name": "入力なしで8ティック直進する", "sim": {"ticks": 8, "targets": [[2, 2]], "require": {"no_collision": true, "min_ticks_survived": 8}}},
+      {"name": "別のキー操作で目標を2つ取る", "hidden": true, "sim": {"ticks": 20, "targets": [[10, 10], [6, 10]], "inputs": {"0": "down", "3": "left"}, "require": {"no_collision": true, "min_targets": 2}}}
+    ],
+    "wrong_solutions": [
+      {"file": "wrong_return_none.py", "why": "入力がないときに何も return しないと None を返し、InvalidAction になる", "fails": ["入力なしで直進", "キー操作で曲がって目標を取る", "入力なしで8ティック直進する", "別のキー操作で目標を2つ取る"]},
+      {"file": "wrong_ignore_input.py", "why": "いつも state[\"direction\"] を返すと、キーを押しても曲がれない", "fails": ["キー入力で上へ曲がる", "長さ1なら逆方向へも進める", "キー操作で曲がって目標を取る", "別のキー操作で目標を2つ取る"]},
+      {"file": "wrong_allow_reverse.py", "why": "逆走の確認がないと、真逆の向きをそのまま返してしまう", "fails": ["逆走の入力は無視する"]},
+      {"file": "wrong_uppercase.py", "why": "\"RIGHT\" のような大文字は使える向きではないので InvalidAction になる", "fails": ["入力なしで直進", "キー入力で上へ曲がる", "逆走の入力は無視する", "長さ1なら逆方向へも進める", "キー操作で曲がって目標を取る", "入力なしで8ティック直進する", "別のキー操作で目標を2つ取る"]}
+    ]
+  },
+  "quiz": [
+    {
+      "id": "q1-output",
+      "type": "predict_output",
+      "question": "このプログラムの実行結果は？",
+      "code": "def update(state):\n    if state[\"input\"] is None:\n        return state[\"direction\"]\n    return state[\"input\"]\n\nprint(update({\"direction\": \"left\", \"input\": None}))\nprint(update({\"direction\": \"left\", \"input\": \"down\"}))\n",
+      "answer": "left\ndown\n",
+      "explanation": "1回目は input が None なので direction の left、2回目は input が \"down\" なのでそのまま down を返します。"
+    },
+    {
+      "id": "q2-choice",
+      "type": "choice",
+      "question": "def update(state): の中身が if state[\"input\"] == \"up\": return \"up\" だけのとき、state[\"input\"] が \"down\" なら何が返る？",
+      "choices": ["None", "\"down\"", "いまの向き", "\"up\""],
+      "answer": 0,
+      "verify_code": "def update(state):\n    if state[\"input\"] == \"up\":\n        return \"up\"\n\nprint(update({\"direction\": \"right\", \"input\": \"down\"}))\n",
+      "explanation": "条件が False なので return を通らずに関数が終わり、None が返ります。ゲームでは InvalidAction になります。"
+    },
+    {
+      "id": "q3-fill",
+      "type": "fill_blank",
+      "question": "入力がないときは、いまの向きを返すようにしたい。空欄に入るものは？",
+      "code": "def update(state):\n    if state[\"input\"] is not None:\n        return state[\"input\"]\n    ___\n\nprint(update({\"direction\": \"right\", \"input\": None}))\n",
+      "blank": "___",
+      "choices": ["return state[\"direction\"]", "state[\"direction\"]", "return state[\"input\"]", "return \"direction\""],
+      "answer": 0,
+      "expect_output": "right\n",
+      "explanation": "値を返すには return が必要です。state[\"direction\"] と書くだけでは値が捨てられ、None が返ります。"
+    },
+    {
+      "id": "q4-error",
+      "type": "error_cause",
+      "question": "このコードを実行すると KeyError になります。原因として正しいものはどれ？",
+      "code": "def update(state):\n    return state[\"directon\"]\n\nprint(update({\"direction\": \"up\", \"input\": None}))\n",
+      "expected_error": "KeyError",
+      "expected_line": 2,
+      "show_error_name": true,
+      "choices": ["キー名 \"direction\" のつづりを間違えている", "state[\"input\"] が None になっている", "update という名前は関数に使えない", "辞書を関数の引数に渡すことはできない"],
+      "answer": 0,
+      "verify_fix": "def update(state):\n    return state[\"direction\"]\n\nprint(update({\"direction\": \"up\", \"input\": None}))\n",
+      "expect_output": "up\n",
+      "explanation": "辞書にあるキーは \"direction\" です。\"directon\" は i が抜けていて存在しないため KeyError になります。"
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+DIRECTIONS = ["up", "down", "left", "right"]
+OPPOSITE = {
+    "up": "down",
+    "down": "up",
+    "left": "right",
+    "right": "left",
+}
+
+
+def next_position(x, y, direction):
+    if direction == "up":
+        return (x, y - 1)
+    elif direction == "down":
+        return (x, y + 1)
+    elif direction == "left":
+        return (x - 1, y)
+    else:
+        return (x + 1, y)
+
+
+def is_safe(pos, state):
+    x, y = pos
+    if not (0 <= x < state["width"] and 0 <= y < state["height"]):
+        return False
+    return pos not in state["body"][:-1]
+
+
+def update(state):
+    x, y = state["head"]
+    tx, ty = state["target"]
+    candidates = []
+    for d in DIRECTIONS:
+        if len(state["body"]) >= 2 and d == OPPOSITE[state["direction"]]:
+            continue
+        pos = next_position(x, y, d)
+        if is_safe(pos, state):
+            distance = abs(pos[0] - tx) + abs(pos[1] - ty)
+            candidates.append((distance, d))
+    if not candidates:
+        return state["direction"]
+    return min(candidates)[1]
