@@ -15,3 +15,7 @@ Thumbs.db
 # 書き出したゲーム
 /build/
 /dist/
+
+# ブラウザー版を組み立てるときに置くもの（.github/workflows/web.yml）
+/client/content/
+/client/web_fonts/

@@ -357,7 +357,8 @@ func start(code: String, options: Dictionary = {}) -> bool:
 
 	if runner_dir == "":
 		var not_found: Dictionary = _make_response("init", -1,
-			_make_error("crash", "RunnerNotFound", "実行ランナー（runners フォルダ）が見つかりません。"))
+			_make_error("crash", "RunnerNotFound", "ゲームの盤面は、ブラウザー版の試作ではまだ動きません。" if OS.has_feature("web")
+				else "実行ランナー（runners フォルダ）が見つかりません。"))
 		_emit_started.call_deferred(gen, not_found)
 		return false
 

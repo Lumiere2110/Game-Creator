@@ -72,6 +72,8 @@ func _ready() -> void:
 		progress_store = ProgressStore.new(progress_path, progress_clock)
 	_load_progress_store()
 
+	if OS.has_feature("web"):  # Python はページ側（gc_runner.js）が用意する
+		startup_overrides.merge({"runner_dir": "web", "assume_runner_exists": true, "python_available": true})
 	last_startup_report = StartupCheck.run(startup_overrides)
 	if not bool(last_startup_report.get("ok", false)):
 		if bool(last_startup_report.get("can_continue", false)):

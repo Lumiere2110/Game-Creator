@@ -2,6 +2,9 @@ class_name SFTheme
 extends RefCounted
 ## SF・近未来の UI テーマ。色はここだけで定義する。
 
+## ブラウザーでは OS のフォントを使えないので、組み立てるときに入れる（.github/workflows/web.yml）。
+const WEB_FONT_DIR := "res://web_fonts/"
+
 const BG := Color("#05080f")
 const PANEL := Color("#0b1220")
 const ACCENT := Color("#2de2e6")
@@ -25,6 +28,8 @@ const CODE_SYMBOL := Color("#9ab8c4")
 
 ## コード用の等幅フォント。OS にあるものを順に探す（日本語は OS のフォントで補う）。
 static func code_font() -> Font:
+	if OS.has_feature("web"):
+		return load(WEB_FONT_DIR + "code.ttf")
 	var font := SystemFont.new()
 	font.font_names = PackedStringArray(["Consolas", "Cascadia Mono", "DejaVu Sans Mono", "Menlo", "monospace"])
 	return font
@@ -33,6 +38,8 @@ static func code_font() -> Font:
 ## 画面の文字用のフォント。日本語の字形で出るものを順に探す。
 ## 指定しないと、OS によっては「、」「。」や漢字が中国語の字形になる。
 static func ui_font() -> Font:
+	if OS.has_feature("web"):
+		return load(WEB_FONT_DIR + "ui.ttf")
 	var font := SystemFont.new()
 	font.font_names = PackedStringArray([
 		"Yu Gothic UI", "Meiryo UI", "Meiryo", "Hiragino Sans", "Noto Sans CJK JP", "Noto Sans JP", "IPAexGothic"])

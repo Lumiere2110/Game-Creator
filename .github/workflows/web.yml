@@ -1,0 +1,78 @@
+# ブラウザー版（試作）を組み立てる。どこにも公開しない。できたものは、この非公開リポジトリの Actions の成果物に置くだけ。
+name: Web prototype
+
+on:
+  push:
+    branches: [web-proto]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GODOT_VERSION: 4.8-stable
+  PYODIDE_VERSION: 0.29.4  # Python 3.13 で動く版。教材と同じ版にそろえる
+
+jobs:
+  runner:
+    name: ブラウザー用の実行部で教材を採点する
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: |
+          curl -fsSL "https://github.com/pyodide/pyodide/releases/download/${PYODIDE_VERSION}/pyodide-core-${PYODIDE_VERSION}.tar.bz2" | tar xj -C "$RUNNER_TEMP"
+          node tests/web/browser_runner.mjs "$RUNNER_TEMP/pyodide"
+
+  build:
+    name: 組み立てる
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - name: Godot とテンプレートを用意する
+        run: |
+          base="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}"
+          curl -fsSL -o godot.zip "$base/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          unzip -q godot.zip
+          mv "Godot_v${GODOT_VERSION}_linux.x86_64" "$RUNNER_TEMP/godot"
+          chmod +x "$RUNNER_TEMP/godot"
+          curl -fsSL -o templates.tpz "$base/Godot_v${GODOT_VERSION}_export_templates.tpz"
+          tdir="$HOME/.local/share/godot/export_templates/${GODOT_VERSION/-/.}"
+          mkdir -p "$tdir"
+          unzip -q -j templates.tpz "templates/version.txt" "templates/web_nothreads_*.zip" -d "$tdir"
+          rm templates.tpz
+      - name: 教材とフォントを入れる
+        run: |
+          cp -r content client/content
+          mkdir -p client/web_fonts
+          fonts="https://github.com/google/fonts/raw/main/ofl"
+          curl -fsSL -o client/web_fonts/ui.ttf "$fonts/notosansjp/NotoSansJP%5Bwght%5D.ttf"
+          curl -fsSL -o client/web_fonts/code.ttf "$fonts/mplus1code/MPLUS1Code%5Bwght%5D.ttf"
+      - name: 書き出す
+        run: |
+          mkdir -p build/web
+          "$RUNNER_TEMP/godot" --headless --path client --import 2>&1 | tee import.log
+          "$RUNNER_TEMP/godot" --headless --path client --export-release "Web" ../build/web/index.html 2>&1 | tee export.log
+          if grep -qE "SCRIPT ERROR|Parse Error" import.log export.log; then
+            echo "::error::Godot reported script errors"; exit 1
+          fi
+          test -f build/web/index.wasm
+      - name: 実行部を置く
+        run: |
+          curl -fsSL "https://github.com/pyodide/pyodide/releases/download/${PYODIDE_VERSION}/pyodide-core-${PYODIDE_VERSION}.tar.bz2" | tar xj
+          mkdir -p build/web/pyodide
+          cp pyodide/{pyodide.js,pyodide.asm.js,pyodide.asm.wasm,python_stdlib.zip,pyodide-lock.json} build/web/pyodide/
+          cp runners/browser/{gc_runner.js,worker.js} build/web/
+          for f in runners/python/{runner,worker,limits,grader,snake_sim,scout_sim}.py runners/browser/bridge.py content/genres/{snake,scout}/config.json; do
+            install -D "$f" "build/web/py/$f"
+          done
+          du -ah build/web | sort -h | tail -20
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web
+          path: build/web
+          retention-days: 7

@@ -20,6 +20,7 @@ const KIND_LABELS := {
 
 var python_path: String = ""
 var runner_dir: String = ""
+var _web_callback: JavaScriptObject = null  # 参照を持っておかないと、結果が届く前に消える
 
 
 func _init() -> void:
@@ -50,6 +51,23 @@ static func find_python() -> String:
 	if FileAccess.file_exists(bundled):
 		return bundled
 	return "python" if windows else "python3"
+
+
+## ブラウザー版（試作）。別のプロセスを作れないので、ページ側の gc_runner.js に頼み、終わったら on_done を呼ぶ。
+func run_web(request: Dictionary, on_done: Callable) -> void:
+	var payload := request.duplicate()
+	payload["protocol"] = PROTOCOL
+	var bridge: JavaScriptObject = JavaScriptBridge.get_interface("gcRunner")
+	if bridge == null:
+		on_done.call_deferred(error_result("crash", "RunnerNotFound", "ブラウザー用の実行のしくみを読み込めませんでした。"))
+		return
+	_web_callback = JavaScriptBridge.create_callback(func(args: Array) -> void:
+		var result: Variant = JSON.parse_string(str(args[0]))
+		if result is Dictionary:
+			on_done.call_deferred(result)
+		else:
+			on_done.call_deferred(error_result("crash", "RunnerCrash", "ランナーが結果を返しませんでした。")))
+	bridge.run(JSON.stringify(payload), _web_callback)
 
 
 ## 依頼（{"code": ..., "stdin": ..., "timeout": ...}）を実行して、結果の辞書を返す。

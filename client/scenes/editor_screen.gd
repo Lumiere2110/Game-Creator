@@ -536,6 +536,9 @@ func _start(request: Dictionary, message: String) -> void:
 	status_label.text = message
 	output_box.text = ""
 	error_view.clear()
+	if OS.has_feature("web"):
+		runner.run_web(request, _finish_run)
+		return
 	_thread = Thread.new()
 	_thread.start(_run_in_thread.bind(request))
 
