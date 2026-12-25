@@ -65,6 +65,8 @@ class RunTest(unittest.TestCase):
     def test_thrown_values_that_are_not_errors(self):
         error = run("throw 'だめ';")["error"]
         self.assertEqual((error["name"], error["message"]), ("Uncaught", "だめ"))
+        error = run("throw null;")["error"]
+        self.assertEqual((error["name"], error["message"]), ("Uncaught", "null"))
 
     def test_html_and_css_errors_name_the_file(self):
         self.assertEqual({k: run(page="<h1>a\n<p>b</p>")["error"][k] for k in ("kind", "name", "file", "line")},

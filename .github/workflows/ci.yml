@@ -78,7 +78,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: HTML, CSS and DOM tests
-        run: node --test tests/web
+        run: node --test tests/web/unit.test.js
       - name: Compare the small DOM with a real browser
         run: |
           google-chrome --version

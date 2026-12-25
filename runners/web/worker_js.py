@@ -153,6 +153,7 @@ class Page:
         head, _, stack = str(exc).partition("\n    at ")
         if stack:
             stack = "    at " + stack
+        head = head.removesuffix("\nundefined")  # Error ではない値を投げたとき、stack の代わりに付く
         name, separator, message = head.strip().partition(": ")
         if not separator or not re.fullmatch(r"[A-Za-z_$][\w$]*", name):
             name, message = "Uncaught", head.strip()
@@ -161,7 +162,9 @@ class Page:
     def _from_parts(self, name: str, message: str, stack: str) -> dict:
         if name == "InternalError" and "interrupted" in message:
             return make_error("limit", "Timeout", f"{self.time_limit:g} 秒以内に終わりませんでした。終わらないループがないか確認してください。")
-        if "out of memory" in message:
+        # メモリが尽きてエラーの値も作れないとき、QuickJS は null を投げる。プレイヤーが throw null と書いたときは除く
+        no_memory = message == "null" and not any(re.search(r"throw\s+null", self.files[one]) for one in self.sources)
+        if "out of memory" in message or no_memory:
             return make_error("limit", "MemoryLimit", "メモリを使いすぎたため止めました。")
         file = line = column = None
         for found in _FRAME.finditer(stack):
