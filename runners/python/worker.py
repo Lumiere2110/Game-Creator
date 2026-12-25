@@ -1489,14 +1489,35 @@ def run_session_main() -> None:
     player_main.__file__ = FILENAME
     sys.modules["__main__"] = player_main
 
+    _read_line = proto_in.readline
+    _close_in = proto_in.close
+    _close_out = proto_out.close
+    _OSError = OSError
+    _StopIteration = StopIteration
+    steps = session_steps(player_main, proto_out.write, proto_out.flush)
+    _send = steps.send
+    try:
+        _send(None)
+        while True:
+            _send(_read_line())
+    except _StopIteration:
+        pass
+    finally:
+        for close_fn in (_close_in, _close_out):
+            try:
+                close_fn()
+            except _OSError:
+                pass
+
+
+def session_steps(player_main: types.ModuleType, _write_bytes, _flush_out):
+    """セッションの本体。依頼の行（bytes）を send() で1つ受け取るたびに、返事を _write_bytes で書く。
+
+    待ち受け方だけが違うブラウザー版（runners/browser/bridge.py）と共用するため、ジェネレーターにしてある。
+    """
     # プレイヤーコード実行前に必要な関数・型・メソッドをすべてローカルに束縛する。
     _json_encode = _make_json_encoder(ensure_ascii=True, allow_nan=False)
     _json_decode = _make_json_decoder(allow_nan=True)
-    _read_line = proto_in.readline
-    _write_bytes = proto_out.write
-    _flush_out = proto_out.flush
-    _close_in = proto_in.close
-    _close_out = proto_out.close
     _monotonic = time.monotonic
     _compile = compile
     _exec = exec
@@ -1562,34 +1583,148 @@ def run_session_main() -> None:
             return send_packet({"token": token, "result": result})
         return send_packet(result)
 
+    # Python 起動と install_sandbox() の完了を runner.py に通知する（init_timeout に起動時間を含めないため）。
+    if not send_packet({"op": "ready"}):
+        return
+
+    raw_init = yield
+    if not raw_init:
+        return
+    init_req = _json_decode(_bytes_decode(raw_init, "utf-8"))
+    source = init_req["code"]
+    entry_name = _dict_get(init_req, "entry", "update")
+    raw_actions = _dict_get(init_req, "actions")
+    if _isinstance(raw_actions, _list) and raw_actions:
+        valid_actions_order = _tuple(_str(a) for a in raw_actions)
+    else:
+        valid_actions_order = _default_actions
+    valid_actions_set = _frozenset(valid_actions_order)
+    allowed_actions_label = "・".join(f"'{a}'" for a in valid_actions_order)
+    init_token = _dict_get(init_req, "token")
+    del init_req, raw_init
+
+    t0 = _monotonic()
+    init_out, read_init_out = _make_capped_output(_keep_chars, _hard_chars)
+    init_err, read_init_err = _make_capped_output(_keep_chars, _hard_chars)
+    init_result = {
+        "protocol": 1,
+        "op": "init",
+        "ok": True,
+        "stdout": "",
+        "stderr": "",
+        "truncated": False,
+        "elapsed_ms": 0,
+        "error": None,
+    }
+
+    namespace = player_main.__dict__
+    player_builtins = _dict(_base_builtins)
+    player_builtins["__import__"] = _safe_import
+    namespace["__name__"] = "__main__"
+    namespace["__builtins__"] = player_builtins
+
+    compiled = None
     try:
-        # Python 起動と install_sandbox() の完了を runner.py に通知する（init_timeout に起動時間を含めないため）。
-        if not send_packet({"op": "ready"}):
-            return
+        compiled = _compile(source, _filename, "exec")
+    except _SyntaxError as exc:
+        init_result["ok"] = False
+        init_result["error"] = _describe_error(exc)
 
-        raw_init = _read_line()
-        if not raw_init:
-            return
-        init_req = _json_decode(_bytes_decode(raw_init, "utf-8"))
-        source = init_req["code"]
-        entry_name = _dict_get(init_req, "entry", "update")
-        raw_actions = _dict_get(init_req, "actions")
-        if _isinstance(raw_actions, _list) and raw_actions:
-            valid_actions_order = _tuple(_str(a) for a in raw_actions)
+    if init_result["ok"]:
+        _sys.stdin = _StringIO("")
+        prev_out, prev_err = _sys.stdout, _sys.stderr
+        _sys.stdout = init_out
+        _sys.stderr = init_err
+        try:
+            _exec(compiled, namespace)
+        except _BaseException as exc:
+            init_result["ok"] = False
+            init_result["error"] = _describe_error(exc)
+        finally:
+            _sys.stdout = prev_out
+            _sys.stderr = prev_err
+
+    entry_fn = None
+    if init_result["ok"]:
+        candidate = _dict_get(namespace, entry_name)
+        if not _callable(candidate):
+            init_result["ok"] = False
+            init_result["error"] = {
+                "kind": "game",
+                "name": "MissingFunction",
+                "message": f"関数 {entry_name} が見つかりません。def {entry_name}(state): の形で書いてください。",
+                "file": _filename,
+                "line": None,
+                "column": None,
+                "traceback": [],
+            }
         else:
-            valid_actions_order = _default_actions
-        valid_actions_set = _frozenset(valid_actions_order)
-        allowed_actions_label = "・".join(f"'{a}'" for a in valid_actions_order)
-        init_token = _dict_get(init_req, "token")
-        del init_req, raw_init
+            entry_fn = candidate
 
-        t0 = _monotonic()
-        init_out, read_init_out = _make_capped_output(_keep_chars, _hard_chars)
-        init_err, read_init_err = _make_capped_output(_keep_chars, _hard_chars)
-        init_result = {
+    out_text, out_trunc = read_init_out()
+    err_text, err_trunc = read_init_err()
+    init_result["stdout"] = out_text
+    init_result["stderr"] = err_text
+    init_result["truncated"] = out_trunc or err_trunc
+    init_result["elapsed_ms"] = _int((_monotonic() - t0) * 1000)
+    if not send_envelope(init_token, init_result):
+        return
+    del init_token
+    if not init_result["ok"]:
+        return
+
+    while True:
+        raw_line = yield
+        if not raw_line:
+            break
+        req = _json_decode(_bytes_decode(raw_line, "utf-8"))
+        op = _dict_get(req, "op")
+        token = _dict_get(req, "token")
+        if op == "quit":
+            send_envelope(token, {"protocol": 1, "op": "quit", "ok": True})
+            break
+        if op != "tick":
+            if not send_envelope(token, {
+                "protocol": 1,
+                "op": _str(op or ""),
+                "ok": False,
+                "error": {
+                    "kind": "crash",
+                    "name": "BadRequest",
+                    "message": f"対応していない操作です: {op}",
+                    "file": None,
+                    "line": None,
+                    "column": None,
+                    "traceback": [],
+                },
+            }):
+                break
+            continue
+
+        seq = _dict_get(req, "seq", 0)
+        raw_state = _dict_get(req, "state")
+        py_state = _convert_state(raw_state)
+        # 自由開発モード：behavior が "custom" のドローンは、プレイヤーの update_drone(state, drone) で動かす。
+        # update が state を書き換えても影響しないよう、呼び出す前に別に変換しておく。
+        custom_calls = []
+        raw_drones = _dict_get(raw_state, "drones") if _isinstance(raw_state, _dict) else None
+        if _isinstance(raw_drones, _list):
+            for index in _range(_len(raw_drones)):
+                raw_drone = raw_drones[index]
+                if _isinstance(raw_drone, _dict) and _dict_get(raw_drone, "behavior") == "custom":
+                    drone_state = _convert_state(raw_state)
+                    custom_calls.append((_str(_dict_get(raw_drone, "id")), drone_state, drone_state["drones"][index]))
+        del req, raw_line, raw_state, raw_drones
+
+        t_tick = _monotonic()
+        tick_out, read_tick_out = _make_capped_output(_keep_chars, _hard_chars)
+        tick_err, read_tick_err = _make_capped_output(_keep_chars, _hard_chars)
+        tick_result = {
             "protocol": 1,
-            "op": "init",
+            "op": "tick",
+            "seq": seq,
             "ok": True,
+            "action": None,
             "stdout": "",
             "stderr": "",
             "truncated": False,
@@ -1597,173 +1732,52 @@ def run_session_main() -> None:
             "error": None,
         }
 
-        namespace = player_main.__dict__
-        player_builtins = _dict(_base_builtins)
-        player_builtins["__import__"] = _safe_import
-        namespace["__name__"] = "__main__"
-        namespace["__builtins__"] = player_builtins
-
-        compiled = None
+        _sys.stdin = _StringIO("")
+        prev_out, prev_err = _sys.stdout, _sys.stderr
+        _sys.stdout = tick_out
+        _sys.stderr = tick_err
         try:
-            compiled = _compile(source, _filename, "exec")
-        except _SyntaxError as exc:
-            init_result["ok"] = False
-            init_result["error"] = _describe_error(exc)
-
-        if init_result["ok"]:
-            _sys.stdin = _StringIO("")
-            prev_out, prev_err = _sys.stdout, _sys.stderr
-            _sys.stdout = init_out
-            _sys.stderr = init_err
-            try:
-                _exec(compiled, namespace)
-            except _BaseException as exc:
-                init_result["ok"] = False
-                init_result["error"] = _describe_error(exc)
-            finally:
-                _sys.stdout = prev_out
-                _sys.stderr = prev_err
-
-        entry_fn = None
-        if init_result["ok"]:
-            candidate = _dict_get(namespace, entry_name)
-            if not _callable(candidate):
-                init_result["ok"] = False
-                init_result["error"] = {
-                    "kind": "game",
-                    "name": "MissingFunction",
-                    "message": f"関数 {entry_name} が見つかりません。def {entry_name}(state): の形で書いてください。",
-                    "file": _filename,
-                    "line": None,
-                    "column": None,
-                    "traceback": [],
-                }
+            action = entry_fn(py_state)
+            if _type(action) is _str and action in valid_actions_set:
+                tick_result["action"] = action
             else:
-                entry_fn = candidate
-
-        out_text, out_trunc = read_init_out()
-        err_text, err_trunc = read_init_err()
-        init_result["stdout"] = out_text
-        init_result["stderr"] = err_text
-        init_result["truncated"] = out_trunc or err_trunc
-        init_result["elapsed_ms"] = _int((_monotonic() - t0) * 1000)
-        if not send_envelope(init_token, init_result):
-            return
-        del init_token
-        if not init_result["ok"]:
-            return
-
-        while True:
-            raw_line = _read_line()
-            if not raw_line:
-                break
-            req = _json_decode(_bytes_decode(raw_line, "utf-8"))
-            op = _dict_get(req, "op")
-            token = _dict_get(req, "token")
-            if op == "quit":
-                send_envelope(token, {"protocol": 1, "op": "quit", "ok": True})
-                break
-            if op != "tick":
-                if not send_envelope(token, {
-                    "protocol": 1,
-                    "op": _str(op or ""),
-                    "ok": False,
-                    "error": {
-                        "kind": "crash",
-                        "name": "BadRequest",
-                        "message": f"対応していない操作です: {op}",
-                        "file": None,
-                        "line": None,
-                        "column": None,
-                        "traceback": [],
-                    },
-                }):
-                    break
-                continue
-
-            seq = _dict_get(req, "seq", 0)
-            raw_state = _dict_get(req, "state")
-            py_state = _convert_state(raw_state)
-            # 自由開発モード：behavior が "custom" のドローンは、プレイヤーの update_drone(state, drone) で動かす。
-            # update が state を書き換えても影響しないよう、呼び出す前に別に変換しておく。
-            custom_calls = []
-            raw_drones = _dict_get(raw_state, "drones") if _isinstance(raw_state, _dict) else None
-            if _isinstance(raw_drones, _list):
-                for index in _range(_len(raw_drones)):
-                    raw_drone = raw_drones[index]
-                    if _isinstance(raw_drone, _dict) and _dict_get(raw_drone, "behavior") == "custom":
-                        drone_state = _convert_state(raw_state)
-                        custom_calls.append((_str(_dict_get(raw_drone, "id")), drone_state, drone_state["drones"][index]))
-            del req, raw_line, raw_state, raw_drones
-
-            t_tick = _monotonic()
-            tick_out, read_tick_out = _make_capped_output(_keep_chars, _hard_chars)
-            tick_err, read_tick_err = _make_capped_output(_keep_chars, _hard_chars)
-            tick_result = {
-                "protocol": 1,
-                "op": "tick",
-                "seq": seq,
-                "ok": True,
-                "action": None,
-                "stdout": "",
-                "stderr": "",
-                "truncated": False,
-                "elapsed_ms": 0,
-                "error": None,
-            }
-
-            _sys.stdin = _StringIO("")
-            prev_out, prev_err = _sys.stdout, _sys.stderr
-            _sys.stdout = tick_out
-            _sys.stderr = tick_err
-            try:
-                action = entry_fn(py_state)
-                if _type(action) is _str and action in valid_actions_set:
-                    tick_result["action"] = action
-                else:
-                    tick_result["ok"] = False
-                    tick_result["error"] = invalid_action_error(entry_name, action)
-                if custom_calls and tick_result["ok"]:
-                    drone_fn = _dict_get(namespace, "update_drone")
-                    if not _callable(drone_fn):
-                        tick_result["ok"] = False
-                        tick_result["error"] = game_error(
-                            "MissingFunction",
-                            "関数 update_drone が見つかりません。自作コードで動くドローンには"
-                            " def update_drone(state, drone): が必要です。",
-                        )
-                    else:
-                        drone_actions = {}
-                        for drone_id, drone_state, drone in custom_calls:
-                            action = drone_fn(drone_state, drone)
-                            if _type(action) is not _str or action not in valid_actions_set:
-                                tick_result["ok"] = False
-                                tick_result["error"] = invalid_action_error("update_drone", action)
-                                break
-                            drone_actions[drone_id] = action
-                        tick_result["drone_actions"] = drone_actions
-            except _BaseException as exc:
                 tick_result["ok"] = False
-                tick_result["error"] = _describe_error(exc)
-            finally:
-                _sys.stdout = prev_out
-                _sys.stderr = prev_err
+                tick_result["error"] = invalid_action_error(entry_name, action)
+            if custom_calls and tick_result["ok"]:
+                drone_fn = _dict_get(namespace, "update_drone")
+                if not _callable(drone_fn):
+                    tick_result["ok"] = False
+                    tick_result["error"] = game_error(
+                        "MissingFunction",
+                        "関数 update_drone が見つかりません。自作コードで動くドローンには"
+                        " def update_drone(state, drone): が必要です。",
+                    )
+                else:
+                    drone_actions = {}
+                    for drone_id, drone_state, drone in custom_calls:
+                        action = drone_fn(drone_state, drone)
+                        if _type(action) is not _str or action not in valid_actions_set:
+                            tick_result["ok"] = False
+                            tick_result["error"] = invalid_action_error("update_drone", action)
+                            break
+                        drone_actions[drone_id] = action
+                    tick_result["drone_actions"] = drone_actions
+        except _BaseException as exc:
+            tick_result["ok"] = False
+            tick_result["error"] = _describe_error(exc)
+        finally:
+            _sys.stdout = prev_out
+            _sys.stderr = prev_err
 
-            out_text, out_trunc = read_tick_out()
-            err_text, err_trunc = read_tick_err()
-            tick_result["stdout"] = out_text
-            tick_result["stderr"] = err_text
-            tick_result["truncated"] = out_trunc or err_trunc
-            tick_result["elapsed_ms"] = _int((_monotonic() - t_tick) * 1000)
-            if not send_envelope(token, tick_result):
-                break
-            del token
-    finally:
-        for close_fn in (_close_in, _close_out):
-            try:
-                close_fn()
-            except _OSError:
-                pass
+        out_text, out_trunc = read_tick_out()
+        err_text, err_trunc = read_tick_err()
+        tick_result["stdout"] = out_text
+        tick_result["stderr"] = err_text
+        tick_result["truncated"] = out_trunc or err_trunc
+        tick_result["elapsed_ms"] = _int((_monotonic() - t_tick) * 1000)
+        if not send_envelope(token, tick_result):
+            break
+        del token
 
 
 if __name__ == "__main__":

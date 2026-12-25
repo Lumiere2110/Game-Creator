@@ -1,4 +1,4 @@
-// Pyodide を動かす Web Worker。role が "host" なら採点のまとめ役、"player" ならプレイヤーのコードを1回だけ動かす。
+// Pyodide を動かす Web Worker。role が "host" なら採点のまとめ役、"player" ならプレイヤーのコードを1回だけ（盤面を使うときは1ゲームだけ）動かす。
 importScripts("pyodide/pyodide.js");
 
 let functions;
@@ -13,10 +13,11 @@ async function start(role, sources) {
   pyodide.runPython('import sys; sys.path[:0] = ["/gc/runners/python", "/gc/runners/browser"]');
   const bridge = pyodide.pyimport("bridge");
   if (role === "host") {
-    functions = { plan: bridge.plan, finish: bridge.finish, failure: bridge.failure };
+    functions = { plan: bridge.plan, finish: bridge.finish, failure: bridge.failure, sim_next: bridge.sim_next,
+      session_plan: bridge.session_plan, session_failure: bridge.session_failure };
     functions.failure("準備"); // runner.py を先に読み込んでおく
   } else {
-    functions = { run_player: bridge.run_player };
+    functions = { run_player: bridge.run_player, session_open: bridge.session_open, session_send: bridge.session_send };
     bridge.prepare_player();
   }
 }

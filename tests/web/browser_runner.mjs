@@ -1,109 +1,127 @@
-// ブラウザー版の実行部を、Node 上の Pyodide で確かめる：node tests/web/browser_runner.mjs <pyodide のフォルダ>
-// スネークの全レッスン（盤面を使う採点を除く）で、正解は全部合格し、間違い例は書いてあるテストだけが落ちることを見る。
-// ブラウザー版と同じように、時間切れになった実行部はスレッドごと止めて作り直す。
+// ブラウザー版の実行部（runners/browser/）を、Node 上の Pyodide でそのまま動かして確かめる。
+//   node tests/web/browser_runner.mjs <pyodide のフォルダ> [レッスンの場所に含まれる文字]
+// 全レッスンで、正解は全部合格し、間違い例は書いてあるテストだけが落ちることを見る。
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
+import { Worker as NodeWorker, isMainThread, parentPort, workerData } from "node:worker_threads";
 
 const root = path.resolve(import.meta.dirname, "../..");
-const read = (name) => fs.readFileSync(path.join(root, name), "utf8");
 
-async function serve({ role, folder }) {
-  const { loadPyodide } = await import(pathToFileURL(path.join(folder, "pyodide.mjs")));
-  const pyodide = await loadPyodide({ indexURL: folder + path.sep });
-  pyodide.FS.mkdirTree("/gc/runners/python");
-  for (const name of ["runner", "worker", "limits", "grader", "snake_sim", "scout_sim"]) {
-    pyodide.FS.writeFile(`/gc/runners/python/${name}.py`, read(`runners/python/${name}.py`));
-  }
-  pyodide.FS.writeFile("/gc/runners/python/bridge.py", read("runners/browser/bridge.py"));
-  pyodide.runPython('import sys; sys.path.insert(0, "/gc/runners/python")');
-  const bridge = pyodide.pyimport("bridge");
-  const calls = { plan: bridge.plan, finish: bridge.finish, run_player: bridge.run_player };
-  if (role === "player") bridge.prepare_player();
-  parentPort.on("message", ({ call, args }) => {
-    try {
-      parentPort.postMessage({ value: calls[call](...args) });
-    } catch (error) {
-      parentPort.postMessage({ error: String(error).slice(-1500) });
-    }
-  });
-  parentPort.postMessage({ ready: true });
+// --- Web Worker の代わり：worker.js を、本物の Pyodide と一緒にスレッドの中で動かす
+if (!isMainThread) {
+  const { loadPyodide } = await import(pathToFileURL(path.join(workerData, "pyodide.mjs")));
+  const self = { location: "http://localhost/worker.js", postMessage: (data) => parentPort.postMessage(data) };
+  const code = fs.readFileSync(path.join(root, "runners/browser/worker.js"), "utf8");
+  new Function("self", "importScripts", "loadPyodide", code)(self, () => {}, () => loadPyodide({ indexURL: workerData + path.sep }));
+  parentPort.on("message", (data) => self.onmessage({ data }));
 }
 
-class PyThread {
-  constructor(role, folder) {
-    this.worker = new Worker(new URL(import.meta.url), { workerData: { role, folder } });
-    this.ready = this.reply();
+const folder = isMainThread && path.resolve(process.argv[2]);
+const idle = []; // 起動を減らすため、返事をし終えたプレイヤー用のスレッドは使い回す（ブラウザーでは毎回新しくする）
+let boots = 0, killed = 0;
+
+class FakeWorker {
+  postMessage(data) {
+    if (data.start) {
+      this.role = data.start;
+      const old = data.start === "player" && idle.pop();
+      this.thread = old || (boots++, new NodeWorker(new URL(import.meta.url), { workerData: folder }));
+      this.waiting = 0;
+      this.thread.removeAllListeners("message");
+      this.thread.on("message", (reply) => { this.waiting--; this.onmessage({ data: reply }); });
+      if (old) { queueMicrotask(() => this.onmessage({ data: { ready: true } })); return; }
+    }
+    this.waiting++;
+    this.thread.postMessage(data);
   }
-  reply() {
-    return new Promise((resolve, reject) => {
-      this.worker.once("error", reject);
-      this.worker.once("message", (data) => { this.worker.off("error", reject); data.error ? reject(new Error(data.error)) : resolve(data.value); });
-    });
+  terminate() {
+    if (!this.thread) return;
+    if (this.waiting === 0) idle.push(this.thread);
+    else { killed++; this.thread.terminate(); }
+    this.thread = null;
   }
-  async call(call, ...args) {
-    await this.ready;
-    const reply = this.reply();
-    this.worker.postMessage({ call, args });
-    return reply;
-  }
+}
+
+function openRunner() {
+  const window = {};
+  const fetch = async (name) => ({ ok: true, text: async () => fs.readFileSync(path.join(root, name.slice("py/".length)), "utf8") });
+  new Function("window", "fetch", "Worker", fs.readFileSync(path.join(root, "runners/browser/gc_runner.js"), "utf8"))(window, fetch, FakeWorker);
+  return window.gcRunner;
 }
 
 async function main() {
-  const folder = path.resolve(process.argv[2]);
-  const LANES = 4, TIMEOUT = 2000;
-  let failed = 0, total = 0, stopped = 0, skipped = 0;
+  let failed = 0, total = 0, sims = 0;
   const check = (ok, name) => { total++; if (!ok) { failed++; console.log("  違う:", name); } };
-
   const jobs = [];
-  const lessons = path.join(root, "content/curriculum/python/snake/lessons");
-  for (const id of fs.readdirSync(lessons)) {
-    const file = (name) => fs.readFileSync(path.join(lessons, id, name), "utf8");
-    const { task } = JSON.parse(file("lesson.json"));
-    const cases = task.tests.filter((one) => !("sim" in one));
-    skipped += task.tests.length - cases.length;
-    if (!cases.length) continue;
-    const names = new Set(cases.map((one) => one.name));
-    const wrong = (task.wrong_solutions ?? []).map((one) => [one.file, (one.fails ?? []).filter((name) => names.has(name))]);
-    for (const [name, fails] of [[task.solution, []], ...wrong]) {
-      jobs.push([{ code: file(name), cases }, (result) => {
-        const got = (result.cases ?? []).filter((one) => !one.passed).map((one) => one.name);
-        check(result.cases && JSON.stringify(got.sort()) === JSON.stringify([...fails].sort()),
-          `${id}/${name} 落ちた: ${got} / 書いてある: ${fails} ${JSON.stringify(result.error ?? "")}`);
-      }]);
+  for (const course of ["python/snake", "python/scout"]) {
+    const lessons = path.join(root, "content/curriculum", course, "lessons");
+    for (const id of fs.readdirSync(lessons)) {
+      if (process.argv[3] && !`${course}/${id}`.includes(process.argv[3])) continue;
+      const file = (name) => fs.readFileSync(path.join(lessons, id, name), "utf8");
+      const { task } = JSON.parse(file("lesson.json"));
+      for (const [name, fails] of [[task.solution, []], ...(task.wrong_solutions ?? []).map((one) => [one.file, one.fails ?? []])]) {
+        jobs.push([{ protocol: 1, code: file(name), cases: task.tests, timeout: 2 }, (result) => {
+          const cases = result.cases ?? [];
+          sims += cases.filter((one) => one.kind === "sim").length;
+          const got = cases.filter((one) => !one.passed).map((one) => one.name);
+          check(result.cases && JSON.stringify(got.sort()) === JSON.stringify([...fails].sort()), `${course}/${id}/${name} 落ちた: ${got} / 書いてある: ${fails} `
+            + JSON.stringify(result.error ?? cases.filter((one) => !one.passed).map((one) => [one.error?.message, one.actual])));
+        }]);
+      }
     }
   }
   for (const [code, name] of [["import js", "SandboxError"], ["import pyodide_js", "SandboxError"], ["import os", "SandboxError"],
     ["open('/gc/runners/python/grader.py')", "SandboxError"], ["open('memo.txt', 'w')", "SandboxError"], ["while True:\n    pass", "Timeout"]]) {
-    jobs.push([{ code }, (result) => check(result.error && result.error.name === name, `${code} → ${JSON.stringify(result)}`)]);
+    jobs.push([{ protocol: 1, code, timeout: 2 }, (result) => check(result.error?.name === name, `${code} → ${JSON.stringify(result)}`)]);
   }
 
-  async function lane() {
-    const host = new PyThread("host", folder);
-    let player = new PyThread("player", folder);
-    for (let job = jobs.shift(); job; job = jobs.shift()) {
-      const text = JSON.stringify(job[0]);
-      const results = [];
-      for (const { payload } of JSON.parse(await host.call("plan", text)).calls) {
-        await player.ready;
-        let timer;
-        const late = new Promise((resolve) => { timer = setTimeout(() => resolve('{"stopped":true}'), TIMEOUT); });
-        const answer = await Promise.race([player.call("run_player", JSON.stringify(payload)).catch((error) => JSON.stringify({ crashed: error.message })), late]);
-        clearTimeout(timer);
-        results.push(JSON.parse(answer));
-        if (results.at(-1).stopped) { // 速さのため、時間切れのとき以外は同じ実行部を使い回す
-          stopped++;
-          await player.worker.terminate();
-          player = new PyThread("player", folder);
-        }
+  // 盤面を動かす窓口（sessionStart など）。1つの窓口で続けて使う
+  async function sessions(runner) {
+    const play = async (code, states) => {
+      let next;
+      const got = [];
+      const reply = () => new Promise((resolve) => { next = resolve; });
+      let one = reply();
+      runner.sessionStart(JSON.stringify({ code, tick_timeout: 0.2, actions: ["up", "down", "left", "right"] }), (text) => next(JSON.parse(text)));
+      got.push(await one);
+      for (const [seq, state] of states.entries()) {
+        if (!got.at(-1).ok) break;
+        one = reply();
+        runner.sessionTick(seq, JSON.stringify(state));
+        got.push(await one);
       }
-      job[1](JSON.parse(await host.call("finish", text, JSON.stringify(results))));
+      return got;
+    };
+    const state = { head: [3, 4], body: [[3, 4]], obstacles: [], target: [5, 4], direction: "right", tick: 0 };
+    const cases = [
+      ["ふつうに動く", "n = 0\ndef update(state):\n    global n\n    n += 1\n    print(n, state['head'])\n    return 'up'", (r) => r.length === 4 && r[3].action === "up" && r[3].stdout === "3 (3, 4)\n"],
+      ["update がない", "x = 1", (r) => r.length === 1 && r[0].error.name === "MissingFunction"],
+      ["構文エラー", "def update(state)\n    return 'up'", (r) => r[0].error.name === "SyntaxError" && r[0].error.line === 1],
+      ["読み込みが終わらない", "while True: pass", (r) => r[0].error.name === "Timeout" && r[0].error.message.startsWith("初期化の制限時間（2 秒）")],
+      ["1手が終わらない", "def update(state):\n    while state['tick'] == 0: pass", (r) => r[1].error.name === "Timeout" && r[1].error.message.startsWith("1ティックの制限時間（0.2 秒）")],
+      ["途中のエラー", "def update(state):\n    return state['nothing']", (r) => r[1].error.name === "KeyError" && r[1].error.line === 2],
+      ["使えない向き", "def update(state):\n    return 'jump'", (r) => r[1].error.name === "InvalidAction"],
+      ["使えないモジュール", "def update(state):\n    import js", (r) => r[1].error.name === "SandboxError"],
+      ["止めたあとも次が動く", "def update(state):\n    return 'left'", (r) => r[3].action === "left"],
+    ];
+    for (const [name, code, ok] of cases) {
+      const got = await play(code, [state, state, state]);
+      check(ok(got), `盤面：${name} → ${JSON.stringify(got)}`);
     }
   }
-  await Promise.all(Array.from({ length: LANES }, lane));
-  console.log(`${total} 件中 ${failed} 件が違う（時間切れで止めた実行 ${stopped} 回、対象外の盤面のテスト ${skipped} 件）`);
+
+  const lanes = Math.max(2, Math.min(4, os.availableParallelism() - 1));
+  await Promise.all(Array.from({ length: lanes }, async (_, index) => {
+    const runner = openRunner();
+    if (index === 0 && !process.argv[3]) await sessions(runner);
+    for (let job = jobs.shift(); job; job = jobs.shift()) {
+      job[1](JSON.parse(await new Promise((resolve) => runner.run(JSON.stringify(job[0]), resolve))));
+    }
+  }));
+  console.log(`${total} 件中 ${failed} 件が違う（盤面を使う採点 ${sims} 回、起動 ${boots} 回、途中で止めた実行 ${killed} 回）`);
   process.exit(failed || !total ? 1 : 0);
 }
 
-await (isMainThread ? main() : serve(workerData));
+if (isMainThread) await main();

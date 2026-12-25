@@ -1,4 +1,6 @@
-// ゲーム（Godot）から呼ばれる窓口。window.gcRunner.run(依頼の JSON, 結果を受け取る関数)
+// ゲーム（Godot）から呼ばれる窓口。
+//   gcRunner.run(依頼の JSON, 結果を受け取る関数)          実行と採点
+//   gcRunner.sessionStart(設定とコードの JSON, 返事を受け取る関数)、sessionTick(番号, state の JSON)、sessionStop()   盤面を動かす
 // プレイヤーのコードは毎回新しい Web Worker で動かし、時間切れなら Worker ごと止める。
 (() => {
   const FILES = ["runners/python/runner.py", "runners/python/worker.py", "runners/python/limits.py", "runners/python/grader.py",
@@ -9,6 +11,8 @@
     if (!response.ok) throw new Error(`${path} を読めません（${response.status}）`);
     return [path, await response.text()];
   })).then(Object.fromEntries);
+
+  const GRACE_MS = 150;
 
   class PyWorker {
     constructor(role) {
@@ -37,19 +41,88 @@
   const host = new PyWorker("host");
   let spare = new PyWorker("player"); // 起動に時間がかかるので、次の1つを先に用意しておく
 
-  async function runPlayer({ payload, timeout }) {
+  function takePlayer() {
     const player = spare;
     spare = new PyWorker("player");
+    return player;
+  }
+
+  // answer が seconds 秒以内に来なければ null。画面の処理が重くて返事の受け取りだけ遅れることがあるので、少し余分に待つ。
+  async function within(answer, seconds) {
     let timer;
+    const late = new Promise((resolve) => { timer = setTimeout(() => { timer = setTimeout(() => resolve(null), GRACE_MS); }, seconds * 1000); });
+    try {
+      return await Promise.race([answer, late]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function runPlayer({ payload, timeout }) {
+    const player = takePlayer();
     try {
       await player.ready; // 起動の時間は制限時間に入れない
-      const stopped = new Promise((resolve) => { timer = setTimeout(() => resolve('{"stopped":true}'), timeout * 1000); });
-      return JSON.parse(await Promise.race([player.call("run_player", JSON.stringify(payload)), stopped]));
+      return JSON.parse(await within(player.call("run_player", JSON.stringify(payload)), timeout) ?? '{"stopped":true}');
     } catch (error) {
       return { crashed: error.message };
     } finally {
-      clearTimeout(timer);
       player.worker.terminate();
+    }
+  }
+
+  // 盤面を1ゲーム動かす間、同じ Worker でプレイヤーのコードを1手ずつ動かす。
+  class Session {
+    constructor(options) { this.options = JSON.stringify(options); }
+    async start() {
+      await sources;
+      await host.ready;
+      const plan = JSON.parse(await host.call("session_plan", this.options));
+      if (plan.failure) return plan.failure;
+      if (this.closed) return null;
+      this.player = takePlayer();
+      try {
+        await this.player.ready;
+        await this.player.call("session_open");
+      } catch (error) {
+        return this.fail("init", -1, "crash", error.message);
+      }
+      this.tickTimeout = plan.tick_timeout;
+      this.deadline = performance.now() + plan.session_timeout * 1000;
+      return this.ask("init", -1, plan.init, plan.init_timeout);
+    }
+    tick(seq, state) { return this.ask("tick", seq, { op: "tick", seq, state }, this.tickTimeout); }
+    async ask(op, seq, request, timeout) {
+      const remaining = Math.max(0, (this.deadline - performance.now()) / 1000);
+      let answer;
+      try {
+        answer = await within(this.player.call("session_send", JSON.stringify(request)), Math.min(timeout, remaining));
+      } catch (error) {
+        return this.fail(op, seq, "crash", error.message);
+      }
+      if (answer === null) return this.fail(op, seq, remaining <= timeout ? "session" : op, "");
+      const result = JSON.parse(answer);
+      if (!result.ok) this.close();
+      return result;
+    }
+    async fail(op, seq, reason, detail) {
+      this.close();
+      return JSON.parse(await host.call("session_failure", this.options, op, seq, reason, detail));
+    }
+    close() {
+      this.closed = true;
+      this.player?.worker.terminate();
+    }
+  }
+
+  async function runSim(index) {
+    let step = JSON.parse(await host.call("sim_next", index, "null"));
+    if (step.done) return;
+    const session = new Session(step.open);
+    try {
+      let result = await session.start();
+      while (!(step = JSON.parse(await host.call("sim_next", index, JSON.stringify(result)))).done) result = await session.tick(step.tick, step.state);
+    } finally {
+      session.close();
     }
   }
 
@@ -57,13 +130,31 @@
     await sources;
     await host.ready;
     const plan = JSON.parse(await host.call("plan", request));
-    if (plan.unsupported) return host.call("failure", plan.unsupported);
     const results = [];
-    for (const one of plan.calls) results.push(await runPlayer(one));
+    for (const one of plan.calls) {
+      if ("sim" in one) await runSim(one.sim);
+      else results.push(await runPlayer(one));
+    }
     return host.call("finish", request, JSON.stringify(results));
   }
 
+  let current = null; // 動いている盤面。1度に1つだけ
+
   window.gcRunner = {
+    sessionStart(request, done) {
+      this.sessionStop();
+      const session = current = new Session(JSON.parse(request));
+      session.done = (result) => { if (session === current && result) done(JSON.stringify(result)); };
+      session.start().catch((error) => session.fail("init", -1, "crash", String(error.message))).then(session.done);
+    },
+    sessionTick(seq, state) {
+      const session = current;
+      if (session) session.tick(seq, JSON.parse(state)).then(session.done);
+    },
+    sessionStop() {
+      current?.close();
+      current = null;
+    },
     run(request, done) {
       run(request).then(done, (error) => done(JSON.stringify({ protocol: 1, ok: false, stdout: "", stderr: "", truncated: false, exit_code: null,
         error: { kind: "crash", name: "RunnerCrash", message: String(error.message), file: null, line: null, column: null, traceback: [] } })));

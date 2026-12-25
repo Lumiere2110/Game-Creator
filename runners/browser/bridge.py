@@ -4,36 +4,66 @@
 採点の決まり（runner.py・grader.py・worker.py）は Windows 版と同じものをそのまま使う。
 
 - 親の側（プレイヤーのコードを動かさない）：plan() で「何を動かすか」を集め、finish() で結果から採点をまとめる。
+- 盤面を使うもの：sim_next() が採点を1手ずつ進め、session_plan()・session_failure() が制限時間と時間切れの文を決める。
 - プレイヤーの側（1回ごとに使い捨てる別の Web Worker）：run_player() で1つだけ動かす。
+  盤面を使うときは session_open() のあと、session_send() を1手ごとに呼ぶ。
 """
 
 import json
+import time
 
+_sims = []  # plan() で見つけた、盤面を使うテスト。finish() まで持っておく
 
-def _handle(request: dict, run_code) -> dict:
+def _handle(request: dict, run_code, grade_sim) -> dict:
+    import grader
     import runner
 
-    original, runner.run_code = runner.run_code, run_code
+    originals = runner.run_code, grader._grade_sim_case
+    runner.run_code, grader._grade_sim_case = run_code, grade_sim
     try:
         return runner.handle_request(request)
     finally:
-        runner.run_code = original
+        runner.run_code, grader._grade_sim_case = originals
 
 
 def plan(request_text: str) -> str:
     """依頼を処理するのに必要な実行の一覧を返す。テストどうしは独立なので、空の結果を渡して最後まで進めてよい。"""
     calls = []
+    _sims.clear()
 
     def record(source, timeout=5.0, memory_bytes=0, stdin="", checks=None, grading=False):
         calls.append({"timeout": max(0.1, min(float(timeout), 30.0)),
                       "payload": {"code": source, "stdin": stdin, "checks": checks or [], "grading": grading}})
         return {"stdout": "", "error": None}
 
-    request = json.loads(request_text)
-    if any("sim" in case for case in request.get("cases", [])):
-        return json.dumps({"unsupported": "ゲームの盤面を使う採点は、ブラウザー版の試作ではまだ動きません。"}, ensure_ascii=False)
-    _handle(request, record)
+    def record_sim(code, case, *, session_cls, **options):
+        calls.append({"sim": len(_sims)})
+        _sims.append({"code": code, "case": case, "options": options, "steps": None, "entry": None})
+        return {"passed": False}
+
+    _handle(json.loads(request_text), record, record_sim)
     return json.dumps({"calls": calls}, ensure_ascii=False)
+
+
+def sim_next(index: int, response_text: str) -> str:
+    """盤面を使うテストを1手進める。{"open": …} か {"tick": 番号, "state": …} を返し、終わったら {"done": true}。"""
+    sim = _sims[index]
+    try:
+        if sim["steps"] is None:
+            import grader
+
+            options = sim["options"]
+            if index == 0:  # 採点全体の制限時間は、最初の盤面を動かすときから数える
+                deadline = time.monotonic() + options["total_budget"]
+                for one in _sims:
+                    one["options"]["sim_deadline"] = deadline
+            sim["steps"] = grader.sim_case_steps(sim["code"], sim["case"], **options)
+            return json.dumps({"open": {**next(sim["steps"]), "code": sim["code"]}}, ensure_ascii=False)
+        seq, state = sim["steps"].send(json.loads(response_text))
+        return json.dumps({"tick": seq, "state": state}, ensure_ascii=False)
+    except StopIteration as done:
+        sim["entry"] = done.value
+        return '{"done": true}'
 
 
 def finish(request_text: str, results_text: str) -> str:
@@ -41,6 +71,7 @@ def finish(request_text: str, results_text: str) -> str:
     import runner
 
     results = iter(json.loads(results_text))
+    entries = iter([sim["entry"] for sim in _sims])
 
     def replay(source, timeout=5.0, *_args, **_kwargs):
         result = next(results)
@@ -51,7 +82,44 @@ def finish(request_text: str, results_text: str) -> str:
             return runner._failure(runner._error("crash", "RunnerCrash", result["crashed"]))
         return {**result, "protocol": runner.PROTOCOL}
 
-    return json.dumps(_handle(json.loads(request_text), replay), ensure_ascii=False)
+    return json.dumps(_handle(json.loads(request_text), replay, lambda *_args, **_kwargs: next(entries)),
+                      ensure_ascii=False)
+
+
+_SESSION_OPTIONS = ("entry", "init_timeout", "tick_timeout", "session_timeout", "actions")
+
+
+def _session(options: dict):
+    import runner
+
+    return runner.GameSession(**{key: options[key] for key in _SESSION_OPTIONS if options.get(key) is not None})
+
+
+def session_plan(options_text: str) -> str:
+    """セッションの制限時間（runner.py と同じ範囲に収めたもの）と、プレイヤーの側へ最初に送る依頼を返す。"""
+    import runner
+
+    options = json.loads(options_text)
+    if len(options["code"]) > runner.SESSION_MAX_CODE_CHARS:
+        return json.dumps({"failure": runner._init_failure(runner._error(
+            "limit", "InputLimit", f"コードが長すぎます（{runner.SESSION_MAX_CODE_CHARS} 文字まで）。"))}, ensure_ascii=False)
+    session = _session(options)
+    return json.dumps({
+        "init_timeout": session.init_timeout, "tick_timeout": session.tick_timeout, "session_timeout": session.session_timeout,
+        "init": {"op": "init", "code": options["code"], "entry": session.entry, "actions": list(session.actions)},
+    }, ensure_ascii=False)
+
+
+def session_failure(options_text: str, op: str, seq: int, reason: str, detail: str) -> str:
+    """返事が来なかったときの結果。reason は、時間切れなら init・tick・session、それ以外は crash。"""
+    import runner
+
+    if reason == "crash":
+        error = runner._error("crash", "RunnerCrash", detail)
+    else:
+        error = runner._error("limit", "Timeout", _session(json.loads(options_text)).timeout_message(reason))
+    failed = runner._init_failure(error) if op == "init" else runner._tick_failure(seq, error)
+    return json.dumps(failed, ensure_ascii=False)
 
 
 def failure(message: str) -> str:
@@ -69,10 +137,21 @@ def prepare_player() -> None:
     worker.install_sandbox()
 
 
+def _player_main():
+    import sys
+    import types
+
+    import worker
+
+    player_main = types.ModuleType("__main__")
+    player_main.__file__ = worker.FILENAME
+    sys.modules["__main__"] = player_main
+    return player_main
+
+
 def run_player(payload_text: str) -> str:
     import io
     import sys
-    import types
 
     import worker
 
@@ -80,7 +159,32 @@ def run_player(payload_text: str) -> str:
     request = json.loads(payload_text)
     text = request["stdin"].replace("\r\n", "\n")
     sys.stdin = io.StringIO(text) if request["grading"] else worker.EchoInput(text)
-    player_main = types.ModuleType("__main__")
-    player_main.__file__ = worker.FILENAME
-    sys.modules["__main__"] = player_main
-    return encode(worker.run(request["code"], request["checks"], request["grading"], namespace=player_main.__dict__))
+    return encode(worker.run(request["code"], request["checks"], request["grading"], namespace=_player_main().__dict__))
+
+
+_send_line = None
+
+
+def session_open() -> None:
+    """プレイヤーのコードを読み込む前に、返事のしくみを用意する。"""
+    global _send_line
+    import worker
+
+    written = []
+    steps = worker.session_steps(_player_main(), written.append, lambda: None)
+    send, take, decode, encode, ended = steps.send, written.pop, bytes.decode, str.encode, StopIteration
+    send(None)
+    take()  # 「準備ができた」の知らせ。ここでは使わない
+
+    def send_line(line: str) -> str:
+        try:
+            send(encode(line, "utf-8"))
+        except ended:
+            pass  # 初期化に失敗すると、返事を書いたあとで終わる
+        return decode(take(), "utf-8")
+
+    _send_line = send_line
+
+
+def session_send(line: str) -> str:
+    return _send_line(line)

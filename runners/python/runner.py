@@ -384,6 +384,15 @@ class GameSession:
     def __exit__(self, exc_type, exc, tb) -> None:
         self.close()
 
+    def timeout_message(self, op: str = "session") -> str:
+        if op == "init":
+            return (f"初期化の制限時間（{self.init_timeout:g} 秒）以内に終わりませんでした。"
+                    "終わらないループがないか確認してください。")
+        if op == "tick":
+            return (f"1ティックの制限時間（{self.tick_timeout:g} 秒）以内に {self.entry}() が"
+                    "終わりませんでした。終わらないループがないか確認してください。")
+        return f"ゲーム全体の制限時間（{self.session_timeout:g} 秒）を超えました。"
+
     def _write_worker(self, payload: dict) -> None:
         assert self._proc is not None and self._proc.stdin is not None
         raw = json.dumps(payload, ensure_ascii=True).encode("utf-8") + b"\n"
@@ -550,10 +559,9 @@ class GameSession:
             elapsed_ms = int((now - started) * 1000)
             self._cleanup(kill=True)
             if session_limited:
-                msg = f"ゲーム全体の制限時間（{self.session_timeout:g} 秒）を超えました。"
+                msg = self.timeout_message()
             else:
-                msg = (f"初期化の制限時間（{self.init_timeout:g} 秒）以内に終わりませんでした。"
-                       "終わらないループがないか確認してください。")
+                msg = self.timeout_message("init")
             return _init_failure(_error("limit", "Timeout", msg), elapsed_ms=elapsed_ms)
 
         elapsed_ms = int((time.monotonic() - started) * 1000)
@@ -598,7 +606,7 @@ class GameSession:
             self._cleanup(kill=True)
             return _tick_failure(
                 seq,
-                _error("limit", "Timeout", f"ゲーム全体の制限時間（{self.session_timeout:g} 秒）を超えました。"),
+                _error("limit", "Timeout", self.timeout_message()),
             )
 
         token = secrets.token_hex(16)
@@ -617,10 +625,9 @@ class GameSession:
             elapsed_ms = int((now - started) * 1000)
             self._cleanup(kill=True)
             if session_limited or now >= self._session_deadline:
-                msg = f"ゲーム全体の制限時間（{self.session_timeout:g} 秒）を超えました。"
+                msg = self.timeout_message()
             else:
-                msg = (f"1ティックの制限時間（{self.tick_timeout:g} 秒）以内に {self.entry}() が"
-                       "終わりませんでした。終わらないループがないか確認してください。")
+                msg = self.timeout_message("tick")
             return _tick_failure(seq, _error("limit", "Timeout", msg), elapsed_ms=elapsed_ms)
 
         elapsed_ms = int((time.monotonic() - started) * 1000)
