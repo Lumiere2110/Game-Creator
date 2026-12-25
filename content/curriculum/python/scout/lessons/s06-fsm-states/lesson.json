@@ -1,0 +1,182 @@
+{
+  "id": "s06-fsm-states",
+  "title": "有限状態マシン（FSM）で行動モードを決める",
+  "concepts": ["有限状態マシン（FSM）", "優先順位付き遷移", "定数と Enum", "判断と実行の分離"],
+  "review": {"status": "unreviewed"},
+  "sections": [
+    {"type": "text", "body": "これまで、ドローンの視界や電磁パルスの条件を別々に調べてきました。ところが実際のゲームでは、「コアを取りたい」「エネルギーが少ないので回復したい」「近くにドローンがいるのでパルスを撃ちたい」「コアを取り終えたので出口へ向かいたい」といった判断が同時に重なります。これらを1つの大きな if 文に混ぜると、条件が増えるほど読みにくくなり、思いがけない動きの原因になります。"},
+    {"type": "text", "body": "そこで使われる考え方が、有限状態マシン（FSM）です。AI の振る舞いを「いまどのモード（状態）にいるか」という限られた数の状態に分け、①状況からモードを決める処理（判断）と、②選ばれたモードに従って具体的な行動を決める処理（実行）を分離します。複数の条件が同時に当てはまるときは、優先順位の高い条件から if / elif で並べることで、最初に当てはまったモードだけを確実に選べます。"},
+    {"type": "code", "code": "def choose_mode(near_drone, low_energy):\n    if near_drone:\n        return \"pulse\"\n    elif low_energy:\n        return \"recharge\"\n    return \"collect\"\n\nprint(choose_mode(True, True))\nprint(choose_mode(False, True))\nprint(choose_mode(False, False))\n", "output": "pulse\nrecharge\ncollect\n"},
+    {"type": "text", "body": "\"pulse\" や \"recharge\" のようなモード名を文字列のままあちこちに書くと、1文字の打ち間違い（たとえば \"rechage\"）をしても Python はエラーを出さず、条件が一致しないバグとして残ります。変わらない値にはすべて大文字の変数名（定数）を付けて1か所にまとめると、打ち間違えたときに NameError で気づけます。"},
+    {"type": "code", "code": "MODE_PULSE = \"pulse\"\nMODE_RECHARGE = \"recharge\"\nMODE_EXTRACT = \"extract\"\nMODE_COLLECT = \"collect\"\n\nmode = MODE_RECHARGE\nif mode == MODE_RECHARGE:\n    print(\"安全な通常床で待機して回復する\")\n", "output": "安全な通常床で待機して回復する\n"},
+    {"type": "text", "body": "Python 標準の enum モジュールにある Enum を使うと、関連する状態名を1つのグループにまとめられます（class の詳しい仕組みは単元4で学びますが、ここでは状態の組を作る決まり文句として見ましょう）。Mode.EXTRACT のように名前で扱え、.value で中の文字列を取り出せます。"},
+    {"type": "code", "code": "from enum import Enum\n\nclass Mode(Enum):\n    PULSE = \"pulse\"\n    RECHARGE = \"recharge\"\n    EXTRACT = \"extract\"\n    COLLECT = \"collect\"\n\ncurrent = Mode.EXTRACT\nprint(current.name)\nprint(current.value)\nprint(current == Mode.EXTRACT)\n", "output": "EXTRACT\nextract\nTrue\n"},
+    {"type": "text", "body": "Enum で定義されていない名前を書くと、実行時に AttributeError になります。文字列を直接書いたときと違い、つづりの間違いをその場で見つけられます。"},
+    {"type": "code", "code": "from enum import Enum\n\nclass Mode(Enum):\n    PULSE = \"pulse\"\n    RECHARGE = \"recharge\"\n\nprint(Mode.RECHAGE)\n", "error": "AttributeError", "error_line": 7},
+    {"type": "text", "body": "セクター探索では、待機（\"wait\"）でエネルギーが回復するのは通常床 \".\" の上だけです。高重力帯 \"=\" では増えず、高負荷帯 \"!\" では逆に減ります。また、ドローンの視界などの危険マス（danger_cells）の上で待機すると見つかるおそれがあります。こうした前提条件と優先順位を decide_mode にまとめておくと、次のレッスンで作るステルス AI が見通しよく書けます。"}
+  ],
+  "task": {
+    "prompt": "状況から行動モードを決める関数 decide_mode(state, danger_cells) を完成させよう。\nstate はゲームの現在状態を表す辞書、danger_cells はドローンの視界など危険な座標タプル (x, y) の集合（set）です。\n\n次の 1〜4 の優先順位で上から調べ、最初に当てはまったモード名を文字列で return してください（定数・Enum のどちらを使ってもかまいません）。\n\n1. \"pulse\"：次の3つをすべて満たすとき\n   - state[\"player\"][\"pulse_cooldown\"] == 0\n   - state[\"player\"][\"energy\"] >= state[\"rules\"][\"pulse_cost\"]\n   - state[\"drones\"] の中に、\"state\" が \"stunned\" ではなく、state[\"player\"][\"pos\"] からのマンハッタン距離が state[\"rules\"][\"pulse_radius\"] 以下（<=）のドローンが1体以上いる\n\n2. \"recharge\"：1 に当てはまらず、次の3つをすべて満たすとき\n   - state[\"player\"][\"pos\"] が danger_cells に含まれていない\n   - 現在マスの地形 state[\"terrain\"][y][x] が通常床 \".\" である（\"=\" や \"!\" では回復しない）\n   - state[\"player\"][\"energy\"] <= 15（エネルギーが 15 以下）\n\n3. \"extract\"：1・2 に当てはまらず、残りのコアがないとき（state[\"cores\"] が空、つまり state[\"phase\"] == \"extract\"）\n\n4. \"collect\"：1〜3 のどれにも当てはまらないとき",
+    "starter": "starter.py",
+    "solution": "solution.py",
+    "tests": [
+      {
+        "name": "通常時はコア回収モード",
+        "call": "decide_mode",
+        "args": "{'width': 8, 'height': 5, 'tick': 0, 'score': 0, 'phase': 'collect', 'player': {'pos': (1, 1), 'energy': 30, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['########', '#..=!..#', '#..#...#', '#......#', '########'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(6, 1)], 'exit': (6, 3), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}, set()",
+        "expect": "'collect'"
+      },
+      {
+        "name": "コアを取り終えたら脱出モード",
+        "call": "decide_mode",
+        "args": "{'width': 8, 'height': 5, 'tick': 5, 'score': 100, 'phase': 'extract', 'player': {'pos': (1, 1), 'energy': 30, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['########', '#..=!..#', '#..#...#', '#......#', '########'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [], 'exit': (6, 3), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}, set()",
+        "expect": "'extract'"
+      },
+      {
+        "name": "安全な通常床で低エネルギーなら回復モード",
+        "call": "decide_mode",
+        "args": "{'width': 8, 'height': 5, 'tick': 8, 'score': 100, 'phase': 'extract', 'player': {'pos': (1, 3), 'energy': 15, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['########', '#..=!..#', '#..#...#', '#......#', '########'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [], 'exit': (6, 3), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}, set()",
+        "expect": "'recharge'"
+      },
+      {
+        "name": "低エネルギーでもドローンが近くならパルス優先",
+        "call": "decide_mode",
+        "args": "{'width': 8, 'height': 5, 'tick': 4, 'score': 0, 'phase': 'collect', 'player': {'pos': (1, 3), 'energy': 10, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['########', '#..=!..#', '#..#...#', '#......#', '########'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(6, 1)], 'exit': (6, 3), 'caches': [], 'drones': [{'id': 'd1', 'pos': (3, 3), 'dir': 'right', 'state': 'patrol', 'stun_ticks': 0, 'alert_ticks': 0, 'vision_range': 4}], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}, {(2, 3), (4, 3), (5, 3), (6, 3)}",
+        "expect": "'pulse'"
+      },
+      {
+        "name": "危険マスでは低エネルギーでも回復しない",
+        "call": "decide_mode",
+        "args": "{'width': 8, 'height': 5, 'tick': 4, 'score': 0, 'phase': 'collect', 'player': {'pos': (1, 3), 'energy': 10, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['########', '#..=!..#', '#..#...#', '#......#', '########'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(6, 1)], 'exit': (6, 3), 'caches': [], 'drones': [{'id': 'd1', 'pos': (5, 3), 'dir': 'left', 'state': 'patrol', 'stun_ticks': 0, 'alert_ticks': 0, 'vision_range': 4}], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}, {(5, 2), (6, 3), (4, 3), (3, 3), (2, 3), (1, 3)}",
+        "expect": "'collect'"
+      },
+      {
+        "name": "高負荷床では低エネルギーでも回復しない",
+        "call": "decide_mode",
+        "args": "{'width': 8, 'height': 5, 'tick': 6, 'score': 0, 'phase': 'collect', 'player': {'pos': (4, 1), 'energy': 10, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['########', '#..=!..#', '#..#...#', '#......#', '########'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(6, 1)], 'exit': (6, 3), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}, set()",
+        "expect": "'collect'"
+      },
+      {
+        "name": "高重力床でも回復しない",
+        "call": "decide_mode",
+        "args": "{'width': 8, 'height': 5, 'tick': 6, 'score': 100, 'phase': 'extract', 'player': {'pos': (3, 1), 'energy': 10, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['########', '#..=!..#', '#..#...#', '#......#', '########'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [], 'exit': (6, 3), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}, set()",
+        "expect": "'extract'"
+      },
+      {
+        "name": "スタン済みドローンにはパルスを撃たない",
+        "call": "decide_mode",
+        "args": "{'width': 8, 'height': 5, 'tick': 3, 'score': 0, 'phase': 'collect', 'player': {'pos': (1, 3), 'energy': 25, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['########', '#..=!..#', '#..#...#', '#......#', '########'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(6, 1)], 'exit': (6, 3), 'caches': [], 'drones': [{'id': 'd1', 'pos': (2, 3), 'dir': 'left', 'state': 'stunned', 'stun_ticks': 2, 'alert_ticks': 0, 'vision_range': 4}], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}, set()",
+        "expect": "'collect'"
+      },
+      {
+        "name": "クールダウン中はパルスを撃てず回復へ移る",
+        "call": "decide_mode",
+        "args": "{'width': 8, 'height': 5, 'tick': 5, 'score': 0, 'phase': 'collect', 'player': {'pos': (1, 3), 'energy': 12, 'max_energy': 40, 'pulse_cooldown': 2}, 'terrain': ['########', '#..=!..#', '#..#...#', '#......#', '########'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(6, 1)], 'exit': (6, 3), 'caches': [], 'drones': [{'id': 'd1', 'pos': (3, 3), 'dir': 'right', 'state': 'patrol', 'stun_ticks': 0, 'alert_ticks': 0, 'vision_range': 4}], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}, {(2, 3), (4, 3), (5, 3), (6, 3)}",
+        "expect": "'recharge'"
+      },
+      {
+        "name": "エネルギーがパルス消費未満ならパルスを撃たない",
+        "call": "decide_mode",
+        "args": "{'width': 8, 'height': 5, 'tick': 7, 'score': 0, 'phase': 'collect', 'player': {'pos': (1, 3), 'energy': 4, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['########', '#..=!..#', '#..#...#', '#......#', '########'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(6, 1)], 'exit': (6, 3), 'caches': [], 'drones': [{'id': 'd1', 'pos': (3, 3), 'dir': 'left', 'state': 'patrol', 'stun_ticks': 0, 'alert_ticks': 0, 'vision_range': 4}], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}, {(4, 3), (2, 3), (1, 3)}",
+        "expect": "'collect'"
+      },
+      {
+        "name": "ルール値と境界（radius=3, cost=8）でも正しく判断する",
+        "call": "decide_mode",
+        "args": "{'width': 8, 'height': 5, 'tick': 9, 'score': 100, 'phase': 'extract', 'player': {'pos': (1, 3), 'energy': 8, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['########', '#..=!..#', '#..#...#', '#......#', '########'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [], 'exit': (6, 3), 'caches': [], 'drones': [{'id': 'd1', 'pos': (4, 3), 'dir': 'left', 'state': 'alert', 'stun_ticks': 0, 'alert_ticks': 2, 'vision_range': 4}], 'rules': {'pulse_cost': 8, 'pulse_radius': 3, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}, {(4, 2), (5, 3), (3, 3), (2, 3), (1, 3)}",
+        "expect": "'pulse'",
+        "hidden": true
+      }
+    ],
+    "wrong_solutions": [
+      {
+        "file": "wrong_priority_order.py",
+        "why": "recharge を pulse より先に調べると、近くにドローンがいて低エネルギーのときに回復を選んでしまう",
+        "fails": ["低エネルギーでもドローンが近くならパルス優先"]
+      },
+      {
+        "file": "wrong_extract_before_recharge.py",
+        "why": "extract を recharge より先に調べると、コア回収後に低エネルギーでも回復せず動き出してしまう",
+        "fails": ["安全な通常床で低エネルギーなら回復モード"]
+      },
+      {
+        "file": "wrong_recharge_on_hazard.py",
+        "why": "現在マスの地形が通常床 '.' かを調べないと、高負荷床や高重力床でも回復モードを選んでしまう",
+        "fails": ["高負荷床では低エネルギーでも回復しない", "高重力床でも回復しない"]
+      },
+      {
+        "file": "wrong_ignore_danger.py",
+        "why": "danger_cells を調べないと、ドローンの視界の中でも回復モードを選んでしまう",
+        "fails": ["危険マスでは低エネルギーでも回復しない", "エネルギーがパルス消費未満ならパルスを撃たない"]
+      },
+      {
+        "file": "wrong_extract_with_cores.py",
+        "why": "コアの有無の判定が逆だと、コアが残っているのに脱出モードになり、取り終えたのに回収モードになる",
+        "fails": ["通常時はコア回収モード", "コアを取り終えたら脱出モード", "危険マスでは低エネルギーでも回復しない", "高負荷床では低エネルギーでも回復しない", "高重力床でも回復しない", "スタン済みドローンにはパルスを撃たない", "エネルギーがパルス消費未満ならパルスを撃たない"]
+      },
+      {
+        "file": "wrong_pulse_stunned.py",
+        "why": "すでにスタンしているドローンを除外しないと、不要なパルスを撃ってしまう",
+        "fails": ["スタン済みドローンにはパルスを撃たない"]
+      }
+    ]
+  },
+  "quiz": [
+    {
+      "id": "q1-priority",
+      "type": "predict_output",
+      "question": "このプログラムの実行結果は？",
+      "code": "def decide(near_drone, low_energy, cores_left):\n    if low_energy:\n        return \"recharge\"\n    elif near_drone:\n        return \"pulse\"\n    elif cores_left == 0:\n        return \"extract\"\n    return \"collect\"\n\nprint(decide(True, True, 2))\nprint(decide(True, False, 0))\n",
+      "answer": "recharge\npulse\n",
+      "explanation": "low_energy を near_drone より先に書いているため、1行目ではドローンが近くにいるのに \"recharge\" が返ります。2行目は low_energy が False なので次の elif に進み \"pulse\" になります。"
+    },
+    {
+      "id": "q2-reorder",
+      "type": "reorder",
+      "question": "「pulse → recharge → extract → collect」の優先順位になるよう、関数の中身を上から正しい順に並べ替えよう。",
+      "prefix": "def choose(can_pulse, can_recharge, no_cores):",
+      "lines": [
+        "    if can_pulse: return \"pulse\"",
+        "    if can_recharge: return \"recharge\"",
+        "    if no_cores: return \"extract\"",
+        "    return \"collect\""
+      ],
+      "suffix": "print(choose(True, True, True))\nprint(choose(False, True, True))\nprint(choose(False, False, True))\nprint(choose(False, False, False))",
+      "initial_order": [2, 1, 0, 3],
+      "expect_output": "pulse\nrecharge\nextract\ncollect\n",
+      "explanation": "複数の条件が同時に True になる場面では、上にある条件ほど優先されます。既定の return \"collect\" を一番下に置き、その上に pulse、recharge、extract の順で並べます。"
+    },
+    {
+      "id": "q3-separation",
+      "type": "choice",
+      "question": "FSM で「いまのモードを決める関数（decide_mode）」と「モードごとに行動を決める処理」を分ける一番の利点はどれ？",
+      "choices": [
+        "条件や優先順位の変更・確認が、モード決定の関数の中だけで済む",
+        "Python の実行速度が必ず 2 倍以上速くなる",
+        "if 文をまったく使わずに AI を書けるようになる",
+        "1 ティックの制限時間（0.2 秒）がなくなる"
+      ],
+      "answer": 0,
+      "explanation": "判断と実行を分けると、「どの状況でどのモードに入るか」の優先順位や境界条件を1か所で確認・修正でき、モードごとの行動処理も短く保てます。"
+    },
+    {
+      "id": "q4-error",
+      "type": "error_cause",
+      "question": "このコードを実行すると AttributeError になります。原因として正しいものはどれ？",
+      "code": "from enum import Enum\n\nclass Mode(Enum):\n    PULSE = \"pulse\"\n    RECHARGE = \"recharge\"\n    COLLECT = \"collect\"\n\nmode = Mode.RECHAGE\nprint(mode.value)\n",
+      "expected_error": "AttributeError",
+      "expected_line": 8,
+      "show_error_name": true,
+      "choices": [
+        "Mode に定義されていない名前 RECHAGE（R の抜け）を指定している",
+        "Enum のメンバーには文字列を入れられない",
+        "Mode.RECHAGE の後ろに () を付けて呼び出す必要がある",
+        "Enum は 2 つまでしか状態を定義できない"
+      ],
+      "answer": 0,
+      "verify_fix": "from enum import Enum\n\nclass Mode(Enum):\n    PULSE = \"pulse\"\n    RECHARGE = \"recharge\"\n    COLLECT = \"collect\"\n\nmode = Mode.RECHARGE\nprint(mode.value)\n",
+      "expect_output": "recharge\n",
+      "explanation": "定義したのは RECHARGE なので、R が抜けた RECHAGE を参照すると AttributeError になります。文字列をそのまま書く場合と違い、つづりの誤りにすぐ気づけます。"
+    }
+  ]
+}

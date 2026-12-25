@@ -1,0 +1,91 @@
+{
+  "id": "s01-terrain-cost",
+  "title": "2次元グリッドと地形コストを読み取る",
+  "concepts": ["関数（def・return）", "条件分岐（if）", "2次元グリッド（terrain[y][x]）", "境界判定", "辞書の get()"],
+  "review": {"status": "unreviewed"},
+  "sections": [
+    {"type": "text", "body": "このコースでは、自律探索ユニット「スカウト」を動かすプログラムを作ります。セクター探索の盤面はマス目でできており、左上が (0, 0)、右へ行くほど x が増え、下へ行くほど y が増えます。(3, 1) のようにカンマで区切ってかっこで囲んだ値の組をタプルといい、x, y = pos のように書くと2つの変数に分けて取り出せます。"},
+    {"type": "text", "body": "def を使うと、まとまった処理に名前を付けて関数を作れます。かっこの中に受け取る値（引数）を書き、字下げした中身で計算して return で結果を返します。地形のデータ terrain は「1行ぶんの文字列を縦に並べたリスト」なので、高さは len(terrain)、幅は len(terrain[0]) です。マス (x, y) の文字を読むときは、縦の行 y を先に指定して terrain[y][x] と書きます（リストや文字列の番号は 0 から始まります）。"},
+    {"type": "code", "code": "terrain = [\n    \"#####\",\n    \"#..=#\",\n    \"#!#.#\",\n    \"#####\",\n]\npos = (3, 1)\nx, y = pos\nprint(len(terrain), len(terrain[0]))\nprint(terrain[y][x])\n", "output": "4 5\n=\n"},
+    {"type": "text", "body": "条件によって動きを分けるには if を使います。条件の行の終わりには : を付け、条件に合うときだけ動かす処理を字下げします。盤面の外にある座標を terrain[y][x] で読むと、大きすぎる番号では IndexError になり、負の数（-1 など）では後ろから数えた別のマスを読んでしまいます。そのため、terrain[y][x] を読む前に必ず 0 <= x < width and 0 <= y < height で盤面の中かを確かめます（条件を反転したいときは not を使います）。"},
+    {"type": "code", "code": "terrain = [\n    \"####\",\n    \"#..#\",\n    \"####\",\n]\nprint(terrain[3][1])\n", "error": "IndexError", "error_line": 6},
+    {"type": "text", "body": "セクター探索の地形には4種類あります。通常床の \".\"、壁の \"#\"、高重力帯の \"=\"、高負荷帯の \"!\" です。地形ごとの移動コストは、{\".\": 1, \"=\": 2, \"!\": 3} のように「キー: 値」のペアで持つ辞書 terrain_costs で渡されます。辞書[キー] で値を取り出せますが、壁 \"#\" のようにキーがない文字を [] で読むと KeyError になります。辞書.get(キー) を使うと、キーがあればその値を、なければ None（「値がない」を表す特別な値）を返します。"},
+    {"type": "code", "code": "costs = {\".\": 1, \"=\": 2, \"!\": 3}\n\ndef read_cost(tile):\n    if tile == \"#\":\n        return None\n    return costs.get(tile)\n\nprint(read_cost(\".\"))\nprint(read_cost(\"=\"))\nprint(read_cost(\"!\"))\nprint(read_cost(\"#\"))\n", "output": "1\n2\n3\nNone\n"}
+  ],
+  "task": {
+    "prompt": "関数 move_cost(pos, terrain, terrain_costs) を完成させよう。座標タプル pos = (x, y) のマスへ移動するときのエネルギー消費量（整数）を return します。\n\n- terrain は1行ごとの文字列が入ったリスト（1行以上あり、すべての行の長さは同じ）。高さは len(terrain)、幅は len(terrain[0]) です\n- pos が盤面の外（x < 0、x >= 幅、y < 0、y >= 高さ）のときは None を返す\n- そのマスが壁 \"#\" のときも None を返す\n- それ以外の通行できるマスのときは、辞書 terrain_costs からその地形のコスト（整数）を取り出して返す（terrain_costs にない文字なら None を返す）\n\n盤面の大きさや terrain_costs の数値はテストごとに変わることがあるので、引数で渡された値を使って計算しよう。",
+    "starter": "starter.py",
+    "solution": "solution.py",
+    "tests": [
+      {"name": "通常床のコスト", "call": "move_cost", "args": "(1, 1), ['######', '#..=!#', '#.##.#', '######'], {'.': 1, '=': 2, '!': 3}", "expect": "1"},
+      {"name": "高重力帯のコスト", "call": "move_cost", "args": "(3, 1), ['######', '#..=!#', '#.##.#', '######'], {'.': 1, '=': 2, '!': 3}", "expect": "2"},
+      {"name": "高負荷帯のコスト", "call": "move_cost", "args": "(4, 1), ['######', '#..=!#', '#.##.#', '######'], {'.': 1, '=': 2, '!': 3}", "expect": "3"},
+      {"name": "壁は None", "call": "move_cost", "args": "(2, 2), ['######', '#..=!#', '#.##.#', '######'], {'.': 1, '=': 2, '!': 3}", "expect": "None"},
+      {"name": "負の座標は None（x が負）", "call": "move_cost", "args": "(-2, 1), ['######', '#..=!#', '#.##.#', '######'], {'.': 1, '=': 2, '!': 3}", "expect": "None"},
+      {"name": "負の座標は None（y が負）", "call": "move_cost", "args": "(1, -2), ['######', '#..=!#', '#.##.#', '######'], {'.': 1, '=': 2, '!': 3}", "expect": "None"},
+      {"name": "幅を超える座標は None", "call": "move_cost", "args": "(6, 1), ['######', '#..=!#', '#.##.#', '######'], {'.': 1, '=': 2, '!': 3}", "expect": "None"},
+      {"name": "高さを超える座標は None", "call": "move_cost", "args": "(1, 4), ['######', '#..=!#', '#.##.#', '######'], {'.': 1, '=': 2, '!': 3}", "expect": "None"},
+      {"name": "別の大きさとコスト表でも動く", "call": "move_cost", "args": "(2, 1), ['#####', '#.=!#', '#####'], {'.': 1, '=': 4, '!': 6}", "expect": "4", "hidden": true}
+    ],
+    "wrong_solutions": [
+      {"file": "wrong_xy_swapped.py", "why": "terrain[x][y] のように行と列を逆に読むと、別のマスを読んだり IndexError になったりする", "fails": ["高重力帯のコスト", "高負荷帯のコスト", "別の大きさとコスト表でも動く"]},
+      {"file": "wrong_no_wall_check.py", "why": "壁 \"#\" を判定せず terrain_costs[tile] で読むと KeyError になる", "fails": ["壁は None"]},
+      {"file": "wrong_no_bounds.py", "why": "盤面の外かを調べずに terrain[y][x] を読むと、範囲外で IndexError になり、負の座標では末尾側から別のマスを読んでしまう", "fails": ["負の座標は None（x が負）", "負の座標は None（y が負）", "幅を超える座標は None", "高さを超える座標は None"]},
+      {"file": "wrong_hardcoded_costs.py", "why": "terrain_costs を使わず 1・2・3 を直接書くと、コスト表が変わったときに合わなくなる", "fails": ["別の大きさとコスト表でも動く"]}
+    ]
+  },
+  "quiz": [
+    {
+      "id": "q1-output",
+      "type": "predict_output",
+      "question": "このプログラムの実行結果は？",
+      "code": "terrain = [\n    \"#####\",\n    \"#..=#\",\n    \"#!#.#\",\n    \"#####\",\n]\nx, y = (1, 2)\nprint(terrain[y][x])\nprint(len(terrain), len(terrain[0]))\n",
+      "answer": "!\n4 5\n",
+      "explanation": "座標 (1, 2) は x = 1、y = 2 なので、terrain[2][1]（上から 2 番目、左から 1 番目）の \"!\" です。len(terrain) は行の数（高さ 4）、len(terrain[0]) は1行の文字数（幅 5）になります。"
+    },
+    {
+      "id": "q2-fill",
+      "type": "fill_blank",
+      "question": "盤面の中ならそのマスの文字、外なら \"out\" を返す関数にしたい。\"= out out\" と出力されるように、空欄に入る条件を選ぼう。",
+      "code": "terrain = [\n    \"#####\",\n    \"#..=#\",\n    \"#####\",\n]\ndef tile_at(x, y):\n    if ___:\n        return terrain[y][x]\n    return \"out\"\n\nprint(tile_at(3, 1), tile_at(5, 1), tile_at(-1, 1))\n",
+      "blank": "___",
+      "choices": [
+        "0 <= x < len(terrain[0]) and 0 <= y < len(terrain)",
+        "0 <= x < len(terrain) and 0 <= y < len(terrain[0])",
+        "0 <= x <= len(terrain[0]) and 0 <= y <= len(terrain)",
+        "x < len(terrain[0]) and y < len(terrain)"
+      ],
+      "answer": 0,
+      "expect_output": "= out out\n",
+      "explanation": "x の範囲は 0 以上 幅（len(terrain[0])）未満、y の範囲は 0 以上 高さ（len(terrain)）未満です。<= を使うと x = 5 で IndexError になり、0 <= を省くと x = -1 で末尾の文字を読んでしまいます。"
+    },
+    {
+      "id": "q3-choice",
+      "type": "choice",
+      "question": "terrain = [\"#####\", \"#..=#\", \"#####\"] のとき、terrain[1][-1] を読むと何が返る？",
+      "choices": ["#", "=", ".", "IndexError になる"],
+      "answer": 0,
+      "verify_code": "terrain = [\"#####\", \"#..=#\", \"#####\"]\nprint(terrain[1][-1])\n",
+      "explanation": "Python では -1 のような負の添字を使うとエラーにならず、後ろから数えた文字が返ります。そのため、範囲外の負の座標をはじくには 0 <= x や 0 <= y の判定が欠かせません。"
+    },
+    {
+      "id": "q4-error",
+      "type": "error_cause",
+      "question": "このコードを実行すると IndexError になります。原因として正しいものはどれ？",
+      "code": "terrain = [\n    \"#####\",\n    \"#..=#\",\n    \"#####\",\n]\nx, y = (4, 1)\nprint(terrain[x][y])\n",
+      "expected_error": "IndexError",
+      "expected_line": 7,
+      "show_error_name": true,
+      "choices": [
+        "行と列を逆にして terrain[x][y] と書いており、行番号 4 が範囲外になっている",
+        "座標 (4, 1) は幅 5・高さ 3 の盤面の外にある",
+        "文字列には [] で添字を指定できない",
+        "x, y = (4, 1) のようにタプルを分けて代入することはできない"
+      ],
+      "answer": 0,
+      "verify_fix": "terrain = [\n    \"#####\",\n    \"#..=#\",\n    \"#####\",\n]\nx, y = (4, 1)\nprint(terrain[y][x])\n",
+      "expect_output": "#\n",
+      "explanation": "盤面は幅 5・高さ 3 なので (4, 1) は盤面の中ですが、terrain[x][y] と逆に書いたため 4 番目の行を読もうとして IndexError になりました。行 y・列 x の順で terrain[y][x] と書きます。"
+    }
+  ]
+}

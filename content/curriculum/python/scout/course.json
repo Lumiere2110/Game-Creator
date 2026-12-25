@@ -8,8 +8,20 @@
   "units": [
     {
       "id": "u01-scout-basics",
-      "title": "基礎：盤面とエネルギー",
-      "lessons": []
+      "title": "基礎：地形とエネルギー",
+      "lessons": [
+        "s01-terrain-cost",
+        "s02-energy-state"
+      ]
+    },
+    {
+      "id": "u02-stealth",
+      "title": "潜入：見つからずに動く",
+      "lessons": [
+        "s04-line-of-sight",
+        "s05-collision-pulse",
+        "s06-fsm-states"
+      ]
     }
   ]
 }
