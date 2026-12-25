@@ -20,9 +20,10 @@
 import argparse
 import itertools
 import json
-import random
+import os
 import re
 import sys
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -30,10 +31,12 @@ sys.path.insert(0, str(ROOT / "runners" / "python"))
 
 import grader  # noqa: E402
 import runner  # noqa: E402
+import snake_sim  # noqa: E402
 
 EXAMPLE_TIMEOUT = 5
 REORDER_PERM_TIMEOUT = 2
-LESSON_KEYS = {"id", "title", "concepts", "review", "sections", "task", "quiz"}
+LESSON_REQUIRED_KEYS = {"id", "title", "concepts", "review", "sections", "task", "quiz"}
+LESSON_KEYS = LESSON_REQUIRED_KEYS | {"game_mode"}
 TEXT_SECTION_KEYS = {"type", "body"}
 CODE_SECTION_KEYS = {"type", "code", "stdin", "output", "error", "error_line"}
 TASK_KEYS = {"prompt", "starter", "solution", "tests", "wrong_solutions"}
@@ -56,6 +59,8 @@ EXAMPLE_KEYS = {"code", "line", "pattern", "stdin", "timeout", "mode", "kind", "
                 "init_timeout", "tick_timeout", "session_timeout"}
 PRACTICE_KEYS = {"id", "code", "fix_line", "choices", "answer", "expect_output", "explanation",
                  "error_line", "stdin", "timeout", "check"}
+MAX_LESSON_WORKERS = 3
+MIN_PARALLEL_LESSONS = 6
 ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
 GENRE_CONFIG_KEYS = {"version", "id", "entry_function", "actions", "board", "rules", "timing",
                      "default_seed", "templates"}
@@ -63,8 +68,6 @@ GENRE_BOARD_KEYS = {"width", "height", "initial_head", "initial_direction", "ini
 GENRE_RULES_KEYS = {"allow_reverse", "points_per_target", "max_ticks"}
 GENRE_TIMING_KEYS = {"default_tick_ms", "min_tick_ms", "max_tick_ms", "init_timeout_sec",
                      "tick_timeout_sec", "session_timeout_sec", "cpu_limit_sec", "memory_limit_mb"}
-GENRE_DIR_VECTORS = {"up": (0, -1), "down": (0, 1), "left": (-1, 0), "right": (1, 0)}
-GENRE_OPPOSITE = {"up": "down", "down": "up", "left": "right", "right": "left"}
 GENRE_SAMPLE_TICKS = 30
 PLACEHOLDER = re.compile(r"\{(\w+)\}")
 
@@ -253,15 +256,15 @@ def _validate_check_spec(check: object, report: Report, where: str) -> bool:
     if not isinstance(check, dict):
         report.error(where, "check は辞書にしてください")
         return False
-    forbidden = sorted(set(check) & {"stdout", "name", "hidden"})
+    forbidden = sorted(set(check) & {"stdout", "sim", "name", "hidden"})
     if forbidden:
         report.error(
             where,
             f"check には {', '.join(forbidden)} を書けません（関数採点の call / args / expect を書いてください）",
         )
         return False
-    if "call" not in check:
-        report.error(where, "check には関数採点の call が必要です")
+    if "call" not in check and "class" not in check:
+        report.error(where, "check には関数採点の call または class が必要です")
         return False
     problems = grader.check_cases([dict(check, name="check")])
     if problems:
@@ -523,8 +526,10 @@ def check_lesson(lesson_dir: Path, lesson_id: str, report: Report, where: str) -
     if not isinstance(lesson, dict):
         return
     warn_unknown(lesson, LESSON_KEYS, report, where)
-    if not require(lesson, sorted(LESSON_KEYS), report, where):
+    if not require(lesson, sorted(LESSON_REQUIRED_KEYS), report, where):
         return
+    if "game_mode" in lesson and not isinstance(lesson["game_mode"], bool):
+        report.error(where, "game_mode は true か false にしてください")
     if lesson["id"] != lesson_id:
         report.error(where, f"id がフォルダ名と違います（{lesson['id']}）")
     if not is_text(lesson["title"]):
@@ -559,6 +564,31 @@ def check_lesson(lesson_dir: Path, lesson_id: str, report: Report, where: str) -
             check_quiz(item, report, f"{where} クイズ{i + 1}", seen_ids=quiz_ids)
 
 
+def _check_lesson_job(job: tuple) -> Report:
+    lesson_dir, lesson_id, where = job
+    part = Report()
+    check_lesson(lesson_dir, lesson_id, part, where)
+    return part
+
+
+def check_lessons(jobs: list, report: Report) -> None:
+    """レッスンを確かめる。数が多いときは別々のプロセスで同時に動かす（結果はレッスンの順にまとめる）。
+
+    1ティック 0.2 秒などの制限時間が混雑で誤って切れないよう、CPU を1つ空け、同時に動かすのは最大3つにする。
+    """
+    workers = min(MAX_LESSON_WORKERS, (os.cpu_count() or 1) - 1)
+    if workers < 2 or len(jobs) < MIN_PARALLEL_LESSONS:
+        parts = [_check_lesson_job(job) for job in jobs]
+    else:
+        with ProcessPoolExecutor(max_workers=workers) as pool:
+            parts = list(pool.map(_check_lesson_job, jobs))
+    for part in parts:
+        report.errors.extend(part.errors)
+        report.warnings.extend(part.warnings)
+        report.unreviewed.extend(part.unreviewed)
+        report.verified += part.verified
+
+
 def check_course(course_path: Path, catalog: dict, report: Report) -> None:
     where = str(course_path.relative_to(course_path.parents[3]))
     course = load_json(course_path, report, where)
@@ -586,6 +616,7 @@ def check_course(course_path: Path, catalog: dict, report: Report) -> None:
         report.error(where, "units がありません")
         return
     unit_ids, lesson_ids = set(), set()
+    jobs = []
     for unit in units:
         if not isinstance(unit, dict) or not require(unit, ["id", "title", "lessons"], report, where):
             continue
@@ -601,7 +632,8 @@ def check_course(course_path: Path, catalog: dict, report: Report) -> None:
             if not lesson_dir.is_dir():
                 report.error(where, f"レッスンのフォルダがありません: lessons/{lesson_id}")
                 continue
-            check_lesson(lesson_dir, lesson_id, report, f"{language}/{genre}/{lesson_id}")
+            jobs.append((lesson_dir, lesson_id, f"{language}/{genre}/{lesson_id}"))
+    check_lessons(jobs, report)
     lessons_dir = course_path.parent / "lessons"
     if lessons_dir.is_dir():
         for orphan in sorted(p.name for p in lessons_dir.iterdir() if p.is_dir() and p.name not in lesson_ids):
@@ -861,14 +893,6 @@ def read_genre_template(genre_dir: Path, rel_path, report: Report, where: str):
         return None
 
 
-def _pick_empty_cell(width: int, height: int, body: list, rng: random.Random):
-    occupied = {tuple(cell) for cell in body}
-    empty = [[x, y] for y in range(height) for x in range(width) if (x, y) not in occupied]
-    if not empty:
-        return None
-    return empty[rng.randrange(len(empty))]
-
-
 def _verify_python_genre_template(code: str, config: dict, template_kind: str,
                                   report: Report, where: str) -> None:
     try:
@@ -877,19 +901,10 @@ def _verify_python_genre_template(code: str, config: dict, template_kind: str,
         report.error(where, f"構文エラーがあります（{exc.lineno} 行目: {exc.msg}）")
         return
 
-    board = config["board"]
-    rules = config["rules"]
     timing = config["timing"]
     valid_actions = list(config["actions"])
-    width, height = board["width"], board["height"]
-    hx, hy = board["initial_head"]
-    direction = board["initial_direction"]
-    dx, dy = GENRE_DIR_VECTORS.get(direction, (1, 0))
-    body = [[hx - dx * i, hy - dy * i] for i in range(board["initial_length"])]
-    rng = random.Random(config["default_seed"])
-    target = _pick_empty_cell(width, height, body, rng) or [0, 0]
-    score = 0
     simulate_board = config["id"] == "snake" and template_kind == "sample"
+    sim = snake_sim.SnakeSim(config=config, seed=config["default_seed"])
     sample_inputs = [None, *valid_actions]
 
     with runner.GameSession(
@@ -909,18 +924,12 @@ def _verify_python_genre_template(code: str, config: dict, template_kind: str,
             return
 
         for tick in range(GENRE_SAMPLE_TICKS):
-            state = {
-                "width": width,
-                "height": height,
-                "tick": tick,
-                "score": score,
-                "direction": direction,
-                "head": list(body[0]),
-                "body": [list(cell) for cell in body],
-                "target": list(target),
-                "obstacles": [],
-                "input": None if simulate_board else sample_inputs[tick % len(sample_inputs)],
-            }
+            if sim.is_finished():
+                break
+            inp = None if simulate_board else sample_inputs[tick % len(sample_inputs)]
+            state = sim.build_state(inp)
+            if not simulate_board:
+                state["tick"] = tick
             tick_res = session.tick(tick, state)
             if not tick_res.get("ok"):
                 err = tick_res.get("error") or {}
@@ -931,25 +940,10 @@ def _verify_python_genre_template(code: str, config: dict, template_kind: str,
                 report.error(where, f"{tick} ティック目の戻り値が不正です: {action!r}")
                 return
             if simulate_board:
-                next_dir = direction if (not rules["allow_reverse"] and len(body) >= 2
-                                         and action == GENRE_OPPOSITE.get(direction)) else action
-                vx, vy = GENRE_DIR_VECTORS[next_dir]
-                nx, ny = body[0][0] + vx, body[0][1] + vy
-                will_grow = [nx, ny] == target
-                occupied = body if will_grow else body[:-1]
-                if nx < 0 or nx >= width or ny < 0 or ny >= height or [nx, ny] in occupied:
-                    report.error(where, f"見本コードが {tick} ティック目で衝突しました（先頭 {(nx, ny)}）")
+                sim.step(action)
+                if sim.has_collision:
+                    report.error(where, f"見本コードが {tick} ティック目で衝突しました（先頭 {sim.collision_pos}）")
                     return
-                direction = next_dir
-                body.insert(0, [nx, ny])
-                if will_grow:
-                    score += rules["points_per_target"]
-                    next_target = _pick_empty_cell(width, height, body, rng)
-                    if next_target is None:
-                        break
-                    target = next_target
-                else:
-                    body.pop()
         report.verified += 1
 
 
@@ -1011,8 +1005,8 @@ def check_genre_config(config_path: Path, catalog: dict, report: Report) -> None
             if not is_int(init_len) or init_len < 1:
                 report.error(bwhere, "initial_length は 1 以上の整数にしてください")
                 ok = False
-            elif ok and init_dir in GENRE_DIR_VECTORS:
-                dx, dy = GENRE_DIR_VECTORS[init_dir]
+            elif ok and init_dir in snake_sim.DIR_VECTORS:
+                dx, dy = snake_sim.DIR_VECTORS[init_dir]
                 for i in range(init_len):
                     cx, cy = head[0] - dx * i, head[1] - dy * i
                     if not (0 <= cx < w and 0 <= cy < h):

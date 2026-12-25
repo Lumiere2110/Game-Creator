@@ -11,7 +11,7 @@ var _coord_font: Font = null
 
 
 func _ready() -> void:
-	custom_minimum_size = Vector2(360, 270)
+	custom_minimum_size = Vector2(280, 210)
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	focus_mode = Control.FOCUS_CLICK

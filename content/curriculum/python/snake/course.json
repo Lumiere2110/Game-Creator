@@ -10,6 +10,26 @@
       "id": "u01-board",
       "title": "基礎：盤面と座標",
       "lessons": ["l01-print", "l02-variables", "l03-input", "l04-if", "l05-functions"]
+    },
+    {
+      "id": "u02-data-loops",
+      "title": "データ構造とくり返し：体と状態を扱う",
+      "lessons": ["l06-lists", "l07-for-loop", "l08-while-loop", "l09-dicts"]
+    },
+    {
+      "id": "u03-first-game",
+      "title": "ゲーム実践：自分のコードで動かす",
+      "lessons": ["l10-game-manual", "l11-game-chase", "l12-game-avoid"]
+    },
+    {
+      "id": "u04-algorithms",
+      "title": "アルゴリズム：探索で先を読む",
+      "lessons": ["l13-sets", "l14-bfs-distance", "l15-bfs-space", "l16-game-bfs-ai"]
+    },
+    {
+      "id": "u05-design",
+      "title": "設計とまとめ：完成版に仕上げる",
+      "lessons": ["l17-scope-purity", "l18-classes", "l19-exceptions-text", "l20-game-final"]
     }
   ]
 }

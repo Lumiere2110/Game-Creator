@@ -1,0 +1,80 @@
+{
+  "id": "l13-sets",
+  "title": "集合（set）で入れないマスをまとめる",
+  "concepts": ["集合（set）", "set() と {}", "add() / in", "和集合 |", "計算量"],
+  "review": {"status": "unreviewed"},
+  "sections": [
+    {"type": "text", "body": "集合（set）は、同じ値を1つしか持たないデータ構造です。{値, 値, ...} と書くか、set(リスト) で作ります。重複は自動で1つにまとまり、順番はありません。要素を足すには add() を使います。"},
+    {"type": "code", "code": "cells = set([(1, 2), (3, 4), (1, 2)])\nprint(len(cells))\ncells.add((5, 6))\nprint((5, 6) in cells)\nprint(cells == {(5, 6), (3, 4), (1, 2)})\n", "output": "2\nTrue\nTrue\n"},
+    {"type": "text", "body": "空の集合は set() と書きます。{} は空の「辞書」になるので注意しましょう。"},
+    {"type": "code", "code": "print(type(set()))\nprint(type({}))\n", "output": "<class 'set'>\n<class 'dict'>\n"},
+    {"type": "text", "body": "2つの集合を合わせるには |（和集合）を使います。両方にあるものは &（積集合）、左だけにあるものは -（差集合）です。どれも新しい集合を作り、元の集合は変わりません。"},
+    {"type": "code", "code": "body = {(5, 5), (4, 5)}\nobstacles = {(4, 5), (7, 1)}\nprint(len(body | obstacles))\nprint(body & obstacles)\nprint(body - obstacles)\n", "output": "3\n{(4, 5)}\n{(5, 5)}\n"},
+    {"type": "text", "body": "「含まれているか」を調べる in は、リストだと先頭から順に比べるので、要素が増えるほど時間がかかります。集合は値からしまう場所を計算して探すため、要素が増えても平均ではほぼ同じ時間で済みます。何度も in を使うなら集合が向いています。"},
+    {"type": "text", "body": "集合に入れられるのは、ハッシュという番号を計算できる値だけです。数、文字列、それらを並べたタプルは入れられますが、中身を書き換えられるリストは入れられず TypeError になります。座標をタプルで表しているのは、ここでも役に立ちます。"},
+    {"type": "code", "code": "cells = set()\ncells.add((1, 2))\ncells.add([3, 4])\n", "error": "TypeError", "error_line": 3}
+  ],
+  "task": {
+    "prompt": "関数 safe_neighbors(pos, width, height, body, obstacles, will_grow) を完成させよう。pos の上下左右のマスのうち、入れるマスの座標タプルを集合（set）にして return します。\n\n入れないマスは次の3つです。\n- 盤面の外\n- obstacles（障害物の座標のリスト）に含まれるマス\n- 体のマス。will_grow が True なら body 全体、False なら尻尾を除いた body[:-1]\n\n入れないマスを1つの集合にまとめてから調べると、すっきり書けます。入れるマスがないときは空の集合を返します。",
+    "starter": "starter.py",
+    "solution": "solution.py",
+    "tests": [
+      {"name": "まわりに何もない", "call": "safe_neighbors", "args": "(4, 6), 10, 8, [(4, 6)], [], False", "expect": "{(4, 5), (4, 7), (3, 6), (5, 6)}"},
+      {"name": "角と障害物", "call": "safe_neighbors", "args": "(0, 0), 10, 8, [(0, 0)], [(1, 0)], False", "expect": "{(0, 1)}"},
+      {"name": "伸びないときは尻尾のマスへ入れる", "call": "safe_neighbors", "args": "(5, 5), 10, 8, [(5, 5), (4, 5), (4, 4), (5, 4), (6, 4), (6, 5)], [], False", "expect": "{(5, 6), (6, 5)}"},
+      {"name": "伸びるときは尻尾のマスへ入れない", "call": "safe_neighbors", "args": "(5, 5), 10, 8, [(5, 5), (4, 5), (4, 4), (5, 4), (6, 4), (6, 5)], [], True", "expect": "{(5, 6)}"},
+      {"name": "四方がふさがると空の集合", "call": "safe_neighbors", "args": "(1, 2), 10, 8, [(1, 2)], [(1, 1), (1, 3), (0, 2), (2, 2)], False", "expect": "set()"},
+      {"name": "大きさの違う盤面の右端", "call": "safe_neighbors", "args": "(5, 3), 6, 5, [(5, 3)], [(5, 2)], False", "expect": "{(5, 4), (4, 3)}", "hidden": true}
+    ],
+    "wrong_solutions": [
+      {"file": "wrong_return_list.py", "why": "リストを返しているので、集合とは別の値になる", "fails": ["まわりに何もない", "角と障害物", "伸びないときは尻尾のマスへ入れる", "伸びるときは尻尾のマスへ入れない", "四方がふさがると空の集合", "大きさの違う盤面の右端"]},
+      {"file": "wrong_empty_dict.py", "why": "{} は空の辞書なので add() が使えない", "fails": ["まわりに何もない", "角と障害物", "伸びないときは尻尾のマスへ入れる", "伸びるときは尻尾のマスへ入れない", "四方がふさがると空の集合", "大きさの違う盤面の右端"]},
+      {"file": "wrong_no_obstacles.py", "why": "障害物を入れないマスにまとめていない", "fails": ["角と障害物", "四方がふさがると空の集合", "大きさの違う盤面の右端"]},
+      {"file": "wrong_ignore_grow.py", "why": "will_grow を見ずに体全体をふさぐと、空くはずの尻尾のマスへ入れない", "fails": ["伸びないときは尻尾のマスへ入れる"]}
+    ]
+  },
+  "quiz": [
+    {
+      "id": "q1-output",
+      "type": "predict_output",
+      "question": "このプログラムの実行結果は？",
+      "code": "cells = {1, 2, 2, 3, 3}\ncells.add(3)\ncells.add(4)\nprint(len(cells))\n",
+      "answer": "4\n",
+      "explanation": "集合は同じ値を1つしか持ちません。{1, 2, 3} に 3 を足しても変わらず、4 を足して4個になります。"
+    },
+    {
+      "id": "q2-fill",
+      "type": "fill_blank",
+      "question": "空の集合を作りたい。空欄に入るものは？",
+      "code": "seen = ___\nseen.add((2, 3))\nprint(seen)\n",
+      "blank": "___",
+      "choices": ["set()", "{}", "[]", "()"],
+      "answer": 0,
+      "expect_output": "{(2, 3)}\n",
+      "explanation": "{} は空の辞書、[] は空のリスト、() は空のタプルで、どれも add() がありません。空の集合は set() と書きます。"
+    },
+    {
+      "id": "q3-choice",
+      "type": "choice",
+      "question": "{1, 2, 3} | {3, 4} の要素の数は？",
+      "choices": ["4", "5", "1", "2"],
+      "answer": 0,
+      "verify_code": "print(len({1, 2, 3} | {3, 4}))\n",
+      "explanation": "和集合は {1, 2, 3, 4} です。両方にある 3 は1つにまとまります。"
+    },
+    {
+      "id": "q4-error",
+      "type": "error_cause",
+      "question": "このコードを実行すると TypeError になります。原因として正しいものはどれ？",
+      "code": "cells = set()\npos = [4, 5]\ncells.add(pos)\n",
+      "expected_error": "TypeError",
+      "expected_line": 3,
+      "show_error_name": true,
+      "choices": ["書き換えられるリストは集合の要素にできない", "集合には数しか入れられない", "add() は集合には使えない", "空の集合には要素を足せない"],
+      "answer": 0,
+      "verify_fix": "cells = set()\npos = (4, 5)\ncells.add(pos)\nprint(cells)\n",
+      "expect_output": "{(4, 5)}\n",
+      "explanation": "リストは中身を書き換えられるため、ハッシュを計算できません。座標はタプル (4, 5) にすれば入れられます。"
+    }
+  ]
+}

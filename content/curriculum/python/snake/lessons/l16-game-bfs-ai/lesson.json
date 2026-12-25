@@ -1,0 +1,62 @@
+{
+  "id": "l16-game-bfs-ai",
+  "title": "先を読んで動く AI を作る",
+  "concepts": ["BFS の組み合わせ", "優先順位をタプルで表す", "1ティックの制限時間"],
+  "review": {"status": "unreviewed"},
+  "game_mode": true,
+  "sections": [
+    {"type": "text", "body": "l14 の「最短の手数」と l15 の「行ける広さ」を組み合わせると、壁を回り込み、行き止まりも避ける AI になります。どちらも同じ BFS で求められるので、「行けるマス → そこまでの手数」の辞書を返す関数を1つ作れば、一度に両方わかります。辞書のキーが visited の役目もします。"},
+    {"type": "code", "code": "distances = {(5, 4): 0, (5, 3): 1, (6, 4): 1}\nprint(len(distances))\nprint(distances.get((6, 4), 9999))\nprint(distances.get((0, 0), 9999))\n", "output": "3\n1\n9999\n"},
+    {"type": "text", "body": "行けないマスは辞書にないので、get() の既定値で「とても遠い」ことにしておくと、そのまま比べられます。"},
+    {"type": "text", "body": "判断の優先順位は、タプルの並び順で表せます。先に比べたいものほど前に置きます。True と False は大小を比べると False の方が小さいので、「狭すぎるか」を先頭に置けば、狭すぎない方が先に選ばれます。大きい方を選びたい数は、マイナスを付けて入れます。"},
+    {"type": "code", "code": "candidates = [\n    (True, 1, -2, \"up\"),\n    (False, 9, -80, \"down\"),\n    (False, 7, -80, \"right\"),\n]\nprint(min(candidates))\nprint(min(candidates)[-1])\n", "output": "(False, 7, -80, 'right')\nright\n"},
+    {"type": "text", "body": "update には、1ティックにつき 0.2 秒の制限時間があります。20 × 15 の盤面は 300 マスなので、BFS を1回行うと最大で 300 マスを調べます。3方向ぶん行っても 1000 マスほどで、制限時間には十分な余裕があります。調べる量を見積もる習慣をつけると、時間切れを防げます。"}
+  ],
+  "task": {
+    "prompt": "BFS を使って、壁を回り込み、狭い行き止まりを避けて目標を取り続ける update(state) を作ろう。\n\n1. explore(start, state)：start から行けるマスと手数の辞書を返す。障害物、盤面の外、残る体（body[:-1]）には入れない\n2. update(state)：逆走を除いた安全な向きのうち、次の順で一番よいものを返す\n　・進んだ先から行けるマスの数が、体の長さ以上ある向きを優先する\n　・その中で、目標までの手数が少ない向きを選ぶ（行けないときは、とても遠いとみなす）\n　・手数も同じなら、行けるマスが多い向きを選ぶ\n3. 候補がないときも、有効な向きを返す\n\nここに書いたのは考え方の一例です。テストでは、袋の形の障害物や狭い行き止まりを避ける向きを選ぶことと、ぶつからずに決まった数の目標を取れることを確かめます。",
+    "starter": "starter.py",
+    "solution": "solution.py",
+    "tests": [
+      {"name": "袋の形の障害物に入らず回り込む", "call": "update", "args": "{'width': 20, 'height': 15, 'tick': 0, 'score': 0, 'direction': 'right', 'head': (5, 5), 'body': [(5, 5), (4, 5), (3, 5)], 'target': (10, 5), 'obstacles': [(6, 4), (7, 4), (8, 4), (8, 5), (8, 6), (7, 6), (6, 6)], 'input': None}", "expect_in": "('up', 'down')"},
+      {"name": "体の長さより狭い行き止まりに入らない", "call": "update", "args": "{'width': 20, 'height': 15, 'tick': 0, 'score': 0, 'direction': 'right', 'head': (5, 5), 'body': [(5, 5), (4, 5), (3, 5), (2, 5), (1, 5), (0, 5)], 'target': (5, 3), 'obstacles': [(4, 4), (6, 4), (4, 3), (6, 3), (5, 2)], 'input': None}", "expect_in": "('down', 'right')"},
+      {"name": "長い壁を回り込んで目標を取る", "sim": {"seed": 76, "ticks": 220, "board": {"obstacles": [[12, 1], [12, 2], [12, 3], [12, 4], [12, 5], [12, 6], [12, 7], [12, 8], [12, 9], [12, 10], [12, 11], [12, 12], [12, 13]]}, "require": {"no_collision": true, "min_targets": 8}}},
+      {"name": "狭い盤面で生き残って目標を取る", "sim": {"seed": 21, "ticks": 240, "board": {"width": 12, "height": 10, "initial_head": [5, 5]}, "require": {"no_collision": true, "min_targets": 10}}},
+      {"name": "別の障害物の盤面で目標を取る", "hidden": true, "sim": {"seed": 5, "ticks": 240, "board": {"obstacles": [[5, 3], [5, 4], [5, 5], [6, 5], [7, 5], [13, 9], [13, 10], [13, 11], [14, 9], [15, 9], [9, 1], [9, 2], [9, 3]]}, "require": {"no_collision": true, "min_targets": 10}}}
+    ],
+    "wrong_solutions": [
+      {"file": "wrong_greedy.py", "why": "マンハッタン距離だけで選ぶと、袋の形の障害物に入ったり、壁の前で行き来したりする", "fails": ["袋の形の障害物に入らず回り込む", "体の長さより狭い行き止まりに入らない", "長い壁を回り込んで目標を取る", "狭い盤面で生き残って目標を取る", "別の障害物の盤面で目標を取る"]},
+      {"file": "wrong_no_space.py", "why": "最短の手数だけで選ぶと、狭い行き止まりに入って出られなくなる", "fails": ["体の長さより狭い行き止まりに入らない"]},
+      {"file": "wrong_space_only.py", "why": "広さだけで選ぶと、生き残っても目標へ向かわない", "fails": ["長い壁を回り込んで目標を取る", "狭い盤面で生き残って目標を取る", "別の障害物の盤面で目標を取る"]}
+    ]
+  },
+  "quiz": [
+    {
+      "id": "q1-output",
+      "type": "predict_output",
+      "question": "このプログラムの実行結果は？",
+      "code": "candidates = [(True, 2, \"up\"), (False, 8, \"left\"), (False, 5, \"down\")]\nprint(min(candidates)[-1])\n",
+      "answer": "down\n",
+      "explanation": "先頭が False のものが優先され、その中で2番目の数が小さい (False, 5, \"down\") が選ばれます。"
+    },
+    {
+      "id": "q2-fill",
+      "type": "fill_blank",
+      "question": "広い方（数が大きい方）を min() で選びたい。空欄に入るものは？",
+      "code": "spaces = {\"up\": 4, \"right\": 90}\ncandidates = []\nfor d in spaces:\n    candidates.append((___, d))\nprint(min(candidates)[1])\n",
+      "blank": "___",
+      "choices": ["-spaces[d]", "spaces[d]", "abs(spaces[d])", "spaces[d] + 1"],
+      "answer": 0,
+      "expect_output": "right\n",
+      "explanation": "マイナスを付けると大小が逆になるので、-90 が最小になり right が選ばれます。ほかの3つは、どれも数が小さい up の方が選ばれます。"
+    },
+    {
+      "id": "q3-choice",
+      "type": "choice",
+      "question": "幅 12・高さ 10 の盤面で BFS を1回行うとき、調べるマスは最大でいくつ？",
+      "choices": ["120", "22", "1200", "44"],
+      "answer": 0,
+      "verify_code": "print(12 * 10)\n",
+      "explanation": "visited があるので、同じマスは1回しか調べません。最大でも盤面のマスの数 12 × 10 = 120 です。"
+    }
+  ]
+}

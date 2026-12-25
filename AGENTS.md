@@ -1,7 +1,8 @@
 # AGENTS.md — Gemini（Antigravity CLI）向けのルール
 
-このリポジトリでは、設計方針・技術調査・コードレビュー・テスト・機能追加を Gemini が担当する。
-Claude Code は依頼、テストの実行、差分の確認、コミットだけを行う。
+Gemini には、任せた方が早い作業だけを Claude Code が頼む（2026-12-25 に変更）。
+それ以外の設計・実装・レビュー・テストは Claude Code が直接行う。
+テストの実行、差分の確認、コミットは、どちらが作った変更でも Claude Code が行う。
 
 ## 最初に読むもの
 - `docs/instructions.md`（指示書。最優先）と `docs/architecture.md`（承認済みの設計）

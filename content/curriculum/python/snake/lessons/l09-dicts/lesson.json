@@ -1,0 +1,86 @@
+{
+  "id": "l09-dicts",
+  "title": "辞書で盤面の状態 state と向きを扱う",
+  "concepts": ["辞書（dict）", "キーと値", "get() / in", "KeyError", "is None / is not None", "辞書テーブル"],
+  "review": {"status": "unreviewed"},
+  "sections": [
+    {"type": "text", "body": "辞書（dict）は、「キー」と「値」をペアにしてまとめて持つデータ構造です。{キー: 値, ...} のように波かっこで囲んで書きます（空の辞書は {} です）。辞書[キー] でそのキーに対応する値を取り出せます。辞書[キー] = 値 と書くと、すでにあるキーの値は書き換わり、ないキーなら新しく追加されます。"},
+    {"type": "code", "code": "state = {\"direction\": \"right\", \"score\": 0}\nprint(state[\"direction\"])\nstate[\"score\"] = 10\nstate[\"tick\"] = 1\nprint(state[\"score\"], state[\"tick\"])\n", "output": "right\n10 1\n"},
+    {"type": "text", "body": "キー in 辞書 は、指定したキーが辞書に入っているかを True / False で返します（値の中身は調べません）。また、辞書.get(キー, 既定値) は、キーがあればその値を返し、キーがなければエラーにせず既定値（省略すると None）を返します。なお、キーが存在して値が None のときは既定値ではなく None が返ります。"},
+    {"type": "code", "code": "state = {\"direction\": \"right\", \"input\": None}\nprint(\"direction\" in state)\nprint(\"right\" in state)\nprint(state.get(\"score\", 0))\nprint(state.get(\"input\", \"up\"))\n", "output": "True\nFalse\n0\nNone\n"},
+    {"type": "text", "body": "辞書に存在しないキーを 辞書[キー] で取り出そうとすると KeyError になります。キー名のつづり間違いでよく起きるエラーです。"},
+    {"type": "code", "code": "state = {\"direction\": \"right\"}\nprint(state[\"dir\"])\n", "error": "KeyError", "error_line": 2},
+    {"type": "text", "body": "値が None かどうかを確かめるときは、x is None や x is not None と書きます（None かどうかを厳密に判定できます）。また、OPPOSITE のように「ある向き → 反対の向き」の対応表を辞書にしておくと、長い if / elif を並べずにすっきりと書けます。"},
+    {"type": "code", "code": "OPPOSITE = {\"up\": \"down\", \"down\": \"up\", \"left\": \"right\", \"right\": \"left\"}\nkey_input = None\nprint(key_input is None)\nprint(OPPOSITE[\"right\"])\n", "output": "True\nleft\n"}
+  ],
+  "task": {
+    "prompt": "関数 resolve_direction(state) を完成させよう。盤面の状態を表す辞書 state を受け取り、次に進む向き（\"up\"、\"down\"、\"left\"、\"right\" のどれか）を return します。\n\nstate には次の3つのキーが入っています。\n- \"direction\"：今進んでいる向き（文字列）\n- \"body\"：体の座標タプルのリスト\n- \"input\"：押された方向キー（文字列、または入力なしのとき None）\n\n次のルールで向きを決めます。\n1. state[\"input\"] が None なら、今の向き state[\"direction\"] をそのまま返す\n2. 体の長さ（len(state[\"body\"])）が 2 以上で、かつ state[\"input\"] が今の向きの真逆（\"up\" と \"down\"、\"left\" と \"right\"）なら、逆走できないので今の向き state[\"direction\"] を返す\n3. それ以外のときは state[\"input\"] を返す",
+    "starter": "starter.py",
+    "solution": "solution.py",
+    "tests": [
+      {"name": "入力なしなら今の向き", "call": "resolve_direction", "args": "{'direction': 'right', 'body': [(5, 3), (4, 3)], 'input': None}", "expect": "'right'"},
+      {"name": "直角に曲がる入力", "call": "resolve_direction", "args": "{'direction': 'right', 'body': [(5, 3), (4, 3)], 'input': 'up'}", "expect": "'up'"},
+      {"name": "長さ2以上で逆走は無視（右→左）", "call": "resolve_direction", "args": "{'direction': 'right', 'body': [(5, 3), (4, 3)], 'input': 'left'}", "expect": "'right'"},
+      {"name": "長さ2以上で逆走は無視（上→下）", "call": "resolve_direction", "args": "{'direction': 'up', 'body': [(5, 3), (5, 4), (5, 5)], 'input': 'down'}", "expect": "'up'"},
+      {"name": "長さ2以上で逆走は無視（左→右）", "call": "resolve_direction", "args": "{'direction': 'left', 'body': [(5, 3), (6, 3)], 'input': 'right'}", "expect": "'left'"},
+      {"name": "長さ2以上で逆走は無視（下→上）", "call": "resolve_direction", "args": "{'direction': 'down', 'body': [(5, 5), (5, 4)], 'input': 'up'}", "expect": "'down'"},
+      {"name": "長さ1なら逆方向へも進める", "call": "resolve_direction", "args": "{'direction': 'left', 'body': [(5, 3)], 'input': 'right'}", "expect": "'right'"},
+      {"name": "同じ向きの入力", "call": "resolve_direction", "args": "{'direction': 'down', 'body': [(2, 4), (2, 3)], 'input': 'down'}", "expect": "'down'", "hidden": true}
+    ],
+    "wrong_solutions": [
+      {"file": "wrong_allow_reverse.py", "why": "逆走チェックをしていないと、長さ 2 以上のときでも真逆の向きを返してしまう", "fails": ["長さ2以上で逆走は無視（右→左）", "長さ2以上で逆走は無視（上→下）", "長さ2以上で逆走は無視（左→右）", "長さ2以上で逆走は無視（下→上）"]},
+      {"file": "wrong_return_none.py", "why": "state[\"input\"] が None のときの判定を忘れると、そのまま None を返してしまう", "fails": ["入力なしなら今の向き"]},
+      {"file": "wrong_forbid_len1.py", "why": "len(state[\"body\"]) >= 2 を確かめずに逆走を禁止すると、長さ 1 のときに逆方向へ進めない", "fails": ["長さ1なら逆方向へも進める"]},
+      {"file": "wrong_key_typo.py", "why": "存在しないキー state[\"dir\"] を読むと KeyError になる", "fails": ["入力なしなら今の向き", "直角に曲がる入力", "長さ2以上で逆走は無視（右→左）", "長さ2以上で逆走は無視（上→下）", "長さ2以上で逆走は無視（左→右）", "長さ2以上で逆走は無視（下→上）", "長さ1なら逆方向へも進める", "同じ向きの入力"]}
+    ]
+  },
+  "quiz": [
+    {
+      "id": "q1-output",
+      "type": "predict_output",
+      "question": "このプログラムの実行結果は？",
+      "code": "OPPOSITE = {\"up\": \"down\", \"down\": \"up\", \"left\": \"right\", \"right\": \"left\"}\nstate = {\"direction\": \"up\", \"input\": None}\nprint(OPPOSITE[state[\"direction\"]])\nprint(state[\"input\"] is None)\nprint(state.get(\"score\", 0))\n",
+      "answer": "down\nTrue\n0\n",
+      "explanation": "state[\"direction\"] は \"up\" なので OPPOSITE[\"up\"] は down、state[\"input\"] は None なので is None は True、\"score\" は存在しないキーなので get(\"score\", 0) は 0 になります。"
+    },
+    {
+      "id": "q2-choice",
+      "type": "choice",
+      "question": "d = {\"x\": 10, \"y\": None} に対して d.get(\"y\", 99) を評価したとき、返ってくる値は？",
+      "choices": ["None", "99", "0", "KeyError になる"],
+      "answer": 0,
+      "verify_code": "d = {\"x\": 10, \"y\": None}\nprint(d.get(\"y\", 99))\n",
+      "explanation": "get(キー, 既定値) が既定値を返すのはキーが存在しないときだけです。\"y\" はキーとして存在し、その値が None なので None が返ります。"
+    },
+    {
+      "id": "q3-fill",
+      "type": "fill_blank",
+      "question": "辞書 state にキー \"score\" がない場合でもエラーにならず、既定値の 0 を出力するように、空欄に入る書き方を選ぼう。",
+      "code": "state = {\"direction\": \"right\"}\nprint(state___)\n",
+      "blank": "___",
+      "choices": [".get(\"score\", 0)", ".get(\"score\")", "[\"score\"]", ".get(\"direction\", 0)"],
+      "answer": 0,
+      "expect_output": "0\n",
+      "explanation": "state.get(\"score\", 0) はキー \"score\" がないので既定値の 0 を返します。.get(\"score\") は既定値省略のため None、[\"score\"] は KeyError、.get(\"direction\", 0) は存在するキーの値 right を返します。"
+    },
+    {
+      "id": "q4-error",
+      "type": "error_cause",
+      "question": "このコードを実行すると KeyError になります。原因として正しいものはどれ？",
+      "code": "state = {\"direction\": \"right\"}\nprint(state[\"dir\"])\n",
+      "expected_error": "KeyError",
+      "expected_line": 2,
+      "show_error_name": true,
+      "choices": [
+        "辞書 state に存在しないキー \"dir\" を [] で取り出そうとしている",
+        "辞書のキーに文字列を使うことはできない",
+        "state[\"dir\"] の後ろに : が足りない",
+        "print() で辞書の値を出力することはできない"
+      ],
+      "answer": 0,
+      "verify_fix": "state = {\"direction\": \"right\"}\nprint(state[\"direction\"])\n",
+      "expect_output": "right\n",
+      "explanation": "辞書にあるキーは \"direction\" であり、\"dir\" は存在しません。存在しないキーを [] で指定すると KeyError になります。"
+    }
+  ]
+}

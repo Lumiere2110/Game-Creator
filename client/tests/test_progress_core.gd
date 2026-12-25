@@ -547,8 +547,20 @@ static func _test_progress_store(check_fn: Callable) -> void:
 	reloaded.save_data()
 	var compat := ProgressStore.new(path, clock_fn)
 	check_fn.call(compat.load_data(), "未知の教材 id を含む進捗も安全に読み込める")
+	var expected_total: int = 0
+	var course_units_var: Variant = course.get("units", [])
+	if course_units_var is Array:
+		var course_units: Array = course_units_var
+		for unit_var: Variant in course_units:
+			if unit_var is Dictionary:
+				var unit_dict: Dictionary = unit_var
+				var unit_lessons_var: Variant = unit_dict.get("lessons", [])
+				if unit_lessons_var is Array:
+					var unit_lessons: Array = unit_lessons_var
+					expected_total += unit_lessons.size()
 	var summary: Dictionary = compat.get_course_summary("python", "snake", course)
-	check_fn.call(int(summary["total_lessons"]) == 5 and int(summary["cleared_lessons"]) == 1
+	check_fn.call(expected_total >= 9 and int(summary["total_lessons"]) == expected_total
+		and int(summary["cleared_lessons"]) == 1
 		and str(summary["next_lesson_id"]) == "l02-variables",
 		"コース集計は現在の course.json 基準で未知レッスンを数えない")
 	var compat_due: Array[Dictionary] = compat.get_due_reviews("python", "snake", db, 10)

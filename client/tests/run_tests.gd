@@ -24,9 +24,12 @@ func _run() -> void:
 	await _test_error_help()
 	await _test_error_panel()
 	_test_snake_game()
+	_test_snake_golden()
 	_test_genre_content()
+	_test_describe_case_extended()
 	await _test_game_runner_session()
 	await _test_game_editor_screen()
+	await _test_game_practice_lesson()
 	var progress_core_script: GDScript = load("res://tests/test_progress_core.gd")
 	progress_core_script.run_all(_check)
 	var progress_ui_script: GDScript = load("res://tests/test_progress_ui.gd")
@@ -294,12 +297,22 @@ func _test_course_content() -> void:
 	db.load_catalog()
 	var course := db.get_course("python", "snake")
 	_check(course.get("title", "") != "", "コースを読み込める: " + db.last_error)
-	var lesson_ids: Array = course.get("units", [{}])[0].get("lessons", [])
+	var units: Array = course.get("units", [])
+	var lesson_ids: Array = units[0].get("lessons", []) if units.size() >= 1 else []
 	_check(lesson_ids.size() >= 5, "入門レッスンが5本以上ある")
+	_check(units.size() >= 2 and str(units[1].get("id", "")) == "u02-data-loops", "単元2（u02-data-loops）が登録されている")
+	var u02_lessons: Array = units[1].get("lessons", []) if units.size() >= 2 else []
+	_check(u02_lessons == ["l06-lists", "l07-for-loop", "l08-while-loop", "l09-dicts"],
+		"単元2に l06〜l09 の4レッスンが並んでいる")
 	var lesson := db.get_lesson("python", "snake", "l01-print")
 	_check(lesson.get("id") == "l01-print", "レッスンを読み込める")
 	_check(lesson.get("starter_code") == _read_lesson_file("l01-print", "starter.py"), "最初のコードがファイルから入る")
 	_check(lesson.get("task", {}).get("tests", []).size() >= 1, "課題のテストがある")
+	var l06: Dictionary = db.get_lesson("python", "snake", "l06-lists")
+	_check(str(l06.get("id", "")) == "l06-lists"
+		and str(l06.get("starter_code", "")) == _read_lesson_file("l06-lists", "starter.py")
+		and (l06.get("quiz", []) as Array).size() == 4,
+		"単元2のレッスン（l06-lists）を読み込める")
 	_check(db.get_lesson("python", "snake", "no-such-lesson").is_empty(), "ないレッスンは空")
 	_check(db.get_lesson("python", "snake", "../l01-print").is_empty(), "フォルダをまたぐ id は読まない")
 	_check(db.get_course("python", "website").is_empty(), "コースのないジャンルは空")
@@ -321,6 +334,7 @@ func _test_course_screen() -> void:
 	var buttons: Array = main._screen_root.find_children("*", "Button", true, false)
 	var texts: Array = buttons.map(func(b: Button) -> String: return b.text)
 	_check("1. 画面に文字を出す" in texts, "レッスンが番号つきで並ぶ: " + str(texts))
+	_check("6. リストで体のマスを管理する" in texts, "単元2のレッスンも通し番号で並ぶ: " + str(texts))
 	_check("自由に書く" in texts, "「自由に書く」がある")
 	main.show_lesson("l02-variables")
 	await process_frame
@@ -931,6 +945,282 @@ func _test_snake_game() -> void:
 	_check(qg.input_queue.size() == 2 and qg.consume_input() == "up" and qg.consume_input() == "left" and qg.consume_input() == null,
 		"入力キューは最大2件で FIFO 消費される")
 
+	# scripted_targets（順番に消費、使い切ったら目標なし=false、resetで先頭に戻る、解除で乱数復帰）
+	var stg := SnakeGame.new({
+		"board": {"width": 8, "height": 6, "obstacles": []},
+		"initial": {"body": [[2, 2], [1, 2]], "direction": "right"},
+		"rules": {"allow_reverse": false, "points_per_target": 10, "max_ticks": 20},
+		"targets": [[3, 2], [4, 2]],
+	})
+	_check(stg.has_target and stg.target == Vector2i(3, 2), "scripted_targets の1つ目が初期目標になる")
+	stg.step("right")
+	_check(stg.score == 10 and stg.has_target and stg.target == Vector2i(4, 2),
+		"1つ目の目標を取ると2つ目の目標へ移る")
+	stg.step("right")
+	_check(stg.score == 20 and not stg.has_target and stg.status == "running" and stg.end_reason == "",
+		"scripted_targets を使い切っても空きマスがあれば目標なし（running）で続く")
+	stg.step("right")
+	_check(stg.tick == 3 and not stg.has_target and stg.status == "running",
+		"目標なしのまま通常移動できる")
+	stg.reset()
+	_check(stg.has_target and stg.target == Vector2i(3, 2) and stg.tick == 0 and stg.score == 0,
+		"reset() で scripted_targets が先頭からやり直される")
+	stg.set_scripted_targets([])
+	stg.reset()
+	_check(not stg.has_target and stg.status == "ready",
+		"空の scripted_targets では目標なし・ready 状態で始まる")
+	stg.clear_scripted_targets()
+	stg.reset(42)
+	_check(stg.has_target and stg.status == "ready",
+		"clear_scripted_targets() 後は乱数ターゲット生成に戻る")
+
+
+func _test_snake_golden() -> void:
+	print("[SnakeGame golden]")
+	var golden_path: String = ProjectSettings.globalize_path("res://").path_join(
+		"../tests/fixtures/snake_rules_golden.json"
+	).simplify_path()
+	var exists: bool = FileAccess.file_exists(golden_path)
+	_check(exists, "ゴールデンデータファイルが存在する: " + golden_path)
+	if not exists:
+		return
+	var raw_text: String = FileAccess.get_file_as_string(golden_path)
+	_check(raw_text.strip_edges() != "", "ゴールデンデータファイルが空ではない")
+	if raw_text.strip_edges() == "":
+		return
+	var json := JSON.new()
+	var parse_err: Error = json.parse(raw_text)
+	var parsed_var: Variant = json.data
+	_check(parse_err == OK and parsed_var is Dictionary,
+		"ゴールデンデータの JSON を読み込める: " + json.get_error_message())
+	if parse_err != OK or not (parsed_var is Dictionary):
+		return
+	var root_dict: Dictionary = parsed_var
+	_check(int(root_dict.get("version", 0)) == 1, "ゴールデンデータの version が 1 である")
+	var scenarios_var: Variant = root_dict.get("scenarios")
+	var scenarios: Array = scenarios_var if scenarios_var is Array else []
+	_check(not scenarios.is_empty(), "ゴールデンデータにシナリオが1件以上ある")
+	if scenarios.is_empty():
+		return
+
+	for s_idx: int in range(scenarios.size()):
+		var scenario_var: Variant = scenarios[s_idx]
+		if not (scenario_var is Dictionary):
+			_check(false, "ゴールデンシナリオ %d が辞書である" % s_idx)
+			continue
+		var scenario: Dictionary = scenario_var
+		var scenario_name: String = str(scenario.get("name", "#%d" % s_idx))
+		var cfg: Dictionary = {
+			"board": scenario.get("board", {}),
+			"initial": scenario.get("initial", {}),
+			"rules": scenario.get("rules", {}),
+			"targets": scenario.get("targets", []),
+		}
+		var g := SnakeGame.new(cfg)
+		var steps_var: Variant = scenario.get("steps", [])
+		var steps: Array = steps_var if steps_var is Array else []
+		var ok: bool = not steps.is_empty()
+		var detail: String = "" if ok else "steps が空"
+		for step_idx: int in range(steps.size()):
+			var step_var: Variant = steps[step_idx]
+			if not (step_var is Dictionary):
+				ok = false
+				detail = "step %d が辞書ではない" % step_idx
+				break
+			var step_dict: Dictionary = step_var
+			var action_str: String = str(step_dict.get("action", ""))
+			g.step(action_str)
+			var expect_var: Variant = step_dict.get("expect")
+			if not (expect_var is Dictionary):
+				ok = false
+				detail = "step %d の expect が辞書ではない" % step_idx
+				break
+			var expect_dict: Dictionary = expect_var
+			var diff: String = _compare_snake_expect(g, expect_dict)
+			if diff != "":
+				ok = false
+				detail = "step %d (%s): %s" % [step_idx, action_str, diff]
+				break
+		_check(ok, "ゴールデンシナリオ「%s」が全ステップ一致%s" % [
+			scenario_name, (": " + detail) if detail != "" else ""
+		])
+
+
+func _compare_snake_expect(g: SnakeGame, expect: Dictionary) -> String:
+	var head_var: Variant = expect.get("head")
+	if not (head_var is Array) or (head_var as Array).size() < 2:
+		return "expect.head が不正"
+	var head_arr: Array = head_var
+	var exp_head := Vector2i(int(head_arr[0]), int(head_arr[1]))
+	if g.get_head() != exp_head:
+		return "head 不一致 (期待=%s, 実際=%s)" % [str(exp_head), str(g.get_head())]
+
+	var body_var: Variant = expect.get("body")
+	if not (body_var is Array):
+		return "expect.body が不正"
+	var body_arr: Array = body_var
+	var exp_body: Array[Vector2i] = []
+	for cell_var: Variant in body_arr:
+		if not (cell_var is Array) or (cell_var as Array).size() < 2:
+			return "expect.body の要素が不正"
+		var cell_arr: Array = cell_var
+		exp_body.append(Vector2i(int(cell_arr[0]), int(cell_arr[1])))
+	var body_match: bool = g.body.size() == exp_body.size()
+	if body_match:
+		for bi: int in range(exp_body.size()):
+			if g.body[bi] != exp_body[bi]:
+				body_match = false
+				break
+	if not body_match:
+		return "body 不一致 (期待=%s, 実際=%s)" % [str(exp_body), str(g.body)]
+
+	var exp_dir: String = str(expect.get("direction", ""))
+	if g.direction != exp_dir:
+		return "direction 不一致 (期待=%s, 実際=%s)" % [exp_dir, g.direction]
+
+	var exp_score: int = int(expect.get("score", -1))
+	if g.score != exp_score:
+		return "score 不一致 (期待=%d, 実際=%d)" % [exp_score, g.score]
+
+	var exp_tick: int = int(expect.get("tick", -1))
+	if g.tick != exp_tick:
+		return "tick 不一致 (期待=%d, 実際=%d)" % [exp_tick, g.tick]
+
+	var target_var: Variant = expect.get("target")
+	if target_var == null:
+		if g.has_target:
+			return "target 不一致 (期待=null, 実際=%s)" % str(g.target)
+	elif target_var is Array and (target_var as Array).size() >= 2:
+		var t_arr: Array = target_var
+		var exp_target := Vector2i(int(t_arr[0]), int(t_arr[1]))
+		if not g.has_target or g.target != exp_target:
+			return "target 不一致 (期待=%s, 実際=%s)" % [
+				str(exp_target), str(g.target) if g.has_target else "null"
+			]
+	else:
+		return "expect.target が不正"
+
+	var exp_status: String = str(expect.get("status", ""))
+	if g.status != exp_status:
+		return "status 不一致 (期待=%s, 実際=%s)" % [exp_status, g.status]
+
+	var exp_reason: String = str(expect.get("end_reason", ""))
+	if g.end_reason != exp_reason:
+		return "end_reason 不一致 (期待=%s, 実際=%s)" % [exp_reason, g.end_reason]
+
+	return ""
+
+
+func _test_describe_case_extended() -> void:
+	print("[盤面を使う採点を、画面と同じ道で依頼する]")
+	var sim_db := ContentDB.new()
+	sim_db.load_catalog()
+	for one: Array in [["snake", "l11-game-chase"], ["snake", "l20-game-final"]]:
+		var sim_lesson: Dictionary = sim_db.get_lesson("python", str(one[0]), str(one[1]))
+		var sim_task: Dictionary = sim_lesson.get("task", {})
+		var solution_path: String = sim_db.root_dir.path_join(
+			"curriculum/python/%s/lessons/%s/%s" % [one[0], one[1], sim_task.get("solution", "")])
+		var graded: Dictionary = RunnerClient.new().run({
+			"code": FileAccess.get_file_as_string(solution_path), "cases": sim_task.get("tests", []), "timeout": 5})
+		_check(bool(graded.get("passed", false)), "%s の正解が、画面からの採点でも合格する：%s" % [one[1], graded.get("error")])
+
+	print("[EditorScreen.describe_case sim & expect_in]")
+	var sim_fail: PackedStringArray = EditorScreen.describe_case({
+		"name": "障害物回避",
+		"hidden": false,
+		"kind": "sim",
+		"passed": false,
+		"error": null,
+		"require": {
+			"no_collision": true,
+			"min_ticks_survived": 20,
+			"min_targets": 4,
+			"min_score": 40,
+		},
+		"actual": {
+			"ticks": 5,
+			"score": 10,
+			"targets": 1,
+			"end_reason": "wall",
+		},
+	})
+	var sim_fail_text: String = "\n".join(sim_fail)
+	_check("期待した条件：" in sim_fail_text and "衝突しないこと" in sim_fail_text
+		and "20 ティック以上生存" in sim_fail_text and "目標 4 個以上" in sim_fail_text
+		and "スコア 40 以上" in sim_fail_text,
+		"sim 不合格の説明に期待条件がすべて出る: " + sim_fail_text)
+	_check("実際の結果：" in sim_fail_text and "5 ティック" in sim_fail_text
+		and "目標 1 個" in sim_fail_text and "スコア 10" in sim_fail_text
+		and "壁に衝突" in sim_fail_text,
+		"sim 不合格の説明に実際のティック・目標・スコア・終了理由が出る: " + sim_fail_text)
+
+	var sim_finish: PackedStringArray = EditorScreen.describe_case({
+		"name": "目標不足",
+		"hidden": false,
+		"kind": "sim",
+		"passed": false,
+		"error": null,
+		"require": {"min_targets": 3},
+		"actual": {"ticks": 60, "score": 10, "targets": 1, "end_reason": ""},
+	})
+	_check("完走" in "\n".join(sim_finish), "sim で衝突せず終了理由が空なら「完走」と出る")
+
+	var sim_hidden: PackedStringArray = EditorScreen.describe_case({
+		"name": "非公開通し",
+		"hidden": true,
+		"kind": "sim",
+		"passed": false,
+		"error": null,
+		"require": {"min_targets": 99},
+		"actual": {"ticks": 10, "score": 0, "targets": 0, "end_reason": "self"},
+	})
+	var sim_hidden_text: String = "\n".join(sim_hidden)
+	_check("非公開" in sim_hidden_text and not ("99" in sim_hidden_text),
+		"非公開の sim テストは条件や答えを見せない")
+
+	var sim_err: PackedStringArray = EditorScreen.describe_case({
+		"name": "エラー通し",
+		"hidden": false,
+		"kind": "sim",
+		"passed": false,
+		"error": {"name": "InvalidAction", "message": "None は使えません"},
+		"require": {"no_collision": true},
+		"actual": {"ticks": 0, "score": 0, "targets": 0, "end_reason": "error"},
+	})
+	_check("エラー：InvalidAction" in "\n".join(sim_err), "sim でエラーが出たときはエラー名と内容が出る")
+
+	var exp_in_lines: PackedStringArray = EditorScreen.describe_case({
+		"name": "斜め追尾",
+		"hidden": false,
+		"kind": "call",
+		"call": "update(state)",
+		"expect_in": "('up', 'left')",
+		"expected": "('up', 'left')",
+		"actual": "'down'",
+		"passed": false,
+		"error": null,
+	})
+	var exp_in_text: String = "\n".join(exp_in_lines)
+	_check("呼び出し：update(state)" in exp_in_text
+		and "期待した値（いずれか）：('up', 'left')" in exp_in_text
+		and "返した値：'down'" in exp_in_text,
+		"expect_in の call 不合格の説明に許容候補と返した値が出る: " + exp_in_text)
+
+	var exp_in_hidden: PackedStringArray = EditorScreen.describe_case({
+		"name": "非公開候補",
+		"hidden": true,
+		"kind": "call",
+		"call": "update(state)",
+		"expect_in": null,
+		"expected": null,
+		"actual": "'down'",
+		"passed": false,
+		"error": null,
+	})
+	var exp_in_hidden_text: String = "\n".join(exp_in_hidden)
+	_check("非公開" in exp_in_hidden_text and not ("'down'" in exp_in_hidden_text),
+		"非公開の expect_in テストは候補を見せない")
+
 
 func _test_genre_content() -> void:
 	print("[ContentDB genre]")
@@ -1406,6 +1696,238 @@ func _test_game_editor_screen() -> void:
 	_check(main.current_screen == "course", "戻るボタンでコース画面へ戻れる")
 	_check(live_pid > 0 and live_session.has_process_exited() and not live_session.is_process_alive(),
 		"画面を離れたときに Python プロセスが残らない")
+
+	main.queue_free()
+	await process_frame
+	_remove_dir(TEST_PROJECTS)
+	_remove_dir(TEST_PROGRESS_DIR)
+
+
+func _test_game_practice_lesson() -> void:
+	print("[Game practice lesson]")
+	_remove_dir(TEST_PROJECTS)
+	_remove_dir(TEST_PROGRESS_DIR)
+	var fake_now: Array[int] = [1790000000]
+	var clock_fn: Callable = func() -> int: return fake_now[0]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 2027
+
+	var scene: PackedScene = load("res://scenes/main.tscn")
+	var main: Node = scene.instantiate()
+	main.project_root = TEST_PROJECTS
+	main.progress_path = TEST_PROGRESS_FILE
+	main.progress_clock = clock_fn
+	root.add_child(main)
+	await process_frame
+
+	var python: Dictionary = main.content.get_languages()[0]
+	var snake: Dictionary = main.content.get_genres_for("python")[0]
+	main.show_genre_select(python)
+	main.show_course(snake)
+	await process_frame
+	var course_scrolls: Array = main._screen_root.find_children("*", "ScrollContainer", true, false)
+	_check(not course_scrolls.is_empty(), "コース画面は ScrollContainer でスクロールできる")
+
+	var test_lesson: Dictionary = {
+		"id": "test-game-practice",
+		"title": "テスト用ゲーム実践レッスン",
+		"game_mode": true,
+		"concepts": ["update(state)", "dict"],
+		"review": {"status": "reviewed", "reviewer": "test", "date": "2026-12-25"},
+		"sections": [
+			{"type": "text", "body": "update(state) で進行方向を返す練習です。"},
+		],
+		"starter_code": "def update(state):\n    return state['direction']\n",
+		"task": {
+			"prompt": "今の進行方向をそのまま返す update(state) を作ろう。",
+			"tests": [
+				{
+					"name": "右へ進む",
+					"call": "update",
+					"args": "{'direction': 'right'}",
+					"expect": "'right'",
+				},
+				{
+					"name": "候補一致確認",
+					"call": "update",
+					"args": "{'direction': 'up'}",
+					"expect_in": "('up', 'left')",
+				},
+				{
+					"name": "直進通し確認",
+					"sim": {
+						"seed": 1,
+						"ticks": 3,
+						"targets": [[19, 14]],
+						"require": {"no_collision": true, "min_ticks_survived": 3},
+					},
+				},
+			],
+		},
+		"quiz": [
+			{
+				"id": "q-game-1",
+				"type": "predict_output",
+				"question": "次のコードの出力を予想しよう。",
+				"code": "print('right')\n",
+				"answer": "right\n",
+				"explanation": "right と出力されます。",
+			},
+			{
+				"id": "q-game-2",
+				"type": "choice",
+				"question": "update(state) が返す値はどれ？",
+				"choices": ["向きの文字列", "画面全体", "座標のリスト", "None"],
+				"answer": 0,
+				"explanation": "up/down/left/right の文字列を返します。",
+			},
+		],
+	}
+
+	main.show_lesson_data(test_lesson)
+	await process_frame
+	await process_frame
+	_check(main.current_screen == "editor", "main.gd から game_mode のレッスンを開ける")
+	var screen: EditorScreen = main._screen_root.get_child(0) as EditorScreen
+	_check(screen != null and screen.game_mode and screen.has_lesson()
+		and screen.game_panel != null and screen.lesson_view != null
+		and screen.grade_button != null and screen.quiz_button != null,
+		"ゲーム実践レッスンでは解説・採点・クイズ・盤面がすべて揃う")
+	if screen == null:
+		main.queue_free()
+		await process_frame
+		_remove_dir(TEST_PROJECTS)
+		_remove_dir(TEST_PROGRESS_DIR)
+		return
+
+	# 見本を読むボタンが隠れ、load_sample_code() も効かない
+	_check(screen.sample_button != null and not screen.sample_button.visible and screen.sample_button.disabled,
+		"ゲーム実践レッスンでは「見本を読む」ボタンを隠して無効化する")
+	var before_sample_code: String = screen.editor.text
+	screen.load_sample_code()
+	_check(screen.editor.text == before_sample_code,
+		"ゲーム実践レッスンでは load_sample_code() でもコードが上書きされない")
+
+	# 画面の幅（1280px）にレッスンの解説・コード・盤面・ツールバーが収まる
+	var screen_rect: Rect2 = screen.get_global_rect()
+	var lesson_rect: Rect2 = screen._lesson_panel.get_global_rect()
+	var editor_rect: Rect2 = screen.editor.get_global_rect()
+	var game_rect: Rect2 = screen.game_panel.get_global_rect()
+	var canvas_rect: Rect2 = screen.game_panel.canvas.get_global_rect()
+	var toolbar_min_w: float = screen._toolbar.get_combined_minimum_size().x
+	_check(toolbar_min_w <= screen_rect.size.x + 1.0,
+		"ツールバーの最小幅が画面幅に収まる（min=%.1f <= %.1f）" % [toolbar_min_w, screen_rect.size.x])
+	_check(lesson_rect.size.x >= 200.0 and editor_rect.size.x >= 200.0 and game_rect.size.x >= 200.0
+		and canvas_rect.size.x >= 200.0,
+		"解説・コード・盤面がすべて十分な幅を持つ（lesson=%.1f, editor=%.1f, game=%.1f, canvas=%.1f）" % [
+			lesson_rect.size.x, editor_rect.size.x, game_rect.size.x, canvas_rect.size.x
+		])
+	_check(lesson_rect.position.x >= screen_rect.position.x - 1.0
+		and lesson_rect.end.x <= editor_rect.position.x + 1.0
+		and editor_rect.end.x <= game_rect.position.x + 1.0
+		and game_rect.end.x <= screen_rect.end.x + 1.0,
+		"解説・コード・盤面が重ならず画面幅内に収まる（end=%.1f <= %.1f）" % [
+			game_rect.end.x, screen_rect.end.x
+		])
+
+	# 実行中に「採点」を押したらゲームを止めてから採点が走り、課題合格と進捗記録が動く
+	var stopped_box: Dictionary = {"count": 0}
+	screen.game_stopped.connect(func(_reason: String) -> void: stopped_box["count"] = int(stopped_box["count"]) + 1)
+	screen.step_game()
+	var stepped: bool = await _await_condition(func() -> bool: return screen.game.tick >= 1 or not screen.is_running, 20000)
+	_check(stepped and screen.is_running and screen.game_session.is_process_alive(),
+		"ゲーム実践レッスンでゲームを動かせる")
+
+	screen.grade_code()
+	_check(int(stopped_box["count"]) >= 1
+		and screen.game_session.has_process_exited() and not screen.game_session.is_process_alive(),
+		"ゲーム実行中に「採点」を押すと常駐ゲームプロセスを止めてから採点を始める")
+	var grade_res: Dictionary = await screen.run_finished
+	_check(str(grade_res.get("mode", "")) == "grade" and bool(grade_res.get("passed", false)),
+		"ゲーム実践レッスンの採点（call＋sim）が完了して合格する: " + str(grade_res))
+	_check(not screen.sample_button.visible and screen.sample_button.disabled,
+		"採点終了後もゲーム実践レッスンでは「見本を読む」が隠れたまま")
+	var st_after_grade: Dictionary = main.progress_store.get_lesson_status("python", "snake", "test-game-practice")
+	_check(screen.task_status_label.text == "課題：合格"
+		and screen.quiz_status_label.text == "理解度：未"
+		and bool(st_after_grade.get("task_passed", false))
+		and not bool(st_after_grade.get("cleared", true)),
+		"ゲーム実践レッスンで採点合格が課題状態と ProgressStore に記録される")
+
+	# sim と expect_in の不合格結果が test_view に表示される
+	screen.show_grade_result({
+		"mode": "grade",
+		"passed": false,
+		"passed_count": 0,
+		"total": 2,
+		"cases": [
+			{
+				"name": "斜め移動",
+				"hidden": false,
+				"kind": "call",
+				"call": "update(state)",
+				"expect_in": "('up', 'left')",
+				"expected": "('up', 'left')",
+				"actual": "'down'",
+				"passed": false,
+				"error": null,
+			},
+			{
+				"name": "障害物通し",
+				"hidden": false,
+				"kind": "sim",
+				"passed": false,
+				"error": null,
+				"require": {"no_collision": true, "min_targets": 3},
+				"actual": {"ticks": 4, "score": 0, "targets": 0, "end_reason": "obstacle"},
+			},
+		],
+	})
+	var fail_view_text: String = screen.test_view.get_parsed_text()
+	_check("期待した値（いずれか）：('up', 'left')" in fail_view_text
+		and "期待した条件：衝突しないこと / 目標 3 個以上" in fail_view_text
+		and "障害物に衝突" in fail_view_text,
+		"test_view に expect_in と sim の不合格詳細が表示される")
+
+	# ゲーム実行中に理解度クイズを開くとゲームを止めてクイズが開き、合格でレッスンクリアと進捗保存される
+	screen.step_game()
+	var stepped2: bool = await _await_condition(func() -> bool: return screen.game.tick >= 1 or not screen.is_running, 20000)
+	_check(stepped2 and screen.is_running, "クイズ前のゲーム再起動ができる")
+	screen.open_quiz(rng)
+	await process_frame
+	_check(screen.quiz_panel != null and screen.game_session.has_process_exited()
+		and not screen.game_session.is_process_alive(),
+		"ゲーム実行中に理解度クイズを開くとゲームを止めてクイズパネルが開く")
+	if screen.quiz_panel != null:
+		var guard: int = 0
+		while not screen.quiz_panel.is_summary and guard < 10:
+			guard += 1
+			var q: Dictionary = screen.quiz_panel.current_question()
+			var qtype: String = str(q.get("type", ""))
+			if qtype == "predict_output":
+				screen.quiz_panel.answer_edit.text = str(q.get("answer", ""))
+				screen.quiz_panel.submit_text_answer()
+			elif qtype == "choice":
+				var ans_disp: int = screen.quiz_panel.find_display_index_for_original(int(q.get("answer", -1)))
+				screen.quiz_panel.choose_option(ans_disp)
+			screen.quiz_panel.next_question()
+		screen.quiz_panel.close()
+		await process_frame
+
+	var st_after_quiz: Dictionary = main.progress_store.get_lesson_status("python", "snake", "test-game-practice")
+	_check(screen.task_status_label.text == "課題：合格"
+		and screen.quiz_status_label.text == "理解度：合格"
+		and "レッスンクリア！" in screen.clear_status_label.text
+		and bool(st_after_quiz.get("task_passed", false))
+		and bool(st_after_quiz.get("quiz_passed", false))
+		and bool(st_after_quiz.get("cleared", false)),
+		"ゲーム実践レッスンでも課題＋理解度クイズの両方合格でレッスンクリアになる")
+
+	var reloaded := ProgressStore.new(TEST_PROGRESS_FILE, clock_fn)
+	reloaded.load_data()
+	var st_reloaded: Dictionary = reloaded.get_lesson_status("python", "snake", "test-game-practice")
+	_check(bool(st_reloaded.get("cleared", false)),
+		"ゲーム実践レッスンのクリア記録がファイルに保存され読み戻せる")
 
 	main.queue_free()
 	await process_frame

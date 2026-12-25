@@ -207,7 +207,15 @@ func show_lesson(lesson_id: String) -> void:
 	if lesson.is_empty():
 		show_message("レッスンを読み込めませんでした", content.last_error)
 		return
-	_open_editor(selected_genre, lesson)
+	show_lesson_data(lesson)
+
+
+## 読み込み済みのレッスン辞書を開く。lesson に "game_mode": true があればゲーム実践レッスンとして開く。
+func show_lesson_data(lesson: Dictionary) -> void:
+	if lesson.is_empty():
+		show_message("レッスンを読み込めませんでした", content.last_error)
+		return
+	_open_editor(selected_genre, lesson, bool(lesson.get("game_mode", false)))
 
 
 ## 自由に書く（レッスンなし）。
@@ -345,7 +353,8 @@ func _open_editor(genre: Dictionary, lesson: Dictionary, is_game: bool = false) 
 	selected_genre = genre
 	_clear_screen("editor")
 	var screen := EditorScreen.new()
-	screen.setup(content, selected_language, genre, project_root, lesson, is_game)
+	var use_game_mode: bool = is_game or bool(lesson.get("game_mode", false))
+	screen.setup(content, selected_language, genre, project_root, lesson, use_game_mode)
 	var lang_id: String = str(selected_language.get("id", ""))
 	var genre_id: String = str(genre.get("id", ""))
 	if progress_store != null and not lesson.is_empty():

@@ -69,6 +69,8 @@ jobs:
     name: Python を同梱して動作確認
     needs: export
     runs-on: windows-latest
+    outputs:
+      is_main_head: ${{ steps.check_head.outputs.is_main_head }}
     defaults:
       run:
         shell: pwsh
@@ -148,22 +150,67 @@ jobs:
           path: dist/${{ env.ZIP_NAME }}
           if-no-files-found: error
 
+      - name: main の先頭コミットか事前確認する
+        id: check_head
+        if: github.ref == 'refs/heads/main'
+        run: |
+          $ErrorActionPreference = "Stop"
+          $line = (git ls-remote origin refs/heads/main | Select-Object -First 1)
+          if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($line)) {
+            throw "main の先頭コミットを取得できませんでした"
+          }
+          $headSha = ($line -split '\s+')[0]
+          if ($headSha -notmatch '^[0-9a-f]{40}$') {
+            throw "main の先頭コミット形式が不正です: $headSha"
+          }
+          if ($headSha -eq $env:GITHUB_SHA) {
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "is_main_head=true" -Encoding utf8NoBOM
+          } else {
+            Write-Host "古いコミット（$($env:GITHUB_SHA.Substring(0, 7))）のため release ジョブをスキップします（現在の main: $($headSha.Substring(0, 7))）"
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "is_main_head=false" -Encoding utf8NoBOM
+          }
+
   release:
     name: Releases に置く
     needs: package
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && needs.package.outputs.is_main_head == 'true'
+    concurrency:
+      group: release-latest
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     steps:
+      - name: main の先頭コミットか確認する
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          head_sha="$(gh api "repos/${GH_REPO}/git/ref/heads/main" --jq '.object.sha')"
+          if [ -z "$head_sha" ]; then
+            echo "::error::main の先頭コミットを取得できませんでした"
+            exit 1
+          fi
+          if [ "$GITHUB_SHA" != "$head_sha" ]; then
+            echo "古いコミット（${GITHUB_SHA::7}）のため公開をスキップします（現在の main: ${head_sha::7}）"
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "publish=true" >> "$GITHUB_OUTPUT"
+
       - uses: actions/download-artifact@v4
+        if: steps.check.outputs.publish == 'true'
         with:
           name: windows-zip
           path: dist
 
       - name: latest を置き換える
+        if: steps.check.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
+          set -euo pipefail
           short="${GITHUB_SHA::7}"
           date="$(TZ=Asia/Tokyo date '+%Y-%m-%d %H:%M')"
           notes=$'Windows 版（開発中）\n\n'

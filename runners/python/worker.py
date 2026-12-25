@@ -1150,21 +1150,42 @@ safe_repr = _make_safe_repr()
 
 
 def _make_check_runner(checks: list):
-    """採点用のチェックを事前解釈し、プレイヤーの関数を呼んで採点する関数を返す。
+    """採点用のチェックを事前解釈し、プレイヤーの関数・メソッドを呼んで採点する関数を返す。
 
-    args / expect の literal_eval と出力ストリームの作成はプレイヤーのコードを実行する前に済ませ、
-    比較に使う組み込み関数・型・メソッドもすべてクロージャに束縛することで、
-    プレイヤーによる builtins や ast・contextlib の書き換えで採点が壊れないようにする。
+    args / init_args / expect / expect_in の literal_eval と出力ストリームの作成は
+    プレイヤーのコードを実行する前に済ませ、比較に使う組み込み関数・型・メソッドもすべて
+    クロージャに束縛することで、プレイヤーによる builtins や ast・contextlib の書き換えで
+    採点が壊れないようにする。
     """
     make_cap = make_capped_output
     parsed = []
     for check in checks:
         args_text = check.get("args", "").strip()
         args = literal(f"({args_text},)", "args") if args_text else ()
-        expected = literal(check["expect"], "expect")
-        parsed.append((check["call"], args, expected, make_cap(), make_cap()))
+        # 書き換えを調べるときは、比べるための別のコピーを先に作っておく
+        original_args = literal(f"({args_text},)", "args") if args_text and check.get("keep_args") else None
+        if "expect_in" in check:
+            raw_candidates = literal(check["expect_in"], "expect_in")
+            if type(raw_candidates) not in (tuple, list, set, frozenset) or not raw_candidates:
+                raise ValueError("教材の expect_in は1つ以上の候補（タプル・リスト・集合）にしてください")
+            match_mode = "in"
+            expected = tuple(raw_candidates)
+        else:
+            match_mode = "eq"
+            expected = literal(check["expect"], "expect")
+        if "class" in check:
+            init_text = check.get("init_args", "").strip()
+            init_args = literal(f"({init_text},)", "init_args") if init_text else ()
+            parsed.append(("class", check["class"], init_args, check["method"], args,
+                           match_mode, expected, original_args, make_cap(), make_cap()))
+        else:
+            parsed.append(("func", check["call"], (), None, args,
+                           match_mode, expected, original_args, make_cap(), make_cap()))
 
     _callable = callable
+    _isinstance = isinstance
+    _type = type
+    _getattr = getattr
     _sys = sys
     _describe_error = describe_error
     _values_equal = values_equal
@@ -1176,24 +1197,57 @@ def _make_check_runner(checks: list):
 
     def run_checks_bound(namespace: dict) -> list:
         results = []
-        for call_name, args, expected, (out, read_out), (err, read_err) in parsed:
-            entry = {"call": call_name, "passed": False, "actual": None,
+        for (kind, target_name, init_args, method_name, args,
+             match_mode, expected, original_args, (out, read_out), (err, read_err)) in parsed:
+            call_label = f"{target_name}.{method_name}" if kind == "class" else target_name
+            entry = {"call": call_label, "passed": False, "actual": None,
                      "stdout": "", "stderr": "", "truncated": False, "error": None}
             _list_append(results, entry)
-            function = _dict_get(namespace, call_name)
-            if not _callable(function):
-                entry["error"] = {"kind": "grading", "name": "MissingFunction",
-                                  "message": f"関数 {call_name} が見つかりません。名前とつづりを確認してください。",
-                                  "file": _filename, "line": None, "column": None, "traceback": []}
-                continue
+            if kind == "class":
+                cls_obj = _dict_get(namespace, target_name)
+                if not _isinstance(cls_obj, _type):
+                    if cls_obj is None:
+                        msg = f"クラス {target_name} が見つかりません。class {target_name}: の形で書いてください。"
+                    else:
+                        msg = f"{target_name} はクラスではありません。class {target_name}: の形で書いてください。"
+                    entry["error"] = {"kind": "grading", "name": "MissingClass",
+                                      "message": msg,
+                                      "file": _filename, "line": None, "column": None, "traceback": []}
+                    continue
+            else:
+                function = _dict_get(namespace, target_name)
+                if not _callable(function):
+                    entry["error"] = {"kind": "grading", "name": "MissingFunction",
+                                      "message": f"関数 {target_name} が見つかりません。名前とつづりを確認してください。",
+                                      "file": _filename, "line": None, "column": None, "traceback": []}
+                    continue
             prev_out, prev_err = _sys.stdout, _sys.stderr
             _sys.stdout = out
             _sys.stderr = err
             try:
-                actual = function(*args)
+                if kind == "class":
+                    instance = cls_obj(*init_args)
+                    method_fn = _getattr(instance, method_name)
+                    actual = method_fn(*args)
+                else:
+                    actual = function(*args)
                 entry["actual"] = _safe_repr(actual)
-                entry["passed"] = _values_equal(actual, expected)
-            except _BaseException as exc:  # プレイヤーの関数のエラーも採点の結果として返す
+                if match_mode == "in":
+                    matched = False
+                    for cand in expected:
+                        if _values_equal(actual, cand):
+                            matched = True
+                            break
+                    entry["passed"] = matched
+                else:
+                    entry["passed"] = _values_equal(actual, expected)
+                if original_args is not None and not _values_equal(args, original_args):
+                    entry["passed"] = False
+                    entry["error"] = {"kind": "grading", "name": "ArgumentChanged",
+                                      "message": "引数で受け取ったデータが、呼び出しの後で変わっています。"
+                                                 "元のデータは書き換えず、新しく作ったものを return してください。",
+                                      "file": _filename, "line": None, "column": None, "traceback": []}
+            except _BaseException as exc:  # プレイヤーの関数・メソッドのエラーも採点の結果として返す
                 entry["error"] = _describe_error(exc)
             finally:
                 _sys.stdout = prev_out
@@ -1207,9 +1261,11 @@ def _make_check_runner(checks: list):
 
 
 def run_checks(namespace: dict, checks: list) -> list:
-    """プレイヤーの関数を呼んで、返した値を期待した値と比べる。
+    """プレイヤーの関数・メソッドを呼んで、返した値を期待した値と比べる。
 
-    check: {"call": 関数名, "args": "1, 2", "expect": "(1, 2)"}
+    check（関数）  : {"call": 関数名, "args": "1, 2", "expect": "(1, 2)"}
+    check（候補）  : {"call": 関数名, "args": "1, 2", "expect_in": "('up', 'left')"}
+    check（クラス）: {"class": クラス名, "init_args": "10, 8, []", "method": メソッド名, "args": "(1, 2)", "expect": "True"}
     一致の条件：タプル・リスト・辞書・集合の中身も含めて再帰的に型が同じで値が一致。
     3 と 3.0、(1, 2) と [1, 2]、(3, 4) と (3.0, 4.0) は別物として扱う。
     """

@@ -1,0 +1,76 @@
+{
+  "id": "l18-classes",
+  "title": "クラスで盤面の情報と処理をまとめる",
+  "concepts": ["class", "__init__ と self", "属性", "メソッド", "役割の分け方"],
+  "review": {"status": "unreviewed"},
+  "sections": [
+    {"type": "text", "body": "これまでの関数には、width、height、obstacles のような同じ引数を何度も渡してきました。いつも一緒に使うデータと、それを使う処理は、クラスにまとめられます。クラスは「どんなデータと処理を持つか」を決めた設計図で、そこから作った実物をインスタンスといいます。"},
+    {"type": "text", "body": "クラスの中で def を使って作る関数をメソッドといいます。__init__ は、インスタンスを作るときに自動で呼ばれる特別なメソッドです。メソッドの1つ目の引数 self には、そのインスタンス自身が入ります。self.名前 = 値 と書くと、インスタンスにデータ（属性）を持たせられます。"},
+    {"type": "code", "code": "class Counter:\n    def __init__(self, start):\n        self.count = start\n\n    def add(self, n):\n        self.count = self.count + n\n        return self.count\n\na = Counter(10)\nb = Counter(0)\nprint(a.add(5))\nprint(a.add(1))\nprint(b.count)\n", "output": "15\n16\n0\n"},
+    {"type": "text", "body": "呼び出すときは a.add(5) のように書き、self は渡しません（a が自動で渡されます）。a と b は別々のインスタンスなので、a の count を変えても b には影響しません。"},
+    {"type": "text", "body": "self. を付けずに width = width と書くと、メソッドが終わると消えるローカル変数に代入しただけになります。あとで self.width を読もうとすると AttributeError です。"},
+    {"type": "code", "code": "class Board:\n    def __init__(self, width):\n        width = width\n\nboard = Board(20)\nprint(board.width)\n", "error": "AttributeError", "error_line": 6},
+    {"type": "text", "body": "メソッドの定義に self を書き忘れると、呼び出したときに引数の数が合わず TypeError になります。"},
+    {"type": "code", "code": "class Board:\n    def size():\n        return 20\n\nboard = Board()\nboard.size()\n", "error": "TypeError", "error_line": 6},
+    {"type": "text", "body": "クラスを使うと、「盤面のことは Board に聞く」という役割分担ができます。障害物の種類を増やすなど盤面のルールを変えるときも、直す場所が Board の中だけで済みます。メソッドから同じクラスの別のメソッドを呼ぶときは、self.is_inside(pos) のように self. を付けます。"}
+  ],
+  "task": {
+    "prompt": "盤面をまとめるクラス Board を完成させよう。\n\n- __init__(self, width, height, obstacles)：幅、高さ、障害物の集合を属性に入れる\n- is_inside(self, pos)：pos が盤面の中なら True、外なら False を返す\n- is_safe(self, pos, body)：pos が盤面の中で、障害物でも、進んだ後に残る体（body[:-1]）でもなければ True を返す\n- safe_moves(self, pos, direction, body)：pos から進める安全な向きを、\"up\"、\"down\"、\"left\"、\"right\" の順のリストで返す。体の長さが 2 以上のときは、いまの向き direction の真逆を除く",
+    "starter": "starter.py",
+    "solution": "solution.py",
+    "tests": [
+      {"name": "盤面の中", "class": "Board", "init_args": "10, 8, []", "method": "is_inside", "args": "(9, 7)", "expect": "True"},
+      {"name": "盤面の外（右）", "class": "Board", "init_args": "10, 8, []", "method": "is_inside", "args": "(10, 7)", "expect": "False"},
+      {"name": "盤面の外（左）", "class": "Board", "init_args": "10, 8, []", "method": "is_inside", "args": "(-1, 3)", "expect": "False"},
+      {"name": "盤面の外（下）", "class": "Board", "init_args": "10, 8, []", "method": "is_inside", "args": "(3, 8)", "expect": "False"},
+      {"name": "盤面の外（上）", "class": "Board", "init_args": "10, 8, []", "method": "is_inside", "args": "(3, -1)", "expect": "False"},
+      {"name": "障害物は安全でない", "class": "Board", "init_args": "10, 8, [(3, 4)]", "method": "is_safe", "args": "(3, 4), [(2, 4)]", "expect": "False"},
+      {"name": "尻尾のマスは安全", "class": "Board", "init_args": "10, 8, []", "method": "is_safe", "args": "(3, 5), [(4, 5), (4, 6), (3, 6), (3, 5)]", "expect": "True"},
+      {"name": "胴体のマスは安全でない", "class": "Board", "init_args": "10, 8, []", "method": "is_safe", "args": "(4, 6), [(4, 5), (4, 6), (3, 6), (3, 5)]", "expect": "False"},
+      {"name": "逆走と障害物を除いた向き", "class": "Board", "init_args": "10, 8, [(5, 4)]", "method": "safe_moves", "args": "(5, 5), 'right', [(5, 5), (4, 5)]", "expect": "['down', 'right']"},
+      {"name": "長さ1なら逆方向へも進める", "class": "Board", "init_args": "6, 5, []", "method": "safe_moves", "args": "(0, 0), 'left', [(0, 0)]", "expect": "['down', 'right']", "hidden": true}
+    ],
+    "wrong_solutions": [
+      {"file": "wrong_no_self.py", "why": "メソッドの1つ目の引数 self を書き忘れると、引数の数が合わず TypeError になる", "fails": ["盤面の中", "盤面の外（右）", "盤面の外（左）", "盤面の外（下）", "盤面の外（上）", "障害物は安全でない", "尻尾のマスは安全", "胴体のマスは安全でない", "逆走と障害物を除いた向き", "長さ1なら逆方向へも進める"]},
+      {"file": "wrong_no_attr.py", "why": "self. を付けずに代入すると属性にならず、AttributeError になる", "fails": ["盤面の中", "盤面の外（右）", "盤面の外（下）", "盤面の外（上）", "障害物は安全でない", "尻尾のマスは安全", "胴体のマスは安全でない", "逆走と障害物を除いた向き", "長さ1なら逆方向へも進める"]},
+      {"file": "wrong_allow_reverse.py", "why": "長さ 2 のとき、逆の向きのマスは尻尾なので安全に見える。逆走を別に除く必要がある", "fails": ["逆走と障害物を除いた向き"]},
+      {"file": "wrong_forbid_len1.py", "why": "長さ 1 のときまで逆方向を除いている", "fails": ["長さ1なら逆方向へも進める"]},
+      {"file": "wrong_full_body.py", "why": "body 全体で調べると、空くはずの尻尾のマスを危険とみなしてしまう", "fails": ["尻尾のマスは安全"]}
+    ]
+  },
+  "quiz": [
+    {
+      "id": "q1-output",
+      "type": "predict_output",
+      "question": "このプログラムの実行結果は？",
+      "code": "class Player:\n    def __init__(self, name):\n        self.name = name\n        self.score = 0\n\n    def gain(self, points):\n        self.score = self.score + points\n\na = Player(\"A\")\nb = Player(\"B\")\na.gain(10)\na.gain(5)\nprint(a.name, a.score)\nprint(b.name, b.score)\n",
+      "answer": "A 15\nB 0\n",
+      "explanation": "score はインスタンスごとに別々です。a.gain() を呼んでも b.score は 0 のままです。"
+    },
+    {
+      "id": "q2-fill",
+      "type": "fill_blank",
+      "question": "盤面のマスの数を返すメソッドにしたい。空欄に入るものは？",
+      "code": "class Board:\n    def __init__(self, width, height):\n        self.width = width\n        self.height = height\n\n    def area(self):\n        return ___\n\nprint(Board(20, 15).area())\n",
+      "blank": "___",
+      "choices": ["self.width * self.height", "width * height", "Board.width * Board.height", "self(width * height)"],
+      "answer": 0,
+      "expect_output": "300\n",
+      "explanation": "属性は self. を付けて読みます。width と height は __init__ のローカル変数なので、area の中では使えません。"
+    },
+    {
+      "id": "q3-error",
+      "type": "error_cause",
+      "question": "このコードを実行すると TypeError になります。原因として正しいものはどれ？",
+      "code": "class Board:\n    def is_wall(x):\n        return x < 0\n\nboard = Board()\nprint(board.is_wall(-1))\n",
+      "expected_error": "TypeError",
+      "expected_line": 6,
+      "show_error_name": true,
+      "choices": ["メソッドの1つ目の引数に self を書いていない", "負の数はメソッドに渡せない", "__init__ のないクラスからはインスタンスを作れない", "return の結果を print() に渡せない"],
+      "answer": 0,
+      "verify_fix": "class Board:\n    def is_wall(self, x):\n        return x < 0\n\nboard = Board()\nprint(board.is_wall(-1))\n",
+      "expect_output": "True\n",
+      "explanation": "board.is_wall(-1) と呼ぶと、board 自身と -1 の2つが渡されます。引数が x だけだと数が合いません。"
+    }
+  ]
+}

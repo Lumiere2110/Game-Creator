@@ -1,0 +1,76 @@
+{
+  "id": "l14-bfs-distance",
+  "title": "幅優先探索で最短の手数を求める",
+  "concepts": ["deque", "キュー", "幅優先探索（BFS）", "visited", "最短の手数"],
+  "review": {"status": "unreviewed"},
+  "sections": [
+    {"type": "text", "body": "マンハッタン距離は、壁を回り込むときの本当の手数とは違います。本当の最短の手数を知るには、出発点から「1手で行けるマス」「2手で行けるマス」…と、近い順に広げて調べます。これを幅優先探索（BFS）といいます。"},
+    {"type": "text", "body": "近い順に調べるために、キューというデータ構造を使います。キューは、先に入れたものを先に取り出す入れ物です。Python に最初から付いている collections という部品集（モジュール）の deque を使います。from collections import deque と書くと、この中の deque を使えるようになります。append() で後ろに入れ、popleft() で前から取り出します。リストの pop(0) でも同じ動きになりますが、後ろの要素をすべてずらすので、長いリストでは遅くなります。"},
+    {"type": "code", "code": "from collections import deque\n\nqueue = deque([\"A\", \"B\"])\nqueue.append(\"C\")\nprint(queue.popleft())\nprint(queue.popleft())\nprint(len(queue))\n", "output": "A\nB\n1\n"},
+    {"type": "text", "body": "BFS の手順は次のとおりです。\n1. 出発点をキューに入れ、「もう見つけたマス」の集合 visited にも入れる\n2. キューの前から1つ取り出す。目的地ならその手数が答え\n3. 隣のマスのうち、入れて、まだ visited にないものを visited に足し、手数を1増やしてキューの後ろに入れる\n4. キューが空になるまで 2 と 3 をくり返す。空になっても見つからなければ、たどり着けない\n\nキューも、中身があるあいだは条件として True、空になると False と同じ扱いです。while queue: と書けば、空になるまでくり返せます。"},
+    {"type": "code", "code": "from collections import deque\n\n# 0 から始めて、右へ1か2ずつ進める道。5 までの最短の手数を調べる\nqueue = deque([(0, 0)])\nvisited = {0}\nwhile queue:\n    pos, distance = queue.popleft()\n    if pos == 5:\n        print(distance)\n        break\n    for nxt in [pos + 1, pos + 2]:\n        if nxt <= 5 and nxt not in visited:\n            visited.add(nxt)\n            queue.append((nxt, distance + 1))\n", "output": "3\n"},
+    {"type": "text", "body": "visited に足すのは、キューから取り出すときではなく、キューに入れるときです。取り出すときに足すと、同じマスが何度もキューに入ってしまいます。visited をまったく使わないと、同じマスを行ったり来たりし続け、たどり着けないときに終わらなくなります。"},
+    {"type": "text", "body": "popleft() の代わりに pop() を使うと、最後に入れたものから調べる「深さ優先探索」になります。行けるかどうかは分かりますが、最初に見つけた道が最短とは限りません。"}
+  ],
+  "task": {
+    "prompt": "関数 shortest_distance(start, goal, width, height, blocked) を完成させよう。幅 width・高さ height の盤面で、start から goal まで上下左右に進むときの最短の手数を整数で return します。\n\n- blocked（座標タプルのリスト）のマスと盤面の外には入れない\n- start と goal が同じなら 0\n- たどり着けないなら -1\n- start が blocked に含まれていても、そこから動き出せる（ゲームでは頭のマスも体の一部だからです）",
+    "starter": "starter.py",
+    "solution": "solution.py",
+    "tests": [
+      {"name": "同じマスは0手", "call": "shortest_distance", "args": "(2, 3), (2, 3), 6, 5, []", "expect": "0"},
+      {"name": "何もない盤面", "call": "shortest_distance", "args": "(1, 2), (4, 4), 6, 6, []", "expect": "5"},
+      {"name": "縦の壁を回り込む", "call": "shortest_distance", "args": "(1, 2), (3, 2), 6, 5, [(2, 0), (2, 1), (2, 2), (2, 3)]", "expect": "6"},
+      {"name": "短い道と長い道", "call": "shortest_distance", "args": "(1, 2), (4, 2), 6, 5, [(2, 2), (3, 2), (2, 1)]", "expect": "5"},
+      {"name": "たどり着けないときは -1", "call": "shortest_distance", "args": "(1, 1), (4, 4), 6, 6, [(2, 0), (2, 1), (2, 2), (1, 2), (0, 2)]", "expect": "-1"},
+      {"name": "出発点が blocked にあっても動き出せる", "call": "shortest_distance", "args": "(1, 1), (3, 1), 5, 4, [(1, 1), (2, 1)]", "expect": "4", "hidden": true}
+    ],
+    "wrong_solutions": [
+      {"file": "wrong_manhattan.py", "why": "マンハッタン距離は壁を考えないので、回り込む手数にならない", "fails": ["縦の壁を回り込む", "短い道と長い道", "たどり着けないときは -1", "出発点が blocked にあっても動き出せる"]},
+      {"file": "wrong_dfs_pop.py", "why": "pop() で後ろから取り出すと、遠回りの道を先に見つけてしまう", "fails": ["何もない盤面", "縦の壁を回り込む", "短い道と長い道", "出発点が blocked にあっても動き出せる"]},
+      {"file": "wrong_return_none.py", "why": "たどり着けないときに -1 を返していない", "fails": ["たどり着けないときは -1"]}
+    ]
+  },
+  "quiz": [
+    {
+      "id": "q1-output",
+      "type": "predict_output",
+      "question": "このプログラムの実行結果は？",
+      "code": "from collections import deque\n\nqueue = deque([1, 2])\nqueue.append(3)\nfirst = queue.popleft()\nqueue.append(4)\nprint(first, queue.popleft(), len(queue))\n",
+      "answer": "1 2 2\n",
+      "explanation": "popleft() は先に入れたものから取り出すので 1、次に 2 です。残りは 3 と 4 の2個になります。"
+    },
+    {
+      "id": "q2-fill",
+      "type": "fill_blank",
+      "question": "キューの「先に入れたものから取り出す」動きにしたい。空欄に入るものは？",
+      "code": "from collections import deque\n\nqueue = deque([\"near\", \"far\"])\nprint(queue.___)\n",
+      "blank": "___",
+      "choices": ["popleft()", "pop()", "append(\"near\")", "clear()"],
+      "answer": 0,
+      "expect_output": "near\n",
+      "explanation": "popleft() は前（先に入れた方）から、pop() は後ろ（最後に入れた方）から取り出します。"
+    },
+    {
+      "id": "q3-reason",
+      "type": "choice",
+      "question": "visited を使わない BFS で、目的地へたどり着けない盤面を調べるとどうなる？",
+      "choices": ["同じマスを何度も調べ続けて終わらない", "すぐに -1 が返る", "最短ではない手数が返る", "KeyError になる"],
+      "answer": 0,
+      "explanation": "調べ終えたマスを覚えていないので、隣どうしを行き来してキューが空になりません。このゲームでは時間かメモリの制限で止められます。"
+    },
+    {
+      "id": "q4-error",
+      "type": "error_cause",
+      "question": "このコードを実行すると IndexError になります。原因として正しいものはどれ？",
+      "code": "from collections import deque\n\nqueue = deque()\nqueue.append(\"A\")\nqueue.popleft()\nqueue.popleft()\n",
+      "expected_error": "IndexError",
+      "expected_line": 6,
+      "show_error_name": true,
+      "choices": ["空の deque から取り出そうとしている", "deque には文字列を入れられない", "popleft() の代わりに pop(0) と書く必要がある", "append() は1回しか使えない"],
+      "answer": 0,
+      "verify_fix": "from collections import deque\n\nqueue = deque()\nqueue.append(\"A\")\nwhile queue:\n    print(queue.popleft())\n",
+      "expect_output": "A\n",
+      "explanation": "2回目の popleft() のときには空になっています。while queue: と書くと、中身がある間だけ取り出せます。"
+    }
+  ]
+}

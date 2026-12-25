@@ -39,6 +39,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from limits import ProcessLimiter  # noqa: E402
 import grader  # noqa: E402
+import snake_sim  # noqa: E402
 
 PROTOCOL = 1
 WORKER = Path(__file__).resolve().with_name("worker.py")
@@ -192,6 +193,15 @@ def run_code(source: str, timeout: float = DEFAULT_TIMEOUT, memory_bytes: int = 
     return result
 
 
+def load_request(text: str) -> object:
+    """依頼の JSON を読む。Godot は JSON の数をすべて小数で持ち、300 を 300.0 と書いて送るので、整数に戻す。"""
+    def number(raw: str) -> int | float:
+        value = float(raw)
+        return int(value) if value.is_integer() else value
+
+    return json.loads(text, parse_float=number)
+
+
 def handle_request(request: object) -> dict:
     if not isinstance(request, dict) or not isinstance(request.get("code"), str):
         return _failure(_error("crash", "BadRequest", "依頼に code（文字列）がありません"))
@@ -205,11 +215,24 @@ def handle_request(request: object) -> dict:
     timeout = request.get("timeout", DEFAULT_TIMEOUT)
     if isinstance(timeout, bool) or not isinstance(timeout, (int, float)):
         return _failure(_error("crash", "BadRequest", "timeout は数値にしてください"))
+    sim_timeout = request.get("sim_timeout")
+    if sim_timeout is not None and (isinstance(sim_timeout, bool) or not isinstance(sim_timeout, (int, float))):
+        return _failure(_error("crash", "BadRequest", "sim_timeout は数値にしてください"))
     if "cases" in request:
         problems = grader.check_cases(request["cases"])
         if problems:
             return _failure(_error("crash", "BadRequest", "採点のテストが正しくありません: " + " / ".join(problems)))
-        return grader.grade(request["code"], request["cases"], timeout, run_code)
+        has_sim = any(isinstance(c, dict) and "sim" in c for c in request["cases"])
+        genre_config = snake_sim.load_genre_config() if has_sim else None
+        return grader.grade(
+            request["code"],
+            request["cases"],
+            timeout,
+            run_code,
+            session_cls=GameSession,
+            genre_config=genre_config,
+            sim_total_timeout=sim_timeout,
+        )
     return run_code(request["code"], timeout, stdin=stdin)
 
 
@@ -845,7 +868,7 @@ def main(argv: list | None = None) -> None:
         else:
             sys.stdin.reconfigure(encoding="utf-8")
             text = sys.stdin.read()
-        request = json.loads(text)
+        request = load_request(text)
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         print(f"依頼を読めません: {exc}", file=sys.stderr)
 
