@@ -26,10 +26,17 @@ const CODE_COMMENT := Color("#5f7d8c")
 const CODE_SYMBOL := Color("#9ab8c4")
 
 
+static func _web_font(file_name: String, weight: int) -> Font:
+	var font := FontVariation.new()
+	font.base_font = load(WEB_FONT_DIR + file_name)
+	font.variation_opentype = {"wght": weight}  # 太さを変えられるフォントは、指定しないと一番細い字になる
+	return font
+
+
 ## コード用の等幅フォント。OS にあるものを順に探す（日本語は OS のフォントで補う）。
 static func code_font() -> Font:
 	if OS.has_feature("web"):
-		return load(WEB_FONT_DIR + "code.ttf")
+		return _web_font("code.ttf", 400)
 	var font := SystemFont.new()
 	font.font_names = PackedStringArray(["Consolas", "Cascadia Mono", "DejaVu Sans Mono", "Menlo", "monospace"])
 	return font
@@ -39,7 +46,7 @@ static func code_font() -> Font:
 ## 指定しないと、OS によっては「、」「。」や漢字が中国語の字形になる。
 static func ui_font() -> Font:
 	if OS.has_feature("web"):
-		return load(WEB_FONT_DIR + "ui.ttf")
+		return _web_font("ui.ttf", 500)
 	var font := SystemFont.new()
 	font.font_names = PackedStringArray([
 		"Yu Gothic UI", "Meiryo UI", "Meiryo", "Hiragino Sans", "Noto Sans CJK JP", "Noto Sans JP", "IPAexGothic"])
