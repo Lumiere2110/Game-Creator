@@ -1,0 +1,83 @@
+{
+  "id": "l08-while-loop",
+  "title": "while ループでまっすぐ進める距離を調べる",
+  "concepts": ["while ループ", "複合代入（+= / -=）", "break / continue", "終了条件と無限ループ"],
+  "review": {"status": "unreviewed"},
+  "sections": [
+    {"type": "text", "body": "while 条件: と書くと、条件が True であるあいだ、字下げした処理をくり返します。条件は毎回のくり返しの前に調べられるので、最初から False なら1回も実行されません。何回くり返すかが事前に決まっていないとき（壁や障害物に当たるまで進むなど）に向いています。"},
+    {"type": "text", "body": "変数の数を増減させるとき、x += 1 や x -= 1 のような書き方（複合代入）が使えます。整数などの数では、x += 1 は x = x + 1 と、x -= 1 は x = x - 1 と同じ結果になります。"},
+    {"type": "code", "code": "x = 2\nwhile x < 5:\n    print(x)\n    x += 1\nprint(\"おわり:\", x)\n", "output": "2\n3\n4\nおわり: 5\n"},
+    {"type": "text", "body": "break を実行すると、その場ですぐにループを途中で抜けます。for ループでも while ループでも使えます。"},
+    {"type": "code", "code": "steps = 0\nx = 2\nwhile x < 10:\n    if x == 5:\n        break\n    steps += 1\n    x += 1\nprint(steps, x)\n", "output": "3 5\n"},
+    {"type": "text", "body": "continue を実行すると、その回の残りの処理を飛ばして次のくり返しへ進みます（for では次の要素へ、while では条件の確認へ戻ります）。while ループで変数の更新より前に continue を書くと、変数が変わらずにループが終わらなくなることがあるので注意しましょう。"},
+    {"type": "code", "code": "for n in range(5):\n    if n == 2:\n        continue\n    print(n)\n", "output": "0\n1\n3\n4\n"},
+    {"type": "text", "body": "while ループの中で条件に使う変数を更新し忘れると、条件がずっと True のままになり、プログラムが終わらなくなります（無限ループ）。Python 自体には時間制限はありませんが、このゲームでは通常の実行で 5 秒を超えると Timeout（制限超過）として強制停止します。"},
+    {"type": "code", "code": "x = 0\nwhile x < 5:\n    pass\n", "error": "Timeout"}
+  ],
+  "task": {
+    "prompt": "関数 free_steps(x, y, direction, width, height, blocked) を完成させよう。マス (x, y) から direction（\"up\"、\"down\"、\"left\"、\"right\" のどれか）の向きに1マスずつまっすぐ進んだとき、盤面の外または blocked（入れない座標タプルのリスト）にぶつかるまでに進めるマス数（整数）を return します。\n\n- 盤面の中とは 0 <= nx < width かつ 0 <= ny < height です\n- 現在地 (x, y) 自体は歩数に数えません（すぐ次のマスから調べます）\n- 現在地 (x, y) が blocked に含まれていても、次のマスから進めるかを調べます\n- 1マス目から壁や blocked にぶつかる場合は 0 を返します",
+    "starter": "starter.py",
+    "solution": "solution.py",
+    "tests": [
+      {"name": "右へ壁まで", "call": "free_steps", "args": "2, 5, 'right', 6, 8, []", "expect": "3"},
+      {"name": "上へ壁まで", "call": "free_steps", "args": "4, 3, 'up', 10, 8, []", "expect": "3"},
+      {"name": "左へ障害物の手前まで", "call": "free_steps", "args": "7, 2, 'left', 10, 8, [(4, 2)]", "expect": "2"},
+      {"name": "下へ隣がすぐ障害物", "call": "free_steps", "args": "3, 4, 'down', 10, 8, [(3, 5)]", "expect": "0"},
+      {"name": "端で壁を向いている", "call": "free_steps", "args": "0, 5, 'left', 10, 8, []", "expect": "0"},
+      {"name": "別の列の障害物は影響しない", "call": "free_steps", "args": "3, 2, 'down', 10, 6, [(4, 3), (2, 4)]", "expect": "3"},
+      {"name": "現在地が blocked に含まれていても進める", "call": "free_steps", "args": "3, 5, 'right', 8, 6, [(3, 5), (6, 5)]", "expect": "2", "hidden": true}
+    ],
+    "wrong_solutions": [
+      {"file": "wrong_count_start.py", "why": "現在地 (x, y) も歩数に含めると、答えがすべて 1 多くなる", "fails": ["右へ壁まで", "上へ壁まで", "左へ障害物の手前まで", "下へ隣がすぐ障害物", "端で壁を向いている", "別の列の障害物は影響しない", "現在地が blocked に含まれていても進める"]},
+      {"file": "wrong_infinite_loop.py", "why": "while ループの中で座標を更新し忘れると、1歩進める盤面で無限ループ（Timeout）になる", "fails": ["右へ壁まで", "上へ壁まで", "左へ障害物の手前まで", "別の列の障害物は影響しない", "現在地が blocked に含まれていても進める"]},
+      {"file": "wrong_check_start.py", "why": "1歩進む前に現在地 (x, y) が blocked か調べると、現在地が blocked に含まれるときに 0 になる", "fails": ["現在地が blocked に含まれていても進める"]},
+      {"file": "wrong_wall_off_by_one.py", "why": "nx <= width や ny <= height にすると、盤面の外の 1 マスまで数えてしまう", "fails": ["右へ壁まで", "別の列の障害物は影響しない"]}
+    ]
+  },
+  "quiz": [
+    {
+      "id": "q1-output",
+      "type": "predict_output",
+      "question": "このプログラムの実行結果は？",
+      "code": "x = 1\nwhile x < 4:\n    print(x)\n    x += 1\nprint(\"END\", x)\n",
+      "answer": "1\n2\n3\nEND 4\n",
+      "explanation": "x が 1、2、3 のあいだは x < 4 が True なので出力して 1 ずつ増えます。x が 4 になると条件が False になってループを抜け、最後に END 4 が出力されます。"
+    },
+    {
+      "id": "q2-choice",
+      "type": "choice",
+      "question": "このプログラムを実行したとき、最後に出力されるリストはどれ？",
+      "code": "out = []\nfor n in range(5):\n    if n == 2:\n        continue\n    if n == 4:\n        break\n    out.append(n)\nprint(out)\n",
+      "choices": ["[0, 1]", "[0, 1, 3]", "[0, 1, 2, 3]", "[0, 1, 3, 4]"],
+      "answer": 1,
+      "verify_code": "out = []\nfor n in range(5):\n    if n == 2:\n        continue\n    if n == 4:\n        break\n    out.append(n)\nprint(out)\n",
+      "explanation": "n == 2 のときは continue でその回の append だけを飛ばして次の回へ進み、n == 4 のときは break でループ自体を抜けます。そのため [0, 1, 3] になります。"
+    },
+    {
+      "id": "q3-fill",
+      "type": "fill_blank",
+      "question": "x が 3 になった時点でループを終了し、0、1、2 の3行だけを出力するように、空欄に入る文を選ぼう。",
+      "code": "x = 0\nwhile x < 5:\n    if x == 3:\n        ___\n    print(x)\n    x += 1\n",
+      "blank": "___",
+      "choices": ["break", "pass", "x += 1", "x = 5"],
+      "answer": 0,
+      "expect_output": "0\n1\n2\n",
+      "explanation": "break を書くと x == 3 になった瞬間にループを抜けるため 0、1、2 だけが出力されます。pass は 0〜4 が出力され、x += 1 や x = 5 はその回の print(x) が実行されてしまいます。"
+    },
+    {
+      "id": "q4-reorder",
+      "type": "reorder",
+      "question": "x を 5 から 1 ずつ減らして 5、4、3 を出力し、最後に DONE と出すように、4行を正しい順に並べよう。",
+      "prefix": "x = 5",
+      "lines": [
+        "while x >= 3:",
+        "    print(x)",
+        "    x -= 1",
+        "print(\"DONE\")"
+      ],
+      "initial_order": [3, 0, 2, 1],
+      "expect_output": "5\n4\n3\nDONE\n",
+      "explanation": "while x >= 3: の中で先に print(x) を実行してから x -= 1 で減らすと 5、4、3 の順に出ます。ループの外に置いた print(\"DONE\") は最後に1回だけ実行されます。"
+    }
+  ]
+}

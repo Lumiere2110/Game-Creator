@@ -294,12 +294,22 @@ func _test_course_content() -> void:
 	db.load_catalog()
 	var course := db.get_course("python", "snake")
 	_check(course.get("title", "") != "", "コースを読み込める: " + db.last_error)
-	var lesson_ids: Array = course.get("units", [{}])[0].get("lessons", [])
+	var units: Array = course.get("units", [])
+	var lesson_ids: Array = units[0].get("lessons", []) if units.size() >= 1 else []
 	_check(lesson_ids.size() >= 5, "入門レッスンが5本以上ある")
+	_check(units.size() >= 2 and str(units[1].get("id", "")) == "u02-data-loops", "単元2（u02-data-loops）が登録されている")
+	var u02_lessons: Array = units[1].get("lessons", []) if units.size() >= 2 else []
+	_check(u02_lessons == ["l06-lists", "l07-for-loop", "l08-while-loop", "l09-dicts"],
+		"単元2に l06〜l09 の4レッスンが並んでいる")
 	var lesson := db.get_lesson("python", "snake", "l01-print")
 	_check(lesson.get("id") == "l01-print", "レッスンを読み込める")
 	_check(lesson.get("starter_code") == _read_lesson_file("l01-print", "starter.py"), "最初のコードがファイルから入る")
 	_check(lesson.get("task", {}).get("tests", []).size() >= 1, "課題のテストがある")
+	var l06: Dictionary = db.get_lesson("python", "snake", "l06-lists")
+	_check(str(l06.get("id", "")) == "l06-lists"
+		and str(l06.get("starter_code", "")) == _read_lesson_file("l06-lists", "starter.py")
+		and (l06.get("quiz", []) as Array).size() == 4,
+		"単元2のレッスン（l06-lists）を読み込める")
 	_check(db.get_lesson("python", "snake", "no-such-lesson").is_empty(), "ないレッスンは空")
 	_check(db.get_lesson("python", "snake", "../l01-print").is_empty(), "フォルダをまたぐ id は読まない")
 	_check(db.get_course("python", "website").is_empty(), "コースのないジャンルは空")
@@ -321,6 +331,7 @@ func _test_course_screen() -> void:
 	var buttons: Array = main._screen_root.find_children("*", "Button", true, false)
 	var texts: Array = buttons.map(func(b: Button) -> String: return b.text)
 	_check("1. 画面に文字を出す" in texts, "レッスンが番号つきで並ぶ: " + str(texts))
+	_check("6. リストで体のマスを管理する" in texts, "単元2のレッスンも通し番号で並ぶ: " + str(texts))
 	_check("自由に書く" in texts, "「自由に書く」がある")
 	main.show_lesson("l02-variables")
 	await process_frame

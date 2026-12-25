@@ -1,0 +1,82 @@
+{
+  "id": "l07-for-loop",
+  "title": "for ループで安全な移動先をすべて見つける",
+  "concepts": ["for ループ", "range()", "append()", "リストに結果を集める", "補助関数の再利用"],
+  "review": {"status": "unreviewed"},
+  "sections": [
+    {"type": "text", "body": "for ループを使うと、リストなどの要素を先頭から1つずつ変数に取り出し、字下げした処理をくり返せます。for の行の終わりにも : が必要です。"},
+    {"type": "code", "code": "directions = [\"up\", \"down\", \"left\", \"right\"]\nfor d in directions:\n    print(d)\n", "output": "up\ndown\nleft\nright\n"},
+    {"type": "text", "body": "決まった回数だけくり返したいときは range() を使います。正の整数 n に対して range(n) は 0 から n - 1 までの n 個の整数を順に出します（n が 0 以下のときは1回もくり返しません）。range(開始, 終わり) と2つ書くと、開始 < 終わりのときに開始から終わり - 1 までを出します。"},
+    {"type": "code", "code": "for i in range(4):\n    print(i)\n", "output": "0\n1\n2\n3\n"},
+    {"type": "text", "body": "リストの末尾に要素を1つ足すには、リスト.append(値) と書きます。空のリスト [] を用意しておき、for ループの中で条件に合うものだけ append() で集めるのはよく使う書き方です。"},
+    {"type": "code", "code": "nums = [1, 4, 2, 5]\nbig = []\nfor n in nums:\n    if n >= 3:\n        big.append(n)\nprint(big)\n", "output": "[4, 5]\n"},
+    {"type": "text", "body": "append() は元のリストの中身を直接書き換え、戻り値としては None を返します。うっかり items = items.append(...) と書いてしまうと items が None になり、次に append() を呼んだときに AttributeError になります。"},
+    {"type": "code", "code": "items = []\nitems = items.append(\"up\")\nitems.append(\"down\")\n", "error": "AttributeError", "error_line": 3},
+    {"type": "text", "body": "前に作った関数（たとえば1マス進んだ先を求める next_position）を別の関数やループの中から呼び出すと、同じ計算を何度も書かずに済み、処理の見通しがよくなります。"},
+    {"type": "code", "code": "def next_position(x, y, direction):\n    if direction == \"up\":\n        return (x, y - 1)\n    elif direction == \"down\":\n        return (x, y + 1)\n    elif direction == \"left\":\n        return (x - 1, y)\n    else:\n        return (x + 1, y)\n\nfor d in [\"up\", \"right\"]:\n    print(d, next_position(3, 5, d))\n", "output": "up (3, 4)\nright (4, 5)\n"}
+  ],
+  "task": {
+    "prompt": "関数 safe_directions(x, y, width, height, blocked) を完成させよう。マス (x, y) から \"up\"、\"down\"、\"left\"、\"right\" の順に1マス進んだ先を調べ、安全に進める向きをすべてリストにして return します。\n\n安全に進める条件は次の2つです。\n- 盤面の中であること（0 <= nx < width かつ 0 <= ny < height）\n- blocked（入れない座標タプルのリスト）に含まれていないこと\n\n安全に進める向きが1つもないときは空のリスト [] を返します。最初のコードに入っている補助関数 next_position(x, y, direction) を呼び出して使おう。",
+    "starter": "starter.py",
+    "solution": "solution.py",
+    "tests": [
+      {"name": "中央で全方向安全", "call": "safe_directions", "args": "4, 6, 10, 8, []", "expect": "['up', 'down', 'left', 'right']"},
+      {"name": "左上の角", "call": "safe_directions", "args": "0, 0, 10, 8, []", "expect": "['down', 'right']"},
+      {"name": "右下の角（サイズ違い）", "call": "safe_directions", "args": "6, 4, 7, 5, []", "expect": "['up', 'left']"},
+      {"name": "入れないマスを避ける", "call": "safe_directions", "args": "3, 5, 20, 15, [(3, 4), (4, 5)]", "expect": "['down', 'left']"},
+      {"name": "四方が塞がれて空リスト", "call": "safe_directions", "args": "2, 3, 10, 8, [(2, 2), (2, 4), (1, 3), (3, 3)]", "expect": "[]"},
+      {"name": "壁と障害物の組み合わせ", "call": "safe_directions", "args": "0, 4, 8, 5, [(0, 3)]", "expect": "['right']", "hidden": true}
+    ],
+    "wrong_solutions": [
+      {"file": "wrong_early_return.py", "why": "return を for ループの中に字下げして書くと、最初の1方向を調べただけで関数が終わってしまう", "fails": ["中央で全方向安全", "左上の角", "右下の角（サイズ違い）", "入れないマスを避ける", "壁と障害物の組み合わせ"]},
+      {"file": "wrong_no_blocked.py", "why": "盤面の外かどうかだけを見て blocked を調べていない", "fails": ["入れないマスを避ける", "四方が塞がれて空リスト", "壁と障害物の組み合わせ"]},
+      {"file": "wrong_hardcoded_size.py", "why": "幅 20・高さ 15 を直接書くと、違う大きさの盤面で正しく判定できない", "fails": ["右下の角（サイズ違い）", "壁と障害物の組み合わせ"]},
+      {"file": "wrong_assign_append.py", "why": "append() は None を返すので、result = result.append(d) とすると result が None になり、2回目で AttributeError になる", "fails": ["中央で全方向安全", "左上の角", "右下の角（サイズ違い）", "入れないマスを避ける", "壁と障害物の組み合わせ"]}
+    ]
+  },
+  "quiz": [
+    {
+      "id": "q1-output",
+      "type": "predict_output",
+      "question": "このプログラムの実行結果は？",
+      "code": "total = 0\nfor i in range(4):\n    total = total + i\nprint(total)\n",
+      "answer": "6\n",
+      "explanation": "range(4) は 0、1、2、3 を順に出します。total に 0 + 1 + 2 + 3 が足されるので、最後に 6 が出力されます。"
+    },
+    {
+      "id": "q2-choice",
+      "type": "choice",
+      "question": "nums = [1, 2] のあとに x = nums.append(3) を実行したとき、print(x) の出力は？",
+      "choices": ["[1, 2, 3]", "3", "None", "エラーになる"],
+      "answer": 2,
+      "verify_code": "nums = [1, 2]\nx = nums.append(3)\nprint(x)\n",
+      "explanation": "append() は元のリスト nums 自体に 3 を追加し、戻り値として None を返します。そのため x には None が入ります。"
+    },
+    {
+      "id": "q3-fill",
+      "type": "fill_blank",
+      "question": "0、1、2 の3つの数を1行ずつ出力するように、空欄に入る書き方を選ぼう。",
+      "code": "for i in ___:\n    print(i)\n",
+      "blank": "___",
+      "choices": ["range(3)", "range(2)", "range(4)", "range(1, 3)"],
+      "answer": 0,
+      "expect_output": "0\n1\n2\n",
+      "explanation": "正の整数 n に対して range(n) は 0 から n - 1 までを出します。range(3) が 0、1、2 になります。range(2) は 0 と 1、range(4) は 0〜3、range(1, 3) は 1 と 2 です。"
+    },
+    {
+      "id": "q4-reorder",
+      "type": "reorder",
+      "question": "リスト nums から 3 以上の数だけを result に集めて [4, 5] を出力するように、4行を正しい順に並べよう。",
+      "prefix": "nums = [1, 4, 2, 5]\nresult = []",
+      "lines": [
+        "for n in nums:",
+        "    if n >= 3:",
+        "        result.append(n)",
+        "print(result)"
+      ],
+      "initial_order": [3, 0, 2, 1],
+      "expect_output": "[4, 5]\n",
+      "explanation": "for で nums の要素を順に取り出し、その中の if で 3 以上か調べて append() し、ループが終わったあとで print(result) を実行します。"
+    }
+  ]
+}

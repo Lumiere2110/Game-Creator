@@ -1,0 +1,87 @@
+{
+  "id": "l06-lists",
+  "title": "リストで体のマスを管理する",
+  "concepts": ["リスト（list）", "インデックス", "len()", "in / not in", "not", "スライス"],
+  "review": {"status": "unreviewed"},
+  "sections": [
+    {"type": "text", "body": "リスト（list）は、複数の値を順番に並べてまとめて持てるデータ構造です。[...] のように角かっこで囲み、カンマで区切って書きます。要素が1つもない空のリストは [] です。スネーク系のゲームでは、体のマスを先頭（頭）から末尾（尻尾）の順に [(5, 5), (4, 5), (3, 5)] のようにリストで表します。"},
+    {"type": "text", "body": "リストの要素には、先頭を 0 番とした番号（インデックス）で取り出せます。空でないリストの長さ（要素数）を N とすると、前からの番号は 0〜N - 1 です。負の番号は後ろから数え、-1 が末尾の要素になります（-N〜-1）。len() を使うと、リストの要素数を整数（int）で調べられます。"},
+    {"type": "code", "code": "body = [(5, 5), (4, 5), (3, 5)]\nprint(body[0])\nprint(body[-1])\nprint(len(body))\n", "output": "(5, 5)\n(3, 5)\n3\n"},
+    {"type": "text", "body": "値 in リスト は、その値と等しい要素がリストの中に含まれるなら True、含まれないなら False を返します。not in は含まれないときに True になります。また、not は真偽値を反転する演算子で、not True は False、not False は True になります。"},
+    {"type": "code", "code": "body = [(5, 5), (4, 5), (3, 5)]\nprint((4, 5) in body)\nprint((6, 5) in body)\nprint((6, 5) not in body)\nprint(not True)\n", "output": "True\nFalse\nTrue\nFalse\n"},
+    {"type": "text", "body": "リスト[開始:終わり] のようにコロン : で範囲を書くと、一部を切り出した新しいリストを作れます（スライス）。元のリストは変わりません。開始を省略すると先頭から、終わりを省略すると末尾までになります。body[:-1] は末尾の1要素を除いた新しいリストを返します。スライスは範囲がなくてもエラーにならず、長さ 1 や空のリスト [] に [:-1] を使っても [] が返ります。"},
+    {"type": "code", "code": "body = [(5, 5), (4, 5), (3, 5)]\nprint(body[:-1])\nprint(body)\nprint([(2, 7)][:-1])\nprint([][:-1])\n", "output": "[(5, 5), (4, 5)]\n[(5, 5), (4, 5), (3, 5)]\n[]\n[]\n"},
+    {"type": "text", "body": "存在しない番号を指定すると IndexError になります。長さ 3 のリストの最後の番号は 2 なので、body[3] や空リストの body[0] は IndexError です。"},
+    {"type": "code", "code": "body = [(5, 5), (4, 5), (3, 5)]\nprint(body[3])\n", "error": "IndexError", "error_line": 2}
+  ],
+  "task": {
+    "prompt": "関数 hits_body(pos, body, will_grow) を完成させよう。移動先の座標タプル pos が、体のマスのリスト body（先頭が頭、末尾が尻尾）にぶつかるなら True、ぶつからないなら False を return します。\n\nスネークの移動では、次のルールでぶつかるかを判定します。\n- will_grow が True（成長するとき）は、尻尾のマスも残るため body 全体に含まれていればぶつかる（True）\n- will_grow が False（成長しないとき）は、末尾の尻尾マスが同時に空くため、末尾を除いた body[:-1] に含まれていればぶつかる（True）\n- body が空リスト [] のときはぶつからない（False）",
+    "starter": "starter.py",
+    "solution": "solution.py",
+    "tests": [
+      {"name": "胴体にぶつかる", "call": "hits_body", "args": "(4, 5), [(5, 5), (4, 5), (3, 5)], False", "expect": "True"},
+      {"name": "空きマスはぶつからない", "call": "hits_body", "args": "(6, 5), [(5, 5), (4, 5), (3, 5)], False", "expect": "False"},
+      {"name": "成長しないときは尻尾のマスへ入れる", "call": "hits_body", "args": "(3, 5), [(5, 5), (4, 5), (3, 5)], False", "expect": "False"},
+      {"name": "成長するときは尻尾のマスにもぶつかる", "call": "hits_body", "args": "(3, 5), [(5, 5), (4, 5), (3, 5)], True", "expect": "True"},
+      {"name": "長さ1で成長しないときはぶつからない", "call": "hits_body", "args": "(2, 7), [(2, 7)], False", "expect": "False"},
+      {"name": "長さ1で成長するときはぶつかる", "call": "hits_body", "args": "(2, 7), [(2, 7)], True", "expect": "True"},
+      {"name": "空の体ならぶつからない", "call": "hits_body", "args": "(1, 2), [], False", "expect": "False"},
+      {"name": "長い体の途中にぶつかる", "call": "hits_body", "args": "(8, 3), [(9, 3), (9, 4), (8, 4), (8, 3), (7, 3)], False", "expect": "True", "hidden": true}
+    ],
+    "wrong_solutions": [
+      {"file": "wrong_ignore_tail.py", "why": "成長しないときでも body 全体で判定すると、空くはずの尻尾のマスにぶつかる扱いになる", "fails": ["成長しないときは尻尾のマスへ入れる", "長さ1で成長しないときはぶつからない"]},
+      {"file": "wrong_always_slice.py", "why": "成長するときも body[:-1] にすると、残るはずの尻尾のマスを見逃す", "fails": ["成長するときは尻尾のマスにもぶつかる", "長さ1で成長するときはぶつかる"]},
+      {"file": "wrong_head_only.py", "why": "先頭 body[0] だけと比べると、胴体や尻尾を見落とし、空リストでは IndexError になる", "fails": ["胴体にぶつかる", "成長するときは尻尾のマスにもぶつかる", "長さ1で成長しないときはぶつからない", "空の体ならぶつからない", "長い体の途中にぶつかる"]},
+      {"file": "wrong_drop_head.py", "why": "body[1:] は先頭を除いて末尾を残すため、成長しないときに尻尾のマスが残ってしまう", "fails": ["成長しないときは尻尾のマスへ入れる"]}
+    ]
+  },
+  "quiz": [
+    {
+      "id": "q1-output",
+      "type": "predict_output",
+      "question": "このプログラムの実行結果は？",
+      "code": "body = [(5, 5), (4, 5), (3, 5)]\nprint(body[0])\nprint(body[-1])\nprint(len(body[:-1]))\n",
+      "answer": "(5, 5)\n(3, 5)\n2\n",
+      "explanation": "body[0] は先頭の (5, 5)、body[-1] は末尾の (3, 5) です。body[:-1] は末尾1要素を除いた長さ 2 の新しいリストなので、len(body[:-1]) は 2 になります。"
+    },
+    {
+      "id": "q2-choice",
+      "type": "choice",
+      "question": "長さ 1 のリスト body = [(2, 7)] に対して body[:-1] を評価すると、結果はどうなる？",
+      "choices": ["[(2, 7)]", "[]", "None", "IndexError になる"],
+      "answer": 1,
+      "verify_code": "body = [(2, 7)]\nprint(body[:-1])\n",
+      "explanation": "[:-1] は末尾の1要素を除いた新しいリストを返します。長さ 1 のリストから末尾1要素を除くと空のリスト [] になり、エラーにはなりません。"
+    },
+    {
+      "id": "q3-fill",
+      "type": "fill_blank",
+      "question": "リスト body の末尾の要素を除いた新しいリスト [(5, 5), (4, 5)] を出力するように、空欄に入る書き方を選ぼう。",
+      "code": "body = [(5, 5), (4, 5), (3, 5)]\nprint(body[___])\n",
+      "blank": "___",
+      "choices": [":-1", "1:", "-1", ":1"],
+      "answer": 0,
+      "expect_output": "[(5, 5), (4, 5)]\n",
+      "explanation": "body[:-1] は先頭から末尾の手前までを切り出すため [(5, 5), (4, 5)] になります。1: は先頭を除いた [(4, 5), (3, 5)]、-1 は末尾の要素 (3, 5) だけ、:1 は先頭1要素の [(5, 5)] です。"
+    },
+    {
+      "id": "q4-error",
+      "type": "error_cause",
+      "question": "このコードを実行すると IndexError になります。原因として正しいものはどれ？",
+      "code": "body = [(5, 5), (4, 5), (3, 5)]\nprint(body[len(body)])\n",
+      "expected_error": "IndexError",
+      "expected_line": 2,
+      "show_error_name": true,
+      "choices": [
+        "インデックスは 0 から始まるため、長さ 3 のリストに 3 番目の要素がない",
+        "len(body) は文字列を返すため、インデックスに使えない",
+        "リストの中にタプルを入れることはできない",
+        "print() の中で len() を呼ぶことはできない"
+      ],
+      "answer": 0,
+      "verify_fix": "body = [(5, 5), (4, 5), (3, 5)]\nprint(body[len(body) - 1])\n",
+      "expect_output": "(3, 5)\n",
+      "explanation": "長さ N のリストの前からの番号は 0〜N - 1 です。長さ 3 のリストで body[3] にアクセスすると範囲外となり IndexError になります。末尾は body[-1] や body[len(body) - 1] で取り出します。"
+    }
+  ]
+}

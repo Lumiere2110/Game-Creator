@@ -180,6 +180,17 @@ class CurriculumQuizTest(unittest.TestCase):
             f"コース全体で全5形式のクイズを使っていません: {seen_types}",
         )
 
+    def test_snake_u02_data_loops_lessons(self):
+        course_dir = CONTENT / "curriculum" / "python" / "snake"
+        course = json.loads((course_dir / "course.json").read_text(encoding="utf-8"))
+        units = {u["id"]: u for u in course["units"]}
+        self.assertIn("u02-data-loops", units)
+        expected = ["l06-lists", "l07-for-loop", "l08-while-loop", "l09-dicts"]
+        self.assertEqual(units["u02-data-loops"]["lessons"], expected)
+        for lesson_id in expected:
+            lesson = json.loads((course_dir / "lessons" / lesson_id / "lesson.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(lesson["quiz"]), 4, f"{lesson_id} のクイズは4問にしてください")
+
 
 class GenreConfigTest(unittest.TestCase):
     """ジャンル設定（content/genres/<id>/config.json）とテンプレートの整合性。"""

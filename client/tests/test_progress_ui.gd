@@ -836,6 +836,21 @@ static func _solve_active_review_card(panel: ReviewPanel) -> void:
 		pp.close()
 
 
+static func _count_course_lessons(course: Dictionary) -> int:
+	var total: int = 0
+	var units_var: Variant = course.get("units", [])
+	if units_var is Array:
+		var units: Array = units_var
+		for unit_var: Variant in units:
+			if unit_var is Dictionary:
+				var unit: Dictionary = unit_var
+				var lessons_var: Variant = unit.get("lessons", [])
+				if lessons_var is Array:
+					var lessons: Array = lessons_var
+					total += lessons.size()
+	return total
+
+
 static func _test_main_lesson_clear_and_restart(tree: SceneTree, check_fn: Callable) -> void:
 	print("[Main integration: clear & restart]")
 	_remove_dir(TEST_PROGRESS_DIR)
@@ -847,6 +862,7 @@ static func _test_main_lesson_clear_and_restart(tree: SceneTree, check_fn: Calla
 	rng.seed = 101
 
 	var main: Node = await _instantiate_test_main(tree, prog_path, clock_fn)
+	var total_lessons: int = _count_course_lessons(main.content.get_course("python", "snake"))
 
 	# コース画面の初期表示：ボタン文字は不変・ロックなし・進捗サマリーとバッジ表示
 	var buttons: Array = main._screen_root.find_children("*", "Button", true, false)
@@ -857,13 +873,16 @@ static func _test_main_lesson_clear_and_restart(tree: SceneTree, check_fn: Calla
 		if btn == null:
 			continue
 		btn_texts.append(btn.text)
-		if btn.text.begins_with("1. ") or btn.text.begins_with("2. ") or btn.text.begins_with("5. "):
+		if (btn.text.begins_with("1. ") or btn.text.begins_with("2. ")
+				or btn.text.begins_with("5. ") or btn.text.begins_with("6. ")
+				or btn.text.begins_with("9. ")):
 			if btn.disabled:
 				all_lessons_enabled = false
-	check_fn.call("1. 画面に文字を出す" in btn_texts and all_lessons_enabled,
+	check_fn.call("1. 画面に文字を出す" in btn_texts and "6. リストで体のマスを管理する" in btn_texts and all_lessons_enabled,
 		"結合：レッスンのボタン文字を変えず、全レッスンをロックなしで開ける")
-	check_fn.call(main.course_summary_label != null and "クリア：0 / 5 レッスン" in main.course_summary_label.text,
-		"結合：コース画面に初期の進捗まとめ（0 / 5）が出る")
+	check_fn.call(total_lessons >= 9 and main.course_summary_label != null
+		and ("クリア：0 / %d レッスン" % total_lessons) in main.course_summary_label.text,
+		"結合：コース画面に初期の進捗まとめ（0 / %d）が出る" % total_lessons)
 	var badge_l01: Label = main.course_lesson_badges.get("l01-print") as Label
 	check_fn.call(badge_l01 != null and badge_l01.text == "[次のおすすめ]",
 		"結合：最初の未クリアレッスン横に [次のおすすめ] バッジが出る")
@@ -890,7 +909,7 @@ static func _test_main_lesson_clear_and_restart(tree: SceneTree, check_fn: Calla
 	await tree.process_frame
 	badge_l01 = main.course_lesson_badges.get("l01-print") as Label
 	check_fn.call(badge_l01 != null and badge_l01.text == "[課題◎ / クイズ未]"
-		and "クリア：0 / 5 レッスン" in main.course_summary_label.text,
+		and ("クリア：0 / %d レッスン" % total_lessons) in main.course_summary_label.text,
 		"結合：コース画面で採点のみ合格が [課題◎ / クイズ未] になりクリア数は増えない")
 
 	# 2) クイズ合格のみ（l02-variables を順番に関係なく開く）→ クリアにならない
@@ -913,7 +932,7 @@ static func _test_main_lesson_clear_and_restart(tree: SceneTree, check_fn: Calla
 	await tree.process_frame
 	var badge_l02: Label = main.course_lesson_badges.get("l02-variables") as Label
 	check_fn.call(badge_l02 != null and badge_l02.text == "[課題未 / クイズ◎]"
-		and "クリア：0 / 5 レッスン" in main.course_summary_label.text,
+		and ("クリア：0 / %d レッスン" % total_lessons) in main.course_summary_label.text,
 		"結合：コース画面でクイズのみ合格が [課題未 / クイズ◎] になりクリア数は増えない")
 
 	# 3) 採点合格済みの l01-print で理解度クイズにも合格 → レッスンクリア！
@@ -935,8 +954,8 @@ static func _test_main_lesson_clear_and_restart(tree: SceneTree, check_fn: Calla
 	await tree.process_frame
 	badge_l01 = main.course_lesson_badges.get("l01-print") as Label
 	check_fn.call(badge_l01 != null and badge_l01.text == "[クリア]"
-		and "クリア：1 / 5 レッスン" in main.course_summary_label.text,
-		"結合：コース画面に [クリア] と「クリア：1 / 5 レッスン」が表示される")
+		and ("クリア：1 / %d レッスン" % total_lessons) in main.course_summary_label.text,
+		"結合：コース画面に [クリア] と「クリア：1 / %d レッスン」が表示される" % total_lessons)
 
 	# 4) 再起動シミュレーション（新しい Main インスタンスで同じ進捗ファイルを読み込む）
 	main.queue_free()
@@ -946,7 +965,7 @@ static func _test_main_lesson_clear_and_restart(tree: SceneTree, check_fn: Calla
 	var r_badge_l02: Label = restarted.course_lesson_badges.get("l02-variables") as Label
 	check_fn.call(r_badge_l01 != null and r_badge_l01.text == "[クリア]"
 		and r_badge_l02 != null and r_badge_l02.text == "[課題未 / クイズ◎]"
-		and "クリア：1 / 5 レッスン" in restarted.course_summary_label.text,
+		and ("クリア：1 / %d レッスン" % total_lessons) in restarted.course_summary_label.text,
 		"結合：再起動後もクリア状態・片方合格状態・進捗まとめが保持される")
 	restarted.show_lesson("l01-print")
 	await tree.process_frame
@@ -1212,6 +1231,7 @@ static func _test_main_reset_with_confirmation(tree: SceneTree, check_fn: Callab
 	rng.seed = 303
 
 	var main: Node = await _instantiate_test_main(tree, prog_path, clock_fn)
+	var total_lessons: int = _count_course_lessons(main.content.get_course("python", "snake"))
 	main.show_lesson("l01-print")
 	await tree.process_frame
 	var screen: EditorScreen = main._screen_root.get_child(0) as EditorScreen
@@ -1226,8 +1246,8 @@ static func _test_main_reset_with_confirmation(tree: SceneTree, check_fn: Callab
 	screen.back_requested.emit()
 	await tree.process_frame
 
-	check_fn.call("クリア：1 / 5 レッスン" in main.course_summary_label.text,
-		"結合リセット準備：リセット前はクリア 1 / 5")
+	check_fn.call(total_lessons >= 9 and ("クリア：1 / %d レッスン" % total_lessons) in main.course_summary_label.text,
+		"結合リセット準備：リセット前はクリア 1 / %d" % total_lessons)
 
 	# 確認ダイアログを開いてキャンセル → 進捗は消えない
 	main.request_reset_course()
@@ -1251,7 +1271,7 @@ static func _test_main_reset_with_confirmation(tree: SceneTree, check_fn: Callab
 		and not bool(st_after.get("cleared", true))
 		and not bool(st_after.get("task_passed", true))
 		and not bool(st_after.get("quiz_passed", true))
-		and "クリア：0 / 5 レッスン" in main.course_summary_label.text
+		and ("クリア：0 / %d レッスン" % total_lessons) in main.course_summary_label.text
 		and badge_after != null and badge_after.text != "[クリア]",
 		"結合：確認つきリセットでコース進捗とコース画面表示が初期化される")
 

@@ -259,3 +259,8 @@ AI が書いた解説文はテストでは正しさを確かめられないた�
 |---|---|
 | Godot | 4.8-stable（レンダラーは Compatibility） |
 | Python | 3.13 |
+
+### 段階7 バッチ1・書き出し修正の追記（2026-12-25）
+
+- **単元2 `u02-data-loops` の追加**：`content/curriculum/python/snake/` に `l06-lists`・`l07-for-loop`・`l08-while-loop`・`l09-dicts` の4レッスンを追加し、`course.json` に登録した（各レッスン4問の段階6形式クイズ・正解コード・初期コード・`wrong_*.py` を含む）。進捗集計・UI テストの総レッスン数は `course.json` から動的に算出するよう改め、今後のレッスン追加でもテストの意図を保てるようにした。
+- **リリース書き出しの先祖返り防止（`.github/workflows/release.yml`）**：`main` へ連続 push したときに古いコミットの書き出しが後から終わって `latest` を古い版に戻す問題を防ぐため、`release` ジョブに `concurrency`（`group: release-latest`, `cancel-in-progress: false`）と `main` 先頭コミット確認（`GITHUB_SHA` が先頭でなければ公開せず正常終了）を追加した。さらに、GitHub Actions の concurrency キュー上限（待機1件）により古いコミットが待機中の新しいコミットを押し出してキャンセルするのを防ぐため、`package` ジョブ末尾でも `main` の先頭コミットかを事前確認し、古いコミットは `release` ジョブに入らないようにした。
