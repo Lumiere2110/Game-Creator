@@ -6,7 +6,7 @@
   "sections": [
     {"type": "text", "body": "辞書（dict）は、「キー」と「値」をペアにしてまとめて持つデータ構造です。{キー: 値, ...} のように波かっこで囲んで書きます（空の辞書は {} です）。辞書[キー] でそのキーに対応する値を取り出せます。辞書[キー] = 値 と書くと、すでにあるキーの値は書き換わり、ないキーなら新しく追加されます。"},
     {"type": "code", "code": "state = {\"direction\": \"right\", \"score\": 0}\nprint(state[\"direction\"])\nstate[\"score\"] = 10\nstate[\"tick\"] = 1\nprint(state[\"score\"], state[\"tick\"])\n", "output": "right\n10 1\n"},
-    {"type": "text", "body": "キー in 辞書 は、その名前が辞書の「キー」として入っているかを True / False で返します（値の中身は調べません）。また、辞書.get(キー, 既定値) は、キーがあればその値を返し、キーがなければエラーにせず既定値（省略すると None）を返します。なお、キーが存在して値が None のときは既定値ではなく None が返ります。"},
+    {"type": "text", "body": "キー in 辞書 は、指定したキーが辞書に入っているかを True / False で返します（値の中身は調べません）。また、辞書.get(キー, 既定値) は、キーがあればその値を返し、キーがなければエラーにせず既定値（省略すると None）を返します。なお、キーが存在して値が None のときは既定値ではなく None が返ります。"},
     {"type": "code", "code": "state = {\"direction\": \"right\", \"input\": None}\nprint(\"direction\" in state)\nprint(\"right\" in state)\nprint(state.get(\"score\", 0))\nprint(state.get(\"input\", \"up\"))\n", "output": "True\nFalse\n0\nNone\n"},
     {"type": "text", "body": "辞書に存在しないキーを 辞書[キー] で取り出そうとすると KeyError になります。キー名のつづり間違いでよく起きるエラーです。"},
     {"type": "code", "code": "state = {\"direction\": \"right\"}\nprint(state[\"dir\"])\n", "error": "KeyError", "error_line": 2},
@@ -22,14 +22,16 @@
       {"name": "直角に曲がる入力", "call": "resolve_direction", "args": "{'direction': 'right', 'body': [(5, 3), (4, 3)], 'input': 'up'}", "expect": "'up'"},
       {"name": "長さ2以上で逆走は無視（右→左）", "call": "resolve_direction", "args": "{'direction': 'right', 'body': [(5, 3), (4, 3)], 'input': 'left'}", "expect": "'right'"},
       {"name": "長さ2以上で逆走は無視（上→下）", "call": "resolve_direction", "args": "{'direction': 'up', 'body': [(5, 3), (5, 4), (5, 5)], 'input': 'down'}", "expect": "'up'"},
+      {"name": "長さ2以上で逆走は無視（左→右）", "call": "resolve_direction", "args": "{'direction': 'left', 'body': [(5, 3), (6, 3)], 'input': 'right'}", "expect": "'left'"},
+      {"name": "長さ2以上で逆走は無視（下→上）", "call": "resolve_direction", "args": "{'direction': 'down', 'body': [(5, 5), (5, 4)], 'input': 'up'}", "expect": "'down'"},
       {"name": "長さ1なら逆方向へも進める", "call": "resolve_direction", "args": "{'direction': 'left', 'body': [(5, 3)], 'input': 'right'}", "expect": "'right'"},
       {"name": "同じ向きの入力", "call": "resolve_direction", "args": "{'direction': 'down', 'body': [(2, 4), (2, 3)], 'input': 'down'}", "expect": "'down'", "hidden": true}
     ],
     "wrong_solutions": [
-      {"file": "wrong_allow_reverse.py", "why": "逆走チェックをしていないと、長さ 2 以上のときでも真逆の向きを返してしまう", "fails": ["長さ2以上で逆走は無視（右→左）", "長さ2以上で逆走は無視（上→下）"]},
+      {"file": "wrong_allow_reverse.py", "why": "逆走チェックをしていないと、長さ 2 以上のときでも真逆の向きを返してしまう", "fails": ["長さ2以上で逆走は無視（右→左）", "長さ2以上で逆走は無視（上→下）", "長さ2以上で逆走は無視（左→右）", "長さ2以上で逆走は無視（下→上）"]},
       {"file": "wrong_return_none.py", "why": "state[\"input\"] が None のときの判定を忘れると、そのまま None を返してしまう", "fails": ["入力なしなら今の向き"]},
       {"file": "wrong_forbid_len1.py", "why": "len(state[\"body\"]) >= 2 を確かめずに逆走を禁止すると、長さ 1 のときに逆方向へ進めない", "fails": ["長さ1なら逆方向へも進める"]},
-      {"file": "wrong_key_typo.py", "why": "存在しないキー state[\"dir\"] を読むと KeyError になる", "fails": ["入力なしなら今の向き", "直角に曲がる入力", "長さ2以上で逆走は無視（右→左）", "長さ2以上で逆走は無視（上→下）", "長さ1なら逆方向へも進める", "同じ向きの入力"]}
+      {"file": "wrong_key_typo.py", "why": "存在しないキー state[\"dir\"] を読むと KeyError になる", "fails": ["入力なしなら今の向き", "直角に曲がる入力", "長さ2以上で逆走は無視（右→左）", "長さ2以上で逆走は無視（上→下）", "長さ2以上で逆走は無視（左→右）", "長さ2以上で逆走は無視（下→上）", "長さ1なら逆方向へも進める", "同じ向きの入力"]}
     ]
   },
   "quiz": [

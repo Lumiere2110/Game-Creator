@@ -25,13 +25,15 @@
       {"name": "下へ隣がすぐ障害物", "call": "free_steps", "args": "3, 4, 'down', 10, 8, [(3, 5)]", "expect": "0"},
       {"name": "端で壁を向いている", "call": "free_steps", "args": "0, 5, 'left', 10, 8, []", "expect": "0"},
       {"name": "別の列の障害物は影響しない", "call": "free_steps", "args": "3, 2, 'down', 10, 6, [(4, 3), (2, 4)]", "expect": "3"},
+      {"name": "別の行の障害物は影響しない", "call": "free_steps", "args": "3, 4, 'left', 10, 8, [(2, 3), (1, 5), (5, 4)]", "expect": "3"},
       {"name": "現在地が blocked に含まれていても進める", "call": "free_steps", "args": "3, 5, 'right', 8, 6, [(3, 5), (6, 5)]", "expect": "2", "hidden": true}
     ],
     "wrong_solutions": [
-      {"file": "wrong_count_start.py", "why": "現在地 (x, y) も歩数に含めると、答えがすべて 1 多くなる", "fails": ["右へ壁まで", "上へ壁まで", "左へ障害物の手前まで", "下へ隣がすぐ障害物", "端で壁を向いている", "別の列の障害物は影響しない", "現在地が blocked に含まれていても進める"]},
-      {"file": "wrong_infinite_loop.py", "why": "while ループの中で座標を更新し忘れると、1歩進める盤面で無限ループ（Timeout）になる", "fails": ["右へ壁まで", "上へ壁まで", "左へ障害物の手前まで", "別の列の障害物は影響しない", "現在地が blocked に含まれていても進める"]},
+      {"file": "wrong_count_start.py", "why": "現在地 (x, y) も歩数に含めると、答えがすべて 1 多くなる", "fails": ["右へ壁まで", "上へ壁まで", "左へ障害物の手前まで", "下へ隣がすぐ障害物", "端で壁を向いている", "別の列の障害物は影響しない", "別の行の障害物は影響しない", "現在地が blocked に含まれていても進める"]},
+      {"file": "wrong_infinite_loop.py", "why": "while ループの中で座標を更新し忘れると、1歩進める盤面で無限ループ（Timeout）になる", "fails": ["右へ壁まで", "上へ壁まで", "左へ障害物の手前まで", "別の列の障害物は影響しない", "別の行の障害物は影響しない", "現在地が blocked に含まれていても進める"]},
       {"file": "wrong_check_start.py", "why": "1歩進む前に現在地 (x, y) が blocked か調べると、現在地が blocked に含まれるときに 0 になる", "fails": ["現在地が blocked に含まれていても進める"]},
-      {"file": "wrong_wall_off_by_one.py", "why": "nx <= width や ny <= height にすると、盤面の外の 1 マスまで数えてしまう", "fails": ["右へ壁まで", "別の列の障害物は影響しない"]}
+      {"file": "wrong_wall_off_by_one.py", "why": "nx <= width や ny <= height にすると、盤面の外の 1 マスまで数えてしまう", "fails": ["右へ壁まで", "別の列の障害物は影響しない"]},
+      {"file": "wrong_exclude_zero.py", "why": "0 < nx や 0 < ny にすると、左端（x = 0）や上端（y = 0）のマスを盤面の外とみなしてしまう", "fails": ["上へ壁まで", "別の行の障害物は影響しない"]}
     ]
   },
   "quiz": [
