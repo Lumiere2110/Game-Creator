@@ -117,7 +117,7 @@ jobs:
           # ウェブ用ランナーの JavaScript の部品（quickjs-ng）。requirements.txt のハッシュと合うものだけを入れる
           python -m pip install --disable-pip-version-check --require-hashes --no-compile --target "$dist/python" -r runners/web/requirements.txt
           if ($LASTEXITCODE -ne 0) { throw "quickjs-ng を入れられませんでした" }
-          $quickjsLicensePath = (Get-ChildItem "$dist/python/quickjs_ng-*.dist-info" -Recurse -File -Filter "LICENSE*" | Select-Object -First 1).FullName
+          $quickjsLicensePath = (Get-ChildItem (Get-Item "$dist/python/quickjs_ng-*.dist-info").FullName -Recurse -File | Where-Object Name -Like "LICENSE*" | Select-Object -First 1).FullName
           if (-not $quickjsLicensePath) { throw "quickjs-ng のライセンス文がありません" }
           # 中のエンジン（QuickJS-NG）の著作権表示は別にあるので、同じ版の原文を取得する
           $engineTag = "v" + ((Select-String -Path runners/web/requirements.txt -Pattern "^quickjs-ng==(\d+\.\d+\.\d+)").Matches[0].Groups[1].Value)
