@@ -20,8 +20,10 @@
 import argparse
 import itertools
 import json
+import os
 import re
 import sys
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -57,6 +59,8 @@ EXAMPLE_KEYS = {"code", "line", "pattern", "stdin", "timeout", "mode", "kind", "
                 "init_timeout", "tick_timeout", "session_timeout"}
 PRACTICE_KEYS = {"id", "code", "fix_line", "choices", "answer", "expect_output", "explanation",
                  "error_line", "stdin", "timeout", "check"}
+MAX_LESSON_WORKERS = 3
+MIN_PARALLEL_LESSONS = 6
 ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
 GENRE_CONFIG_KEYS = {"version", "id", "entry_function", "actions", "board", "rules", "timing",
                      "default_seed", "templates"}
@@ -560,6 +564,31 @@ def check_lesson(lesson_dir: Path, lesson_id: str, report: Report, where: str) -
             check_quiz(item, report, f"{where} クイズ{i + 1}", seen_ids=quiz_ids)
 
 
+def _check_lesson_job(job: tuple) -> Report:
+    lesson_dir, lesson_id, where = job
+    part = Report()
+    check_lesson(lesson_dir, lesson_id, part, where)
+    return part
+
+
+def check_lessons(jobs: list, report: Report) -> None:
+    """レッスンを確かめる。数が多いときは別々のプロセスで同時に動かす（結果はレッスンの順にまとめる）。
+
+    1ティック 0.2 秒などの制限時間が混雑で誤って切れないよう、CPU を1つ空け、同時に動かすのは最大3つにする。
+    """
+    workers = min(MAX_LESSON_WORKERS, (os.cpu_count() or 1) - 1)
+    if workers < 2 or len(jobs) < MIN_PARALLEL_LESSONS:
+        parts = [_check_lesson_job(job) for job in jobs]
+    else:
+        with ProcessPoolExecutor(max_workers=workers) as pool:
+            parts = list(pool.map(_check_lesson_job, jobs))
+    for part in parts:
+        report.errors.extend(part.errors)
+        report.warnings.extend(part.warnings)
+        report.unreviewed.extend(part.unreviewed)
+        report.verified += part.verified
+
+
 def check_course(course_path: Path, catalog: dict, report: Report) -> None:
     where = str(course_path.relative_to(course_path.parents[3]))
     course = load_json(course_path, report, where)
@@ -587,6 +616,7 @@ def check_course(course_path: Path, catalog: dict, report: Report) -> None:
         report.error(where, "units がありません")
         return
     unit_ids, lesson_ids = set(), set()
+    jobs = []
     for unit in units:
         if not isinstance(unit, dict) or not require(unit, ["id", "title", "lessons"], report, where):
             continue
@@ -602,7 +632,8 @@ def check_course(course_path: Path, catalog: dict, report: Report) -> None:
             if not lesson_dir.is_dir():
                 report.error(where, f"レッスンのフォルダがありません: lessons/{lesson_id}")
                 continue
-            check_lesson(lesson_dir, lesson_id, report, f"{language}/{genre}/{lesson_id}")
+            jobs.append((lesson_dir, lesson_id, f"{language}/{genre}/{lesson_id}"))
+    check_lessons(jobs, report)
     lessons_dir = course_path.parent / "lessons"
     if lessons_dir.is_dir():
         for orphan in sorted(p.name for p in lessons_dir.iterdir() if p.is_dir() and p.name not in lesson_ids):

@@ -16,6 +16,9 @@ SLOW_MODULES = {"test_validate", "test_content"}
 
 
 def main() -> int:
+    # Windows の CI では標準出力が UTF-8 とは限らず、日本語の表示で止まることがある
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="replace")
     if len(sys.argv) != 2 or sys.argv[1] not in ("content", "rest"):
         print(__doc__)
         return 2
