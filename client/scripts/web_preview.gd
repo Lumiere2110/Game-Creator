@@ -57,8 +57,3 @@ func _start(folder: String) -> bool:
 		last_error = "プレビューのサーバーが返事をしませんでした。"
 		return false
 	return true
-
-
-func _notification(what: int) -> void:
-	if what == NOTIFICATION_PREDELETE:
-		stop()
