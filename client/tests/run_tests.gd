@@ -1116,6 +1116,18 @@ func _compare_snake_expect(g: SnakeGame, expect: Dictionary) -> String:
 
 
 func _test_describe_case_extended() -> void:
+	print("[盤面を使う採点を、画面と同じ道で依頼する]")
+	var sim_db := ContentDB.new()
+	sim_db.load_catalog()
+	for one: Array in [["snake", "l11-game-chase"], ["snake", "l20-game-final"]]:
+		var sim_lesson: Dictionary = sim_db.get_lesson("python", str(one[0]), str(one[1]))
+		var sim_task: Dictionary = sim_lesson.get("task", {})
+		var solution_path: String = sim_db.root_dir.path_join(
+			"curriculum/python/%s/lessons/%s/%s" % [one[0], one[1], sim_task.get("solution", "")])
+		var graded: Dictionary = RunnerClient.new().run({
+			"code": FileAccess.get_file_as_string(solution_path), "cases": sim_task.get("tests", []), "timeout": 5})
+		_check(bool(graded.get("passed", false)), "%s の正解が、画面からの採点でも合格する：%s" % [one[1], graded.get("error")])
+
 	print("[EditorScreen.describe_case sim & expect_in]")
 	var sim_fail: PackedStringArray = EditorScreen.describe_case({
 		"name": "障害物回避",

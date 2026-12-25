@@ -684,5 +684,13 @@ class NormalizeTest(unittest.TestCase):
         self.assertEqual(grader.normalize_output(""), "")
 
 
+
+class RequestNumberTest(unittest.TestCase):
+    def test_whole_numbers_from_godot_become_integers(self):
+        request = runner.load_request('{"timeout": 0.5, "cases": [{"sim": {"ticks": 300.0, "targets": [[3.0, 4.0]]}}], "code": "x = 1.0"}')
+        self.assertEqual(repr(request["cases"][0]["sim"]), "{'ticks': 300, 'targets': [[3, 4]]}")
+        self.assertEqual((request["timeout"], request["code"]), (0.5, "x = 1.0"))
+
+
 if __name__ == "__main__":
     unittest.main()
