@@ -29,3 +29,4 @@ godot --headless --path client --script res://tests/run_tests.gd
 ```
 
 Godot のテストは GitHub Actions（[.github/workflows/ci.yml](.github/workflows/ci.yml)）で自動実行されます。主な画面の画像も同じ所で撮り、`screens` として14日間残します。
+Windows での Python のテストは [.github/workflows/release.yml](.github/workflows/release.yml) が、配布する Python を使って行います。文書だけの変更ではどちらも動きません（手動では実行できます）。

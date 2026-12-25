@@ -1,10 +1,10 @@
-"""CI でテストを3つに分けて同時に動かすための入口。
+"""CI で、教材の検証ツールを動かした後に残りのテストをすべて動かすための入口。
 
-使い方：python tests/python/run_part.py content|validate|rest
+使い方：python tests/python/run_part.py after-validate
 
-content は教材全体を動かす遅いテスト、validate は検証ツールの遅いテスト、rest はそれ以外のすべて。
-新しいテストファイルは自動で rest に入るので、どちらにも入らないテストはできない。
-手元でまとめて動かすときは、これまでどおり python -m unittest discover -s tests/python -v。
+教材全体の検証（test_validate の RealContentTest）は validate_content.py を直接動かすのと同じ内容で、
+何分もかかる。CI では直前に validate_content.py を動かすので、ここではそれだけを除く。
+新しいテストは自動で入る。手元でまとめて動かすときは python -m unittest discover -s tests/python -v。
 """
 
 import sys
@@ -12,27 +12,32 @@ import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-SLOW_PARTS = {"content": "test_content", "validate": "test_validate"}
+DONE_BY_VALIDATOR = "test_validate.RealContentTest.test_real_content_is_valid"
+
+
+def flatten(suite):
+    for item in suite:
+        if isinstance(item, unittest.TestSuite):
+            yield from flatten(item)
+        else:
+            yield item
 
 
 def main() -> int:
     # Windows の CI では標準出力が UTF-8 とは限らず、日本語の表示で止まることがある
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8", errors="replace")
-    if len(sys.argv) != 2 or sys.argv[1] not in (*SLOW_PARTS, "rest"):
+    if sys.argv[1:] != ["after-validate"]:
         print(__doc__)
         return 2
-    sys.path.insert(0, str(HERE))
-    modules = sorted(path.stem for path in HERE.glob("test_*.py"))
-    missing = set(SLOW_PARTS.values()) - set(modules)
-    if missing:
-        print(f"テストファイルが見つかりません: {sorted(missing)}")
+    found = list(flatten(unittest.defaultTestLoader.discover(str(HERE))))
+    chosen = [test for test in found if test.id() != DONE_BY_VALIDATOR]
+    # 名前が変わるなどして、除くはずの1件が見つからないときは止める
+    if len(found) - len(chosen) != 1:
+        print(f"除くテストが1件に決まりません: {DONE_BY_VALIDATOR}")
         return 2
-    part = sys.argv[1]
-    slow = set(SLOW_PARTS.values())
-    chosen = [SLOW_PARTS[part]] if part in SLOW_PARTS else [name for name in modules if name not in slow]
-    print("動かすテスト:", ", ".join(chosen))
-    suite = unittest.defaultTestLoader.loadTestsFromNames(chosen)
+    print(f"見つけた {len(found)} 件のうち {len(chosen)} 件を動かします（残り1件は validate_content.py で確認）")
+    suite = unittest.TestSuite(chosen)
     return 0 if unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful() else 1
 
 
