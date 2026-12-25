@@ -4,10 +4,12 @@
 # - main に push したとき（と手動実行したとき）だけ、Releases の「latest」を新しいものに置き換える。
 #
 # 配布する zip の中身：
-#   GameCreator.exe   ゲーム本体（Godot。教材以外のデータは exe の中）
-#   runners/          コードの実行ランナー
-#   content/          教材データ
-#   python/           Windows 用の embeddable Python（プレイヤーの PC に Python がなくても動く）
+#   GameCreator.exe           ゲーム本体（Godot。教材以外のデータは exe の中）
+#   runners/                  コードの実行ランナー
+#   content/                  教材データ
+#   python/                   Windows 用の embeddable Python（プレイヤーの PC に Python がなくても動く）
+#   README_Windows.txt        Windows 向け起動・トラブル案内
+#   THIRD_PARTY_LICENSES.txt  Godot / Python の公式ライセンス・著作権原文（ビルド時に生成）
 
 name: Release
 
@@ -91,20 +93,79 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $ver = "${{ steps.py.outputs.python-version }}"
-          Write-Host "Python $ver (embeddable) を同梱します"
+          $godotVer = "${{ env.GODOT_VERSION }}"
+          Write-Host "Python $ver (embeddable) と Godot $godotVer のライセンス原文を同梱します"
           $dist = "dist/GameCreator"
           New-Item -ItemType Directory -Force $dist | Out-Null
           Copy-Item build/GameCreator.exe $dist/
           Copy-Item -Recurse runners $dist/runners
           Copy-Item -Recurse content $dist/content
+          if (-not (Test-Path "README_Windows.txt")) { throw "README_Windows.txt が見つかりません" }
+          Copy-Item README_Windows.txt "$dist/README_Windows.txt"
           Get-ChildItem $dist -Recurse -Directory -Filter __pycache__ | Remove-Item -Recurse -Force
+
           $url = "https://www.python.org/ftp/python/$ver/python-$ver-embed-amd64.zip"
           Invoke-WebRequest -Uri $url -OutFile python-embed.zip
           Expand-Archive python-embed.zip -DestinationPath $dist/python
-          if (-not (Test-Path "$dist/python/python.exe")) { throw "python.exe がありません" }
+          foreach ($reqFile in @("python.exe", "python313.dll", "python313.zip", "LICENSE.txt")) {
+            $p = Join-Path "$dist/python" $reqFile
+            if (-not (Test-Path $p) -or (Get-Item $p).Length -eq 0) {
+              throw "同梱 Python に必要なファイルがありません: $reqFile"
+            }
+          }
+
+          # Godot 公式リポジトリの該当版タグから LICENSE.txt と COPYRIGHT.txt の原文を取得する（記憶で書かない）
+          $godotLicensePath = Join-Path $env:RUNNER_TEMP "godot_LICENSE.txt"
+          $godotCopyrightPath = Join-Path $env:RUNNER_TEMP "godot_COPYRIGHT.txt"
+          $godotTagBase = "https://raw.githubusercontent.com/godotengine/godot/refs/tags/$godotVer"
+          Invoke-WebRequest -Uri "$godotTagBase/LICENSE.txt" -OutFile $godotLicensePath
+          Invoke-WebRequest -Uri "$godotTagBase/COPYRIGHT.txt" -OutFile $godotCopyrightPath
+          if (-not (Test-Path $godotLicensePath) -or (Get-Item $godotLicensePath).Length -lt 100) {
+            throw "Godot の公式 LICENSE.txt を取得できませんでした（tag: $godotVer）"
+          }
+          if (-not (Test-Path $godotCopyrightPath) -or (Get-Item $godotCopyrightPath).Length -lt 100) {
+            throw "Godot の公式 COPYRIGHT.txt を取得できませんでした（tag: $godotVer）"
+          }
+
+          $godotLicense = Get-Content -Raw -Encoding utf8 $godotLicensePath
+          $godotCopyright = Get-Content -Raw -Encoding utf8 $godotCopyrightPath
+          $pythonLicense = Get-Content -Raw -Encoding utf8 "$dist/python/LICENSE.txt"
+          if ([string]::IsNullOrWhiteSpace($godotLicense) -or [string]::IsNullOrWhiteSpace($godotCopyright) -or [string]::IsNullOrWhiteSpace($pythonLicense)) {
+            throw "ライセンス原文のいずれかが空です"
+          }
+
+          $nl = "`n"
+          $combined = @(
+            "Game Creator — Third-Party Licenses",
+            "================================================================================",
+            "本ファイルはビルド時に公式配布元の原文ファイルをそのままコピーして生成しています。",
+            "  - Godot Engine ($godotVer): $godotTagBase/LICENSE.txt, COPYRIGHT.txt",
+            "  - Python ($ver embeddable): python-$ver-embed-amd64.zip / LICENSE.txt",
+            "",
+            "================================================================================",
+            "1. Godot Engine ($godotVer) — LICENSE.txt",
+            "================================================================================",
+            $godotLicense.TrimEnd(),
+            "",
+            "================================================================================",
+            "2. Godot Engine ($godotVer) — COPYRIGHT.txt",
+            "================================================================================",
+            $godotCopyright.TrimEnd(),
+            "",
+            "================================================================================",
+            "3. Python ($ver, Windows embeddable package) — LICENSE.txt",
+            "================================================================================",
+            $pythonLicense.TrimEnd(),
+            ""
+          ) -join $nl
+          $thirdPartyOut = "$dist/THIRD_PARTY_LICENSES.txt"
+          [IO.File]::WriteAllText($thirdPartyOut, $combined, [Text.UTF8Encoding]::new($false))
+          if (-not (Test-Path $thirdPartyOut) -or (Get-Item $thirdPartyOut).Length -lt 1000) {
+            throw "THIRD_PARTY_LICENSES.txt の生成に失敗しました"
+          }
           Get-ChildItem $dist
 
-      - name: 同梱した Python でランナーを動かす
+      - name: 同梱した Python でランナー（単発・常駐）を動かす
         working-directory: dist/GameCreator
         run: |
           $ErrorActionPreference = "Stop"
@@ -124,6 +185,44 @@ jobs:
           $res2 | ConvertTo-Json -Depth 5
           if ($res2.ok -or $res2.error.kind -ne "sandbox") { throw "ファイルの制限が効いていません" }
 
+          # 常駐ランナー（--session）で init -> tick -> quit が動くこと
+          $sessionScript = @'
+          import json, subprocess, sys
+          proc = subprocess.Popen(
+              [sys.executable, "-I", "-X", "utf8", "runners/python/runner.py", "--session"],
+              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+          )
+          try:
+              def send(obj):
+                  proc.stdin.write((json.dumps(obj, ensure_ascii=True) + "\n").encode("utf-8"))
+                  proc.stdin.flush()
+                  line = proc.stdout.readline()
+                  if not line:
+                      err = proc.stderr.read().decode("utf-8", errors="replace")
+                      raise RuntimeError(f"session closed early: {err}")
+                  return json.loads(line.decode("utf-8"))
+              init_res = send({"protocol": 1, "op": "init", "code": "def update(state):\n    return 'right'\n", "init_timeout": 5.0, "tick_timeout": 1.0})
+              assert init_res.get("ok") is True, f"init failed: {init_res}"
+              state = {"width": 20, "height": 15, "tick": 0, "score": 0, "direction": "right", "head": [10, 7], "body": [[10, 7], [9, 7]], "target": [14, 7], "obstacles": [], "input": None}
+              tick_res = send({"protocol": 1, "op": "tick", "seq": 0, "state": state})
+              assert tick_res.get("ok") is True and tick_res.get("action") == "right", f"tick failed: {tick_res}"
+              quit_res = send({"protocol": 1, "op": "quit"})
+              assert quit_res.get("ok") is True, f"quit failed: {quit_res}"
+              rc = proc.wait(timeout=10)
+              assert rc == 0, f"nonzero exit: {rc}"
+              print("session runner ok")
+          finally:
+              if proc.poll() is None:
+                  proc.kill()
+          '@
+          & python/python.exe -X utf8 -c $sessionScript
+          if ($LASTEXITCODE -ne 0) { throw "常駐ランナーの確認が失敗しました" }
+
+      - name: 同梱した Python で教材を検証する
+        run: |
+          & dist/GameCreator/python/python.exe -X utf8 tools/validate/validate_content.py --content dist/GameCreator/content
+          if ($LASTEXITCODE -ne 0) { throw "教材の検証が失敗しました" }
+
       - name: 同梱した Python でランナーと教材のテストを通す
         run: |
           & dist/GameCreator/python/python.exe -X utf8 -m unittest discover -s tests/python -v
@@ -137,7 +236,68 @@ jobs:
           Get-Content $log
           if ($p.ExitCode -ne 0) { throw "終了コード $($p.ExitCode)" }
           if (Select-String -Path $log -Pattern "SCRIPT ERROR|Parse Error" -Quiet) { throw "スクリプトのエラーがあります" }
-          if (Select-String -Path $log -Pattern "content フォルダが見つかりません|RunnerNotFound" -Quiet) { throw "教材かランナーが見つかりません" }
+          if (Select-String -Path $log -Pattern "content フォルダが見つかりません|RunnerNotFound|起動の準備ができませんでした" -Quiet) { throw "教材かランナーが見つかりません" }
+
+      - name: 日本語と空白を含むフォルダで動作確認する
+        run: |
+          $ErrorActionPreference = "Stop"
+          $jpRoot = Join-Path $env:RUNNER_TEMP "ゲーム テスト"
+          $jpDist = Join-Path $jpRoot "GameCreator"
+          if (Test-Path $jpRoot) { Remove-Item -Recurse -Force $jpRoot }
+          New-Item -ItemType Directory -Force $jpRoot | Out-Null
+          Copy-Item -Recurse "dist/GameCreator" $jpDist
+          $jpSessionScript = @'
+          import json, subprocess, sys
+          proc = subprocess.Popen(
+              [sys.executable, "-I", "-X", "utf8", "runners/python/runner.py", "--session"],
+              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+          )
+          try:
+              def send(obj):
+                  proc.stdin.write((json.dumps(obj, ensure_ascii=True) + "\n").encode("utf-8"))
+                  proc.stdin.flush()
+                  line = proc.stdout.readline()
+                  if not line:
+                      err = proc.stderr.read().decode("utf-8", errors="replace")
+                      raise RuntimeError(f"session closed early: {err}")
+                  return json.loads(line.decode("utf-8"))
+              init_res = send({"protocol": 1, "op": "init", "code": "def update(state):\n    return 'up'\n", "init_timeout": 5.0, "tick_timeout": 1.0})
+              assert init_res.get("ok") is True, f"init failed: {init_res}"
+              state = {"width": 20, "height": 15, "tick": 0, "score": 0, "direction": "right", "head": [10, 7], "body": [[10, 7], [9, 7]], "target": [14, 7], "obstacles": [], "input": None}
+              tick_res = send({"protocol": 1, "op": "tick", "seq": 0, "state": state})
+              assert tick_res.get("ok") is True and tick_res.get("action") == "up", f"tick failed: {tick_res}"
+              quit_res = send({"protocol": 1, "op": "quit"})
+              assert quit_res.get("ok") is True, f"quit failed: {quit_res}"
+              rc = proc.wait(timeout=10)
+              assert rc == 0, f"nonzero exit: {rc}"
+              print("jp path session runner ok")
+          finally:
+              if proc.poll() is None:
+                  proc.kill()
+          '@
+          try {
+            Push-Location $jpDist
+            $req = @{ protocol = 1; code = "print('日本語パスOK', 2 + 3)"; timeout = 10 } | ConvertTo-Json -Compress
+            $reqPath = Join-Path $jpRoot "依頼 テスト.json"
+            $resPath = Join-Path $jpRoot "結果 テスト.json"
+            [IO.File]::WriteAllText($reqPath, $req, [Text.UTF8Encoding]::new($false))
+            & python/python.exe -I -X utf8 runners/python/runner.py --request-file $reqPath --response-file $resPath
+            $res = Get-Content -Raw -Encoding utf8 $resPath | ConvertFrom-Json
+            if (-not $res.ok -or $res.stdout -notmatch "日本語パスOK 5") { throw "日本語・空白パスでの単発ランナーに失敗しました" }
+
+            & python/python.exe -X utf8 -c $jpSessionScript
+            if ($LASTEXITCODE -ne 0) { throw "日本語・空白パスでの常駐ランナーに失敗しました" }
+
+            $log = Join-Path $jpRoot "godot 日本語.log"
+            $p = Start-Process -FilePath ./GameCreator.exe -ArgumentList "--headless", "--quit-after", "120", "--log-file", $log -PassThru -Wait
+            Get-Content $log
+            if ($p.ExitCode -ne 0) { throw "日本語・空白パスでの起動終了コード $($p.ExitCode)" }
+            if (Select-String -Path $log -Pattern "SCRIPT ERROR|Parse Error" -Quiet) { throw "日本語・空白パスでスクリプトエラーがあります" }
+            if (Select-String -Path $log -Pattern "content フォルダが見つかりません|RunnerNotFound|起動の準備ができませんでした" -Quiet) { throw "日本語・空白パスで教材かランナーが見つかりません" }
+          } finally {
+            Pop-Location
+            if (Test-Path $jpRoot) { Remove-Item -Recurse -Force $jpRoot }
+          }
 
       - name: zip にまとめる
         run: |

@@ -20,6 +20,16 @@ var _default_seed: int = 42
 var _default_tick_ms: int = 180
 var _min_tick_ms: int = 60
 var _max_tick_ms: int = 600
+var _reduce_motion: bool = false
+var _ui_scale: float = 1.0
+var _seed_caption: Label = null
+var _speed_caption: Label = null
+
+
+func _ready() -> void:
+	if canvas != null:
+		canvas.focus_mode = Control.FOCUS_ALL
+		_apply_canvas_reduce_motion()
 
 
 func setup(p_game: SnakeGame, genre_config: Dictionary) -> void:
@@ -68,13 +78,16 @@ func _build_ui() -> void:
 	canvas.set_game(game)
 	canvas.gui_input.connect(_on_canvas_gui_input)
 	canvas_frame.add_child(canvas)
+	canvas.focus_mode = Control.FOCUS_ALL
+	_apply_canvas_reduce_motion()
 
 	# シード・速度バー
 	var ctrl_bar := HBoxContainer.new()
 	ctrl_bar.add_theme_constant_override("separation", 6)
 	add_child(ctrl_bar)
 
-	ctrl_bar.add_child(_make_label("シード:", SFTheme.MUTED))
+	_seed_caption = _make_label("シード:", SFTheme.MUTED)
+	ctrl_bar.add_child(_seed_caption)
 	seed_spin = SpinBox.new()
 	seed_spin.min_value = 0
 	seed_spin.max_value = 999999
@@ -84,7 +97,8 @@ func _build_ui() -> void:
 	seed_spin.value_changed.connect(_on_seed_value_changed)
 	ctrl_bar.add_child(seed_spin)
 
-	ctrl_bar.add_child(_make_label("間隔:", SFTheme.MUTED))
+	_speed_caption = _make_label("間隔:", SFTheme.MUTED)
+	ctrl_bar.add_child(_speed_caption)
 	speed_slider = HSlider.new()
 	speed_slider.min_value = _min_tick_ms
 	speed_slider.max_value = _max_tick_ms
@@ -98,10 +112,11 @@ func _build_ui() -> void:
 	speed_label.custom_minimum_size = Vector2(54, 0)
 	ctrl_bar.add_child(speed_label)
 
-	hint_label = _make_label("盤面クリック後、矢印キーまたは WASD で方向入力できます", SFTheme.MUTED)
-	hint_label.add_theme_font_size_override("font_size", 12)
+	hint_label = _make_label("盤面クリック（または Alt+G）後、矢印キー／WASD で方向入力できます", SFTheme.MUTED)
+	hint_label.add_theme_font_size_override("font_size", SFTheme.scaled_size(13, _ui_scale))
 	hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(hint_label)
+	apply_ui_scale(_ui_scale)
 
 
 func get_seed_value() -> int:
@@ -120,7 +135,31 @@ func set_controls_locked(locked: bool) -> void:
 		seed_spin.editable = not locked
 
 
-func refresh(error_overlay: String = "") -> void:
+func apply_reduce_motion(enabled: bool) -> void:
+	_reduce_motion = enabled
+	_apply_canvas_reduce_motion()
+
+
+func _apply_canvas_reduce_motion() -> void:
+	if canvas == null:
+		return
+	for prop: Dictionary in canvas.get_property_list():
+		if str(prop.get("name", "")) == "reduce_motion":
+			canvas.set("reduce_motion", _reduce_motion)
+			break
+
+
+func apply_ui_scale(ui_scale: float) -> void:
+	_ui_scale = clampf(ui_scale, 0.9, 1.4)
+	var body_sz: int = SFTheme.scaled_size(14, _ui_scale)
+	for lbl: Label in [score_label, tick_label, state_label, speed_label, _seed_caption, _speed_caption]:
+		if lbl != null:
+			lbl.add_theme_font_size_override("font_size", body_sz)
+	if hint_label != null:
+		hint_label.add_theme_font_size_override("font_size", SFTheme.scaled_size(13, _ui_scale))
+
+
+func refresh(error_overlay: String = "", is_paused: bool = false) -> void:
 	if game == null:
 		return
 	if score_label != null:
@@ -128,23 +167,27 @@ func refresh(error_overlay: String = "") -> void:
 	if tick_label != null:
 		tick_label.text = "ティック: %d" % game.tick
 	if state_label != null:
-		var status_text: String = "待機中"
+		var status_text: String = "○ 待機中"
 		var status_color: Color = SFTheme.MUTED
 		match game.status:
 			"running":
-				status_text = "実行中"
-				status_color = SFTheme.SUCCESS
+				if is_paused:
+					status_text = "⏸ 一時停止"
+					status_color = SFTheme.WARN
+				else:
+					status_text = "▶ 実行中"
+					status_color = SFTheme.SUCCESS
 			"clear":
-				status_text = "クリア！"
+				status_text = "★ クリア！"
 				status_color = SFTheme.SUCCESS
 			"gameover":
-				status_text = "終了（%s）" % game.end_reason_label()
+				status_text = "■ 終了（%s）" % game.end_reason_label()
 				status_color = SFTheme.WARN
 			"stopped":
-				status_text = "停止"
+				status_text = "■ 停止"
 				status_color = SFTheme.MUTED
 			"error":
-				status_text = "エラーで停止"
+				status_text = "▲ エラーで停止"
 				status_color = SFTheme.ERROR
 		state_label.text = status_text
 		state_label.add_theme_color_override("font_color", status_color)

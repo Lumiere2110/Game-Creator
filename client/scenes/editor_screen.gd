@@ -19,6 +19,7 @@ signal error_resolved(error_name: String)
 signal game_started(response: Dictionary)
 signal game_tick_processed(response: Dictionary)
 signal game_stopped(reason: String)
+signal code_font_size_changed(new_size: int)
 
 const ERROR_LINE_COLOR := Color(1.0, 0.36, 0.48, 0.22)
 ## この文字数以上の単語を打つと補完の候補を出す。
@@ -67,6 +68,13 @@ var task_status_label: Label = null
 var quiz_status_label: Label = null
 var clear_status_label: Label = null
 var progress_notice_label: Label = null
+var sample_confirm_dialog: Control = null
+var sample_confirm_button: Button = null
+var sample_cancel_button: Button = null
+
+var ui_scale: float = 1.0
+var code_font_size: int = SettingsStore.DEFAULT_CODE_FONT_SIZE
+var reduce_motion: bool = false
 
 var is_running := false
 var is_dirty := false
@@ -92,8 +100,11 @@ var _practice_counts: Dictionary = {}
 
 var _content_db: ContentDB = null
 var _content_root: Control = null
-var _toolbar: HBoxContainer = null
+var _toolbar: Control = null
 var _lesson_panel: Control = null
+var _title_label: Label = null
+var _initial_starter_code: String = ""
+var _pending_sample_code: String = ""
 var _bg_locked: bool = false
 var _saved_focus_controls: Array[Control] = []
 var _saved_focus_modes: Array[Control.FocusMode] = []
@@ -178,17 +189,42 @@ func _ready() -> void:
 	else:
 		starter = str(config.get("starter_code", ""))
 	var code := store.load_code() if store.exists() else starter
+	_initial_starter_code = starter
 	editor.text = code
 	editor.clear_undo_history()
 	_saved_text = code  # 最初のコードも「変更なし」から始める
 	_refresh_dirty()
 	_update_caret_label()
+	apply_settings(ui_scale, code_font_size, reduce_motion)
 	if game_mode:
 		_update_game_buttons()
 	editor.grab_focus()
 
 
+## 表示設定（文字倍率・コード文字サイズ・動きを減らす）を画面へ反映する。
+func apply_settings(p_ui_scale: float, p_code_font_size: int, p_reduce_motion: bool) -> void:
+	ui_scale = clampf(p_ui_scale, 0.9, 1.4)
+	code_font_size = SettingsStore.sanitize_code_font_size(p_code_font_size)
+	reduce_motion = p_reduce_motion
+	if editor != null:
+		editor.add_theme_font_size_override("font_size", code_font_size)
+	if input_box != null:
+		input_box.add_theme_font_size_override("font_size", code_font_size)
+	if output_box != null:
+		output_box.add_theme_font_size_override("font_size", code_font_size)
+	if _title_label != null:
+		_title_label.add_theme_font_size_override("font_size", SFTheme.scaled_size(22, ui_scale))
+	if game_panel != null:
+		game_panel.apply_reduce_motion(reduce_motion)
+		game_panel.apply_ui_scale(ui_scale)
+	if practice_panel != null:
+		practice_panel.apply_font_sizes(ui_scale, code_font_size)
+	if quiz_panel != null:
+		quiz_panel.apply_font_sizes(ui_scale, code_font_size)
+
+
 func _exit_tree() -> void:
+	_close_sample_confirm_dialog()
 	if game_session != null:
 		stop_game(false, true)
 	if _thread != null:
@@ -225,21 +261,68 @@ func _process(delta: float) -> void:
 
 
 func _shortcut_input(event: InputEvent) -> void:
-	if practice_panel != null or quiz_panel != null:
-		return
 	var key := event as InputEventKey
 	if key == null or not key.pressed or key.echo:
 		return
 	var ctrl := key.is_command_or_control_pressed()
-	if key.keycode == KEY_F5 or (ctrl and key.keycode in [KEY_ENTER, KEY_KP_ENTER]):
+	if sample_confirm_dialog != null:
+		if key.keycode == KEY_ESCAPE:
+			cancel_load_sample()
+			_mark_input_handled()
+		elif key.keycode == KEY_F5 or (ctrl and key.keycode == KEY_S):
+			_mark_input_handled()
+		return
+	if practice_panel != null or quiz_panel != null:
+		return
+	if key.keycode == KEY_F5 and key.shift_pressed:
+		if game_mode and is_running and not _is_one_shot_running:
+			stop_game(true, false)
+			_mark_input_handled()
+	elif key.keycode == KEY_F5 or (ctrl and key.keycode in [KEY_ENTER, KEY_KP_ENTER]):
 		if game_mode:
 			start_game()
 		else:
 			run_code()
-		get_viewport().set_input_as_handled()
+		_mark_input_handled()
+	elif key.keycode == KEY_F6:
+		if game_mode and is_running and not _is_one_shot_running:
+			toggle_pause_game()
+			_mark_input_handled()
+	elif key.alt_pressed and not ctrl and key.keycode == KEY_G:
+		if game_mode and game_panel != null and game_panel.canvas != null and game_panel.canvas.is_inside_tree():
+			game_panel.canvas.grab_focus()
+			_mark_input_handled()
 	elif ctrl and key.keycode == KEY_S:
 		save_code()
-		get_viewport().set_input_as_handled()
+		_mark_input_handled()
+	elif ctrl and key.keycode in [KEY_PLUS, KEY_EQUAL, KEY_KP_ADD]:
+		_adjust_code_font_size(code_font_size + 2)
+		_mark_input_handled()
+	elif ctrl and key.keycode in [KEY_MINUS, KEY_KP_SUBTRACT]:
+		_adjust_code_font_size(code_font_size - 2)
+		_mark_input_handled()
+	elif ctrl and key.keycode in [KEY_0, KEY_KP_0]:
+		_adjust_code_font_size(SettingsStore.DEFAULT_CODE_FONT_SIZE)
+		_mark_input_handled()
+	elif key.keycode == KEY_ESCAPE and not ctrl and not key.alt_pressed and not key.shift_pressed:
+		_on_back_pressed()
+		_mark_input_handled()
+
+
+func _adjust_code_font_size(target_size: int) -> void:
+	var clamped: int = SettingsStore.sanitize_code_font_size(target_size)
+	if clamped == code_font_size:
+		return
+	apply_settings(ui_scale, clamped, reduce_motion)
+	code_font_size_changed.emit(clamped)
+
+
+func _mark_input_handled() -> void:
+	if not is_inside_tree():
+		return
+	var vp: Viewport = get_viewport()
+	if vp != null:
+		vp.set_input_as_handled()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -352,14 +435,18 @@ func show_result(result: Dictionary) -> void:
 	var error: Variant = result.get("error")
 	if error is Dictionary:
 		show_error(error)
-		status_label.text = "エラーで止まりました"
+		var err_dict: Dictionary = error
+		if err_dict.get("line") != null:
+			status_label.text = "▲ %d 行目でエラーが起きました" % int(err_dict.get("line"))
+		else:
+			status_label.text = "▲ エラーで止まりました"
 	else:
 		show_no_error()
 		var exit_code: Variant = result.get("exit_code")
 		if exit_code != null and str(exit_code) != "0":
-			status_label.text = "実行が終わりました（終了コード %s）" % str(exit_code)
+			status_label.text = "▲ 実行が終わりました（終了コード %s）" % str(exit_code)
 		else:
-			status_label.text = "実行が終わりました"
+			status_label.text = "✓ 実行が終わりました"
 
 
 func show_grade_result(result: Dictionary) -> void:
@@ -501,7 +588,7 @@ func _render_error() -> void:
 	error_view.clear()
 	var lines := RunnerClient.describe_error(current_error)
 	error_view.push_color(SFTheme.ERROR)
-	error_view.add_text(lines[0])
+	error_view.add_text("▲ " + lines[0])
 	error_view.pop()
 	for i in range(1, lines.size()):
 		error_view.add_text("\n" + lines[i])
@@ -603,6 +690,7 @@ func open_practice() -> void:
 	practice_panel = PracticePanel.new()
 	var selected_item: Dictionary = items[count % items.size()]
 	practice_panel.setup(practice_offer, selected_item, build_highlighter(config))
+	practice_panel.apply_font_sizes(ui_scale, code_font_size)
 	practice_panel.closed.connect(_on_practice_closed)
 	add_child(practice_panel)
 	practice_offer = {}
@@ -643,6 +731,7 @@ func open_quiz(rng: RandomNumberGenerator = null) -> void:
 	var shuffle_q: bool = int(lesson_progress.get("quiz_attempts", 0)) > 0
 	quiz_panel = QuizPanel.new()
 	quiz_panel.setup(lesson, build_highlighter(config), task_ok, shuffle_q, rng)
+	quiz_panel.apply_font_sizes(ui_scale, code_font_size)
 	quiz_panel.session_completed.connect(_on_quiz_session_completed)
 	quiz_panel.quiz_finished.connect(_on_quiz_closed)
 	add_child(quiz_panel)
@@ -807,10 +896,10 @@ func start_game(start_paused: bool = false) -> void:
 	practice_button.disabled = true
 	output_box.text = ""
 	error_view.clear()
-	status_label.text = "ゲームを起動中…"
+	status_label.text = "▶ ゲームを起動中…"
 	if game_panel != null:
 		game_panel.set_controls_locked(true)
-		game_panel.refresh("")
+		game_panel.refresh("", is_game_paused)
 		if game_panel.canvas != null and game_panel.canvas.is_inside_tree():
 			game_panel.canvas.grab_focus()
 	_update_game_buttons()
@@ -838,7 +927,9 @@ func toggle_pause_game() -> void:
 		return
 	is_game_paused = not is_game_paused
 	_game_step_pending = false
-	status_label.text = "一時停止中（1ステップで進めます）" if is_game_paused else "ゲーム実行中…"
+	status_label.text = "⏸ 一時停止中（1ステップで進めます）" if is_game_paused else "▶ ゲーム実行中…"
+	if game_panel != null:
+		game_panel.refresh("", is_game_paused)
 	if not is_game_paused and game_panel != null and game_panel.canvas != null and game_panel.canvas.is_inside_tree():
 		game_panel.canvas.grab_focus()
 	_update_game_buttons()
@@ -854,7 +945,9 @@ func step_game() -> void:
 	is_game_paused = true
 	_game_step_pending = true
 	if game_session.is_ready():
-		status_label.text = "一時停止中（1ステップで進めます）"
+		status_label.text = "⏸ 一時停止中（1ステップで進めます）"
+		if game_panel != null:
+			game_panel.refresh("", true)
 	_update_game_buttons()
 	if game_session.is_ready() and not game_session.is_in_flight() and not game.is_finished():
 		_game_step_pending = false
@@ -876,7 +969,7 @@ func stop_game(update_ui: bool = true, force_kill: bool = false) -> void:
 			game_panel.set_controls_locked(false)
 			game_panel.refresh("")
 		if was_running:
-			status_label.text = "ゲームを停止しました"
+			status_label.text = "■ ゲームを停止しました"
 		_update_game_buttons()
 		if not current_error.is_empty():
 			_render_error()
@@ -887,21 +980,120 @@ func stop_game(update_ui: bool = true, force_kill: bool = false) -> void:
 
 
 ## 見本コード（sample）をエディタへ読み込む。レッスン中はカンニング防止のため無効。
-func load_sample_code() -> void:
-	if not game_mode or has_lesson() or _is_one_shot_running or _content_db == null or practice_panel != null or quiz_panel != null:
+## 現在のコードが初期コードから変更されている場合は、上書き確認ダイアログを出す。
+func load_sample_code(force: bool = false) -> void:
+	if not game_mode or has_lesson() or _is_one_shot_running or _content_db == null or practice_panel != null or quiz_panel != null or sample_confirm_dialog != null:
 		return
 	var sample_code: String = _content_db.get_genre_template(
 		str(genre.get("id", "")), str(language.get("id", "")), "sample"
 	)
 	if sample_code == "":
-		status_label.text = "見本コードが見つかりませんでした"
+		status_label.text = "▲ 見本コードが見つかりませんでした"
 		return
+	var current_text: String = editor.text
+	var needs_confirm: bool = (
+		not force
+		and current_text.strip_edges() != ""
+		and current_text != _initial_starter_code
+		and current_text != sample_code
+	)
+	if needs_confirm:
+		_open_sample_confirm_dialog(sample_code)
+		return
+	_apply_sample_code(sample_code)
+
+
+func confirm_load_sample() -> void:
+	var sample_code: String = _pending_sample_code
+	_close_sample_confirm_dialog()
+	if sample_code != "":
+		_apply_sample_code(sample_code)
+	if is_inside_tree() and editor != null:
+		editor.grab_focus()
+
+
+func cancel_load_sample() -> void:
+	_close_sample_confirm_dialog()
+	if is_inside_tree() and editor != null:
+		editor.grab_focus()
+
+
+func _apply_sample_code(sample_code: String) -> void:
 	if is_running:
 		stop_game(true, false)
 	editor.text = sample_code
 	_refresh_dirty()
 	clear_error_line()
-	status_label.text = "見本コードを読み込みました（「ゲーム開始」で動かせます）"
+	status_label.text = "✓ 見本コードを読み込みました（「ゲーム開始」で動かせます）"
+
+
+func _open_sample_confirm_dialog(sample_code: String) -> void:
+	_pending_sample_code = sample_code
+	_set_background_locked(true)
+	var overlay := Control.new()
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	var shade := ColorRect.new()
+	shade.color = Color(0.0, 0.0, 0.0, 0.65)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.add_child(shade)
+
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.add_child(center)
+
+	var panel := PanelContainer.new()
+	var vp: Viewport = get_viewport()
+	var panel_w: float = clampf(vp.get_visible_rect().size.x - 48.0, 320.0, 520.0) if vp != null and vp.get_visible_rect().size.x > 0.0 else 520.0
+	panel.custom_minimum_size = Vector2(panel_w, 0.0)
+	panel.add_theme_stylebox_override("panel", SFTheme.box(Color(SFTheme.PANEL, 0.96), SFTheme.WARN, 2))
+	center.add_child(panel)
+
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 14)
+	panel.add_child(col)
+
+	var heading := Label.new()
+	heading.text = "▲ 見本コードで上書きしますか？"
+	heading.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	heading.add_theme_font_size_override("font_size", SFTheme.scaled_size(20, ui_scale))
+	heading.add_theme_color_override("font_color", SFTheme.WARN)
+	col.add_child(heading)
+
+	var body := Label.new()
+	body.text = "いま書いているコードが、見本コードに置き換わります。\n元に戻せないため、必要なら先にコピーしておいてください。"
+	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.add_theme_color_override("font_color", SFTheme.TEXT)
+	col.add_child(body)
+
+	var btn_row := HFlowContainer.new()
+	btn_row.add_theme_constant_override("h_separation", 12)
+	btn_row.add_theme_constant_override("v_separation", 8)
+	col.add_child(btn_row)
+
+	sample_confirm_button = _button("上書きして読み込む", confirm_load_sample)
+	sample_confirm_button.custom_minimum_size = Vector2(180, 42)
+	btn_row.add_child(sample_confirm_button)
+
+	sample_cancel_button = _button("キャンセル", cancel_load_sample)
+	sample_cancel_button.custom_minimum_size = Vector2(160, 42)
+	btn_row.add_child(sample_cancel_button)
+
+	sample_confirm_dialog = overlay
+	add_child(overlay)
+	if is_inside_tree():
+		sample_cancel_button.grab_focus()
+
+
+func _close_sample_confirm_dialog() -> void:
+	_pending_sample_code = ""
+	if sample_confirm_dialog != null:
+		sample_confirm_dialog.queue_free()
+		sample_confirm_dialog = null
+	sample_confirm_button = null
+	sample_cancel_button = null
+	if practice_panel == null and quiz_panel == null:
+		_set_background_locked(false)
 
 
 func _send_next_tick() -> bool:
@@ -942,7 +1134,7 @@ func _on_game_session_started(response: Dictionary) -> void:
 			game_panel.set_controls_locked(false)
 			game_panel.refresh("エラーで停止（起動時）")
 		show_error(err_dict)
-		status_label.text = "ゲームの起動でエラーが起きました"
+		status_label.text = "▲ ゲームの起動でエラーが起きました"
 		_update_game_buttons()
 		game_started.emit(response)
 		run_finished.emit(response)
@@ -950,9 +1142,9 @@ func _on_game_session_started(response: Dictionary) -> void:
 
 	if game != null:
 		game.status = "running"
-	status_label.text = "一時停止中（1ステップで進めます）" if is_game_paused else "ゲーム実行中…"
+	status_label.text = "⏸ 一時停止中（1ステップで進めます）" if is_game_paused else "▶ ゲーム実行中…"
 	if game_panel != null:
-		game_panel.refresh("")
+		game_panel.refresh("", is_game_paused)
 	_update_game_buttons()
 	game_started.emit(response)
 	if not is_game_paused:
@@ -993,7 +1185,7 @@ func _on_game_tick_received(response: Dictionary) -> void:
 			game_panel.set_controls_locked(false)
 			game_panel.refresh("エラーで停止（%d ティック目）" % failed_tick)
 		show_error(err_dict)
-		status_label.text = "エラーで止まりました（%d ティック目）" % failed_tick
+		status_label.text = "▲ エラーで止まりました（%d ティック目）" % failed_tick
 		_update_game_buttons()
 		game_tick_processed.emit(response)
 		run_finished.emit(response)
@@ -1009,7 +1201,7 @@ func _on_game_tick_received(response: Dictionary) -> void:
 	_tick_seq += 1
 	_tick_accum_msec = 0.0
 	if game_panel != null:
-		game_panel.refresh("")
+		game_panel.refresh("", is_game_paused)
 	game_tick_processed.emit(response)
 
 	if game != null and game.is_finished():
@@ -1048,9 +1240,9 @@ func _finish_game_normal() -> void:
 		game_panel.refresh("")
 	if game != null:
 		if game.status == "clear":
-			status_label.text = "クリア！ スコア %d（%d ティック）" % [game.score, game.tick]
+			status_label.text = "★ クリア！ スコア %d（%d ティック）" % [game.score, game.tick]
 		else:
-			status_label.text = "ゲーム終了（%s）スコア %d（%d ティック）" % [
+			status_label.text = "■ ゲーム終了（%s）スコア %d（%d ティック）" % [
 				game.end_reason_label(), game.score, game.tick
 			]
 	_update_game_buttons()
@@ -1121,7 +1313,7 @@ func save_code() -> bool:
 
 func _refresh_dirty() -> void:
 	is_dirty = editor.text != _saved_text
-	save_label.text = "未保存" if is_dirty else "保存済み"
+	save_label.text = "● 未保存" if is_dirty else "✓ 保存済み"
 	save_label.add_theme_color_override("font_color", SFTheme.WARN if is_dirty else SFTheme.MUTED)
 
 
@@ -1200,19 +1392,22 @@ func _build_ui() -> void:
 	root.add_theme_constant_override("separation", 10)
 	margin.add_child(root)
 
-	var bar := HBoxContainer.new()
+	var bar := HFlowContainer.new()
 	_toolbar = bar
-	bar.add_theme_constant_override("separation", 6 if (game_mode and has_lesson()) else 10)
+	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar.add_theme_constant_override("h_separation", 6 if (game_mode and has_lesson()) else 8)
+	bar.add_theme_constant_override("v_separation", 6)
 	root.add_child(bar)
 	var title := Label.new()
+	_title_label = title
 	if game_mode:
 		title.text = "%s × %s（ゲーム）" % [language.get("name", ""), genre.get("name", "")]
 	else:
 		title.text = "%s × %s" % [language.get("name", ""), genre.get("name", "")]
-	title.add_theme_font_size_override("font_size", 22)
+	title.add_theme_font_size_override("font_size", SFTheme.scaled_size(22, ui_scale))
 	title.add_theme_color_override("font_color", SFTheme.ACCENT)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	title.custom_minimum_size = Vector2(0, 40)
+	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	bar.add_child(title)
 	if game_mode:
 		run_button = _button("ゲーム開始（F5）", func() -> void: start_game(false))
@@ -1323,7 +1518,12 @@ func _build_ui() -> void:
 	var status_bar := HBoxContainer.new()
 	status_bar.add_theme_constant_override("separation", 16)
 	root.add_child(status_bar)
-	status_label = _caption("F5 で実行・Ctrl+S で保存・Ctrl+Space で補完")
+	var status_hint: String = (
+		"F5: 開始・F6: 一時停止・Shift+F5: 停止・Ctrl+S: 保存・F1: 操作一覧"
+		if game_mode
+		else "F5: 実行・Ctrl+S: 保存・Ctrl+Space: 補完・F1: 操作一覧"
+	)
+	status_label = _caption(status_hint)
 	status_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	status_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	status_bar.add_child(status_label)
@@ -1560,6 +1760,7 @@ func _set_background_locked(locked: bool) -> void:
 
 
 func _on_back_pressed() -> void:
+	_close_sample_confirm_dialog()
 	if game_session != null:
 		stop_game(false, true)
 	if is_dirty:
