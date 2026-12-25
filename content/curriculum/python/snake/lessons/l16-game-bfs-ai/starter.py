@@ -30,7 +30,7 @@ def is_safe(pos, state):
 
 
 def explore(start, state):
-    """start から行けるマスと、そこまでの手数を辞書で返す。"""
+    # start から行けるマスと、そこまでの手数を辞書で返す。
     distances = {start: 0}
     # BFS で distances を広げよう
     return distances

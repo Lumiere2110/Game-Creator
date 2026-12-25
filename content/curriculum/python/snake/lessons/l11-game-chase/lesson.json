@@ -20,17 +20,19 @@
     "tests": [
       {"name": "まっすぐ右にある目標を追う", "call": "update", "args": "{'width': 20, 'height': 15, 'tick': 0, 'score': 0, 'direction': 'right', 'head': (5, 7), 'body': [(5, 7), (4, 7), (3, 7)], 'target': (9, 7), 'obstacles': [], 'input': None}", "expect": "'right'"},
       {"name": "左上にある目標（上でも左でも正解）", "call": "update", "args": "{'width': 20, 'height': 15, 'tick': 0, 'score': 0, 'direction': 'up', 'head': (8, 6), 'body': [(8, 6), (8, 7), (8, 8)], 'target': (5, 3), 'obstacles': [], 'input': None}", "expect_in": "('up', 'left')"},
-      {"name": "背後の目標へは折り返して向かう", "call": "update", "args": "{'width': 20, 'height': 15, 'tick': 0, 'score': 0, 'direction': 'right', 'head': (10, 7), 'body': [(10, 7), (9, 7), (8, 7)], 'target': (5, 7), 'obstacles': [], 'input': None}", "expect_in": "('up', 'down')"},
+      {"name": "背後の目標でも逆走しない", "call": "update", "args": "{'width': 20, 'height': 15, 'tick': 0, 'score': 0, 'direction': 'right', 'head': (10, 7), 'body': [(10, 7), (9, 7), (8, 7)], 'target': (5, 7), 'obstacles': [], 'input': None}", "expect_in": "('up', 'down', 'right')"},
+      {"name": "長さ1なら真後ろへも進める", "call": "update", "args": "{'width': 20, 'height': 15, 'tick': 0, 'score': 0, 'direction': 'right', 'head': (10, 7), 'body': [(10, 7)], 'target': (5, 7), 'obstacles': [], 'input': None}", "expect": "'left'"},
       {"name": "右端で壁に出ない", "call": "update", "args": "{'width': 20, 'height': 15, 'tick': 0, 'score': 0, 'direction': 'right', 'head': (19, 7), 'body': [(19, 7), (18, 7), (17, 7)], 'target': (5, 7), 'obstacles': [], 'input': None}", "expect_in": "('up', 'down')"},
       {"name": "上端で壁に出ない", "call": "update", "args": "{'width': 20, 'height': 15, 'tick': 0, 'score': 0, 'direction': 'up', 'head': (7, 0), 'body': [(7, 0), (7, 1), (7, 2)], 'target': (7, 9), 'obstacles': [], 'input': None}", "expect_in": "('left', 'right')"},
       {"name": "盤面の目標を3つ取る", "sim": {"ticks": 80, "targets": [[14, 4], [6, 10], [3, 3]], "require": {"min_targets": 3}}},
       {"name": "大きさの違う盤面で目標を3つ取る", "hidden": true, "sim": {"ticks": 80, "board": {"width": 12, "height": 9, "initial_head": [5, 4]}, "targets": [[11, 0], [0, 8], [9, 3]], "require": {"min_targets": 3}}}
     ],
     "wrong_solutions": [
-      {"file": "wrong_manual_only.py", "why": "いまの向きを返すだけでは、目標の方へ曲がれない", "fails": ["背後の目標へは折り返して向かう", "右端で壁に出ない", "上端で壁に出ない", "盤面の目標を3つ取る", "大きさの違う盤面で目標を3つ取る"]},
-      {"file": "wrong_allow_reverse.py", "why": "逆走を除いていないと、背後の目標に対して真逆の向きを返してしまう", "fails": ["背後の目標へは折り返して向かう", "右端で壁に出ない", "上端で壁に出ない"]},
-      {"file": "wrong_away.py", "why": "比べる向きが逆だと、目標から最も遠ざかる向きを選んでしまう", "fails": ["まっすぐ右にある目標を追う", "左上にある目標（上でも左でも正解）", "盤面の目標を3つ取る", "大きさの違う盤面で目標を3つ取る"]},
-      {"file": "wrong_no_wall_check.py", "why": "盤面の外かどうかを調べないと、上端でさらに上へ出てしまう", "fails": ["上端で壁に出ない"]}
+      {"file": "wrong_manual_only.py", "why": "いまの向きを返すだけでは、目標の方へ曲がれない", "fails": ["長さ1なら真後ろへも進める", "右端で壁に出ない", "上端で壁に出ない", "盤面の目標を3つ取る", "大きさの違う盤面で目標を3つ取る"]},
+      {"file": "wrong_allow_reverse.py", "why": "逆走を除いていないと、背後の目標に対して真逆の向きを返してしまう", "fails": ["背後の目標でも逆走しない", "右端で壁に出ない", "上端で壁に出ない"]},
+      {"file": "wrong_away.py", "why": "比べる向きが逆だと、目標から最も遠ざかる向きを選んでしまう", "fails": ["まっすぐ右にある目標を追う", "左上にある目標（上でも左でも正解）", "長さ1なら真後ろへも進める", "盤面の目標を3つ取る", "大きさの違う盤面で目標を3つ取る"]},
+      {"file": "wrong_no_wall_check.py", "why": "盤面の外かどうかを調べないと、上端でさらに上へ出てしまう", "fails": ["上端で壁に出ない"]},
+      {"file": "wrong_forbid_len1.py", "why": "体の長さが1のときまで真後ろを除いている", "fails": ["長さ1なら真後ろへも進める"]}
     ]
   },
   "quiz": [

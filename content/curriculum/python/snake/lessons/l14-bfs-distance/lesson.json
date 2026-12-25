@@ -5,9 +5,9 @@
   "review": {"status": "unreviewed"},
   "sections": [
     {"type": "text", "body": "マンハッタン距離は、壁を回り込むときの本当の手数とは違います。本当の最短の手数を知るには、出発点から「1手で行けるマス」「2手で行けるマス」…と、近い順に広げて調べます。これを幅優先探索（BFS）といいます。"},
-    {"type": "text", "body": "近い順に調べるために、キューというデータ構造を使います。キューは、先に入れたものを先に取り出す入れ物です。Python では collections の deque を使い、append() で後ろに入れ、popleft() で前から取り出します。リストの pop(0) でも同じ動きになりますが、後ろの要素をすべてずらすので、長いリストでは遅くなります。"},
+    {"type": "text", "body": "近い順に調べるために、キューというデータ構造を使います。キューは、先に入れたものを先に取り出す入れ物です。Python に最初から付いている collections という部品集（モジュール）の deque を使います。from collections import deque と書くと、この中の deque を使えるようになります。append() で後ろに入れ、popleft() で前から取り出します。リストの pop(0) でも同じ動きになりますが、後ろの要素をすべてずらすので、長いリストでは遅くなります。"},
     {"type": "code", "code": "from collections import deque\n\nqueue = deque([\"A\", \"B\"])\nqueue.append(\"C\")\nprint(queue.popleft())\nprint(queue.popleft())\nprint(len(queue))\n", "output": "A\nB\n1\n"},
-    {"type": "text", "body": "BFS の手順は次のとおりです。\n1. 出発点をキューに入れ、「もう見つけたマス」の集合 visited にも入れる\n2. キューの前から1つ取り出す。目的地ならその手数が答え\n3. 隣のマスのうち、入れて、まだ visited にないものを visited に足し、手数を1増やしてキューの後ろに入れる\n4. キューが空になるまで 2 と 3 をくり返す。空になっても見つからなければ、たどり着けない"},
+    {"type": "text", "body": "BFS の手順は次のとおりです。\n1. 出発点をキューに入れ、「もう見つけたマス」の集合 visited にも入れる\n2. キューの前から1つ取り出す。目的地ならその手数が答え\n3. 隣のマスのうち、入れて、まだ visited にないものを visited に足し、手数を1増やしてキューの後ろに入れる\n4. キューが空になるまで 2 と 3 をくり返す。空になっても見つからなければ、たどり着けない\n\nキューも、中身があるあいだは条件として True、空になると False と同じ扱いです。while queue: と書けば、空になるまでくり返せます。"},
     {"type": "code", "code": "from collections import deque\n\n# 0 から始めて、右へ1か2ずつ進める道。5 までの最短の手数を調べる\nqueue = deque([(0, 0)])\nvisited = {0}\nwhile queue:\n    pos, distance = queue.popleft()\n    if pos == 5:\n        print(distance)\n        break\n    for nxt in [pos + 1, pos + 2]:\n        if nxt <= 5 and nxt not in visited:\n            visited.add(nxt)\n            queue.append((nxt, distance + 1))\n", "output": "3\n"},
     {"type": "text", "body": "visited に足すのは、キューから取り出すときではなく、キューに入れるときです。取り出すときに足すと、同じマスが何度もキューに入ってしまいます。visited をまったく使わないと、同じマスを行ったり来たりし続け、たどり着けないときに終わらなくなります。"},
     {"type": "text", "body": "popleft() の代わりに pop() を使うと、最後に入れたものから調べる「深さ優先探索」になります。行けるかどうかは分かりますが、最初に見つけた道が最短とは限りません。"}

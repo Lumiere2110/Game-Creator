@@ -1162,6 +1162,8 @@ def _make_check_runner(checks: list):
     for check in checks:
         args_text = check.get("args", "").strip()
         args = literal(f"({args_text},)", "args") if args_text else ()
+        # 書き換えを調べるときは、比べるための別のコピーを先に作っておく
+        original_args = literal(f"({args_text},)", "args") if args_text and check.get("keep_args") else None
         if "expect_in" in check:
             raw_candidates = literal(check["expect_in"], "expect_in")
             if type(raw_candidates) not in (tuple, list, set, frozenset) or not raw_candidates:
@@ -1175,10 +1177,10 @@ def _make_check_runner(checks: list):
             init_text = check.get("init_args", "").strip()
             init_args = literal(f"({init_text},)", "init_args") if init_text else ()
             parsed.append(("class", check["class"], init_args, check["method"], args,
-                           match_mode, expected, make_cap(), make_cap()))
+                           match_mode, expected, original_args, make_cap(), make_cap()))
         else:
             parsed.append(("func", check["call"], (), None, args,
-                           match_mode, expected, make_cap(), make_cap()))
+                           match_mode, expected, original_args, make_cap(), make_cap()))
 
     _callable = callable
     _isinstance = isinstance
@@ -1196,7 +1198,7 @@ def _make_check_runner(checks: list):
     def run_checks_bound(namespace: dict) -> list:
         results = []
         for (kind, target_name, init_args, method_name, args,
-             match_mode, expected, (out, read_out), (err, read_err)) in parsed:
+             match_mode, expected, original_args, (out, read_out), (err, read_err)) in parsed:
             call_label = f"{target_name}.{method_name}" if kind == "class" else target_name
             entry = {"call": call_label, "passed": False, "actual": None,
                      "stdout": "", "stderr": "", "truncated": False, "error": None}
@@ -1239,6 +1241,12 @@ def _make_check_runner(checks: list):
                     entry["passed"] = matched
                 else:
                     entry["passed"] = _values_equal(actual, expected)
+                if original_args is not None and not _values_equal(args, original_args):
+                    entry["passed"] = False
+                    entry["error"] = {"kind": "grading", "name": "ArgumentChanged",
+                                      "message": "引数で受け取ったデータが、呼び出しの後で変わっています。"
+                                                 "元のデータは書き換えず、新しく作ったものを return してください。",
+                                      "file": _filename, "line": None, "column": None, "traceback": []}
             except _BaseException as exc:  # プレイヤーの関数・メソッドのエラーも採点の結果として返す
                 entry["error"] = _describe_error(exc)
             finally:
