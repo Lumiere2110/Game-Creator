@@ -44,6 +44,14 @@ class FakeWorker {
   }
 }
 
+// Godot の JSON.stringify と同じく、数をすべて小数で書く（300 → 300.0）
+function godotJson(value) {
+  if (typeof value === "number") return Number.isInteger(value) ? value.toFixed(1) : String(value);
+  if (Array.isArray(value)) return `[${value.map(godotJson)}]`;
+  if (value && typeof value === "object") return `{${Object.entries(value).map(([key, one]) => JSON.stringify(key) + ":" + godotJson(one))}}`;
+  return JSON.stringify(value);
+}
+
 function openRunner() {
   const window = {};
   const fetch = async (name) => ({ ok: true, text: async () => fs.readFileSync(path.join(root, name.slice("py/".length)), "utf8") });
@@ -117,7 +125,7 @@ async function main() {
     const runner = openRunner();
     if (index === 0 && !process.argv[3]) await sessions(runner);
     for (let job = jobs.shift(); job; job = jobs.shift()) {
-      job[1](JSON.parse(await new Promise((resolve) => runner.run(JSON.stringify(job[0]), resolve))));
+      job[1](JSON.parse(await new Promise((resolve) => runner.run(godotJson(job[0]), resolve))));
     }
   }));
   console.log(`${total} 件中 ${failed} 件が違う（盤面を使う採点 ${sims} 回、起動 ${boots} 回、途中で止めた実行 ${killed} 回）`);

@@ -1121,7 +1121,7 @@ func _test_describe_case_extended() -> void:
 	print("[盤面を使う採点を、画面と同じ道で依頼する]")
 	var sim_db := ContentDB.new()
 	sim_db.load_catalog()
-	for one: Array in [["snake", "l11-game-chase"], ["scout", "s01-terrain-cost"]]:
+	for one: Array in [["snake", "l11-game-chase"], ["snake", "l20-game-final"]]:
 		var sim_lesson: Dictionary = sim_db.get_lesson("python", str(one[0]), str(one[1]))
 		var sim_task: Dictionary = sim_lesson.get("task", {})
 		var solution_path: String = sim_db.root_dir.path_join(

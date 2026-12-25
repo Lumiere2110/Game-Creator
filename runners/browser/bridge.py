@@ -26,6 +26,12 @@ def _handle(request: dict, run_code, grade_sim) -> dict:
         runner.run_code, grader._grade_sim_case = originals
 
 
+def _load(request_text: str) -> dict:
+    import runner
+
+    return runner.load_request(request_text)
+
+
 def plan(request_text: str) -> str:
     """依頼を処理するのに必要な実行の一覧を返す。テストどうしは独立なので、空の結果を渡して最後まで進めてよい。"""
     calls = []
@@ -41,7 +47,7 @@ def plan(request_text: str) -> str:
         _sims.append({"code": code, "case": case, "options": options, "steps": None, "entry": None})
         return {"passed": False}
 
-    _handle(json.loads(request_text), record, record_sim)
+    _handle(_load(request_text), record, record_sim)
     return json.dumps({"calls": calls}, ensure_ascii=False)
 
 
@@ -82,7 +88,7 @@ def finish(request_text: str, results_text: str) -> str:
             return runner._failure(runner._error("crash", "RunnerCrash", result["crashed"]))
         return {**result, "protocol": runner.PROTOCOL}
 
-    return json.dumps(_handle(json.loads(request_text), replay, lambda *_args, **_kwargs: next(entries)),
+    return json.dumps(_handle(_load(request_text), replay, lambda *_args, **_kwargs: next(entries)),
                       ensure_ascii=False)
 
 
@@ -99,7 +105,7 @@ def session_plan(options_text: str) -> str:
     """セッションの制限時間（runner.py と同じ範囲に収めたもの）と、プレイヤーの側へ最初に送る依頼を返す。"""
     import runner
 
-    options = json.loads(options_text)
+    options = _load(options_text)
     if len(options["code"]) > runner.SESSION_MAX_CODE_CHARS:
         return json.dumps({"failure": runner._init_failure(runner._error(
             "limit", "InputLimit", f"コードが長すぎます（{runner.SESSION_MAX_CODE_CHARS} 文字まで）。"))}, ensure_ascii=False)
@@ -117,7 +123,7 @@ def session_failure(options_text: str, op: str, seq: int, reason: str, detail: s
     if reason == "crash":
         error = runner._error("crash", "RunnerCrash", detail)
     else:
-        error = runner._error("limit", "Timeout", _session(json.loads(options_text)).timeout_message(reason))
+        error = runner._error("limit", "Timeout", _session(_load(options_text)).timeout_message(reason))
     failed = runner._init_failure(error) if op == "init" else runner._tick_failure(seq, error)
     return json.dumps(failed, ensure_ascii=False)
 
