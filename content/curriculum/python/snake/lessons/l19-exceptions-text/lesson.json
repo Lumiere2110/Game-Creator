@@ -1,0 +1,78 @@
+{
+  "id": "l19-exceptions-text",
+  "title": "例外処理で、おかしな入力に備える",
+  "concepts": ["try / except", "ValueError", "split() / strip() / lower()", "f文字列", "例外を捕まえる範囲"],
+  "review": {"status": "unreviewed"},
+  "sections": [
+    {"type": "text", "body": "障害物の配置などを文字で書いて読み込めるようにすると、ステージを自由に作れます。ただし、人が書いた文字には間違いがつきものです。ここでは、文字列を座標に変え、おかしな入力でも止まらない関数を作ります。"},
+    {"type": "text", "body": "文字列には便利なメソッドがあります。split(\",\") はカンマで分けたリストを、strip() は前後の空白を取り除いた文字列を、lower() は小文字にした文字列を返します。文字列は書き換えられない値なので、どれも元の文字列は変えず、新しい値を返します。"},
+    {"type": "code", "code": "text = \" UP \"\nprint(text.strip().lower())\nprint(text == \" UP \")\nprint(\"3, 4\".split(\",\"))\nprint(\"3\".split(\",\"))\n", "output": "up\nTrue\n['3', ' 4']\n['3']\n"},
+    {"type": "text", "body": "文字列の中に値を埋め込むには f文字列を使います。f\"...\" と書き、{} の中に変数や式を書きます。"},
+    {"type": "code", "code": "x, y = (3, 4)\nprint(f\"座標は ({x}, {y})、合計は {x + y}\")\n", "output": "座標は (3, 4)、合計は 7\n"},
+    {"type": "text", "body": "int() は整数として読めない文字列を渡すと ValueError になります。エラーが起きるかもしれない処理は try: に、起きたときの処理は except エラー名: に書きます。try の中でエラーが起きると、残りを飛ばして except へ移ります。int() は前後の空白を無視しますが、\"3.5\" のような小数の文字列は読めません。"},
+    {"type": "code", "code": "def to_int(text):\n    try:\n        return int(text)\n    except ValueError:\n        return None\n\nprint(to_int(\" 12 \"))\nprint(to_int(\"3.5\"))\nprint(to_int(\"abc\"))\n", "output": "12\nNone\nNone\n"},
+    {"type": "text", "body": "except の後には、起きると分かっているエラーの名前を書きます。名前を書かない except: は、つづり間違いによる NameError のような自分のミスまで隠してしまい、原因を探しにくくします。try の中に入れる処理も、できるだけ短くしましょう。"},
+    {"type": "text", "body": "備え方は2通りあります。要素の数や範囲のように簡単に調べられることは、if で先に確かめます。「整数として読めるか」のように、やってみるのが一番確実なことは try / except が向いています。"}
+  ],
+  "task": {
+    "prompt": "関数 parse_coord(text, width, height) を完成させよう。\"3,4\" のような文字列を読み、座標のタプル (x, y) にして return します。\n\n次のどれかに当てはまるときは None を返します。\n- カンマで分けたとき、ちょうど2つにならない\n- 整数として読めない\n- 盤面の外（0 <= x < width、0 <= y < height を満たさない）\n\n\" 5 , 2 \" のように空白が入っていても読めるようにします。",
+    "starter": "starter.py",
+    "solution": "solution.py",
+    "tests": [
+      {"name": "ふつうの座標", "call": "parse_coord", "args": "'3,4', 10, 8", "expect": "(3, 4)"},
+      {"name": "空白の入った座標", "call": "parse_coord", "args": "'  5 , 2  ', 10, 8", "expect": "(5, 2)"},
+      {"name": "数ではない文字", "call": "parse_coord", "args": "'three,4', 10, 8", "expect": "None"},
+      {"name": "小数の文字列", "call": "parse_coord", "args": "'3.5,2', 10, 8", "expect": "None"},
+      {"name": "数が1つだけ", "call": "parse_coord", "args": "'3', 10, 8", "expect": "None"},
+      {"name": "数が3つ", "call": "parse_coord", "args": "'1,2,3', 10, 8", "expect": "None"},
+      {"name": "盤面の外（大きすぎる）", "call": "parse_coord", "args": "'10,2', 10, 8", "expect": "None"},
+      {"name": "盤面の外（負の数）", "call": "parse_coord", "args": "'-1,2', 10, 8", "expect": "None"},
+      {"name": "空の文字列", "call": "parse_coord", "args": "'', 10, 8", "expect": "None"},
+      {"name": "端のマス", "call": "parse_coord", "args": "'9,7', 10, 8", "expect": "(9, 7)", "hidden": true}
+    ],
+    "wrong_solutions": [
+      {"file": "wrong_no_try.py", "why": "整数として読めない文字列で ValueError になり、そこで止まる", "fails": ["数ではない文字", "小数の文字列"]},
+      {"file": "wrong_no_bounds.py", "why": "盤面の外かどうかを確かめていない", "fails": ["盤面の外（大きすぎる）", "盤面の外（負の数）"]},
+      {"file": "wrong_no_len_check.py", "why": "分けた数を確かめないと、1つのときは IndexError、3つのときは余りを見逃す", "fails": ["数が1つだけ", "数が3つ"]},
+      {"file": "wrong_return_list.py", "why": "タプルではなくリストを返している", "fails": ["ふつうの座標", "空白の入った座標", "端のマス"]}
+    ]
+  },
+  "quiz": [
+    {
+      "id": "q1-output",
+      "type": "predict_output",
+      "question": "このプログラムの実行結果は？",
+      "code": "try:\n    print(\"A\")\n    n = int(\"x\")\n    print(\"B\")\nexcept ValueError:\n    print(\"C\")\nprint(\"D\")\n",
+      "answer": "A\nC\nD\n",
+      "explanation": "int(\"x\") で ValueError が起きるので、B は飛ばされて except の C へ進みます。その後は普通に続き、D が出ます。"
+    },
+    {
+      "id": "q2-fill",
+      "type": "fill_blank",
+      "question": "整数として読めないときに 0 を返したい。空欄に入るエラー名は？",
+      "code": "def to_int(text):\n    try:\n        return int(text)\n    except ___:\n        return 0\n\nprint(to_int(\"abc\"))\n",
+      "blank": "___",
+      "choices": ["ValueError", "KeyError", "IndexError", "ZeroDivisionError"],
+      "answer": 0,
+      "expect_output": "0\n",
+      "explanation": "int(\"abc\") で起きるのは ValueError です。違う名前を書くと捕まえられず、プログラムが止まります。"
+    },
+    {
+      "id": "q3-choice",
+      "type": "choice",
+      "question": "text = \"a,b,c\" のとき、len(text.split(\",\")) は？",
+      "choices": ["3", "2", "5", "1"],
+      "answer": 0,
+      "verify_code": "text = \"a,b,c\"\nprint(len(text.split(\",\")))\n",
+      "explanation": "カンマ2つで区切られて、[\"a\", \"b\", \"c\"] の3つに分かれます。"
+    },
+    {
+      "id": "q4-reason",
+      "type": "choice",
+      "question": "except: のようにエラー名を書かない書き方を避けるのはなぜ？",
+      "choices": ["つづり間違いなど、自分のミスによるエラーまで隠れてしまうから", "Python では文法エラーになるから", "try の中が2回実行されるから", "ValueError だけを捕まえられないから"],
+      "answer": 0,
+      "explanation": "エラー名を書かないと、NameError などもすべて捕まえてしまい、間違いに気づけません。起きると分かっている名前だけを書きましょう。"
+    }
+  ]
+}

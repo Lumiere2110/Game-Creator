@@ -1,0 +1,60 @@
+{
+  "id": "l15-bfs-space",
+  "title": "行ける広さを数えて行き止まりを見抜く",
+  "concepts": ["BFS の応用", "行けるマスの数", "行き止まりの見分け方"],
+  "review": {"status": "unreviewed"},
+  "sections": [
+    {"type": "text", "body": "BFS は、最短の手数だけでなく「そこから行けるマスがいくつあるか」を調べるのにも使えます。目的地を決めずに、広げられるだけ広げて、見つけたマスを数えます。お絵かきソフトで囲まれた範囲を塗りつぶすのと同じ考え方です。"},
+    {"type": "code", "code": "from collections import deque\n\n# 3 は通れない。1 から左右に進んで行けるマスを集める\nqueue = deque([1])\nvisited = {1}\nwhile queue:\n    pos = queue.popleft()\n    for nxt in [pos - 1, pos + 1]:\n        if 0 <= nxt < 6 and nxt != 3 and nxt not in visited:\n            visited.add(nxt)\n            queue.append(nxt)\nprint(len(visited))\nprint(sorted(visited))\n", "output": "3\n[0, 1, 2]\n"},
+    {"type": "text", "body": "sorted() は、中身を小さい順に並べた新しいリストを返します。集合には順番がないので、中身を確かめるときに便利です。"},
+    {"type": "text", "body": "ゲームでは、行けるマスの数が体の長さより少ない場所へ入ると、体が入りきらずに身動きが取れなくなるおそれがあります。体が進むと後ろのマスは空いていくので、必ず詰むとは限りませんが、「体の長さより広い方を選ぶ」はよい目安になります。"},
+    {"type": "text", "body": "visited には出発点も入れてあるので、len(visited) は出発点を含めた数になります。visited に足すのを取り出すときまで遅らせると、同じマスが2回以上キューに入り、数を数える変数を使っていると多く数えてしまいます。"}
+  ],
+  "task": {
+    "prompt": "関数 count_reachable(start, width, height, blocked) を完成させよう。start から上下左右に進んで行けるマスの数を、start も含めて整数で return します。\n\n- blocked（座標タプルのリスト）のマスと盤面の外には入れない\n- start が blocked に含まれているか、盤面の外なら 0 を返す",
+    "starter": "starter.py",
+    "solution": "solution.py",
+    "tests": [
+      {"name": "何もない盤面は全部のマス", "call": "count_reachable", "args": "(1, 2), 4, 3, []", "expect": "12"},
+      {"name": "仕切りの左の狭い部屋", "call": "count_reachable", "args": "(0, 0), 6, 4, [(2, 0), (2, 1), (2, 2), (2, 3)]", "expect": "8"},
+      {"name": "仕切りの右の広い部屋", "call": "count_reachable", "args": "(3, 1), 6, 4, [(2, 0), (2, 1), (2, 2), (2, 3)]", "expect": "12"},
+      {"name": "1マスだけの行き止まり", "call": "count_reachable", "args": "(0, 0), 5, 4, [(1, 0), (0, 1)]", "expect": "1"},
+      {"name": "出発点が blocked なら 0", "call": "count_reachable", "args": "(2, 1), 5, 4, [(2, 1)]", "expect": "0"},
+      {"name": "出発点が盤面の外なら 0", "call": "count_reachable", "args": "(5, 1), 5, 4, []", "expect": "0"},
+      {"name": "すき間が1マスあれば全部つながる", "call": "count_reachable", "args": "(0, 0), 6, 4, [(2, 0), (2, 1), (2, 3)]", "expect": "21", "hidden": true}
+    ],
+    "wrong_solutions": [
+      {"file": "wrong_exclude_start.py", "why": "出発点を数え忘れて1少なくなる", "fails": ["何もない盤面は全部のマス", "仕切りの左の狭い部屋", "仕切りの右の広い部屋", "1マスだけの行き止まり", "すき間が1マスあれば全部つながる"]},
+      {"file": "wrong_only_neighbors.py", "why": "隣のマスをキューに入れていないので、1手で行けるマスまでしか数えない", "fails": ["何もない盤面は全部のマス", "仕切りの左の狭い部屋", "仕切りの右の広い部屋", "すき間が1マスあれば全部つながる"]},
+      {"file": "wrong_late_visited.py", "why": "取り出すときに visited へ足すと、同じマスを何度も数えてしまう", "fails": ["何もない盤面は全部のマス", "仕切りの左の狭い部屋", "仕切りの右の広い部屋", "すき間が1マスあれば全部つながる"]},
+      {"file": "wrong_ignore_start.py", "why": "出発点に入れるかどうかを確かめていない", "fails": ["出発点が blocked なら 0", "出発点が盤面の外なら 0"]}
+    ]
+  },
+  "quiz": [
+    {
+      "id": "q1-output",
+      "type": "predict_output",
+      "question": "このプログラムの実行結果は？",
+      "code": "visited = {(0, 0)}\nfor pos in [(0, 1), (0, 0), (1, 1), (0, 1)]:\n    if pos not in visited:\n        visited.add(pos)\nprint(len(visited))\n",
+      "answer": "3\n",
+      "explanation": "(0, 0) は最初から入っていて、(0, 1) は1回目だけ足されます。集合は (0, 0)、(0, 1)、(1, 1) の3つです。"
+    },
+    {
+      "id": "q2-choice",
+      "type": "choice",
+      "question": "幅 5・高さ 3 の盤面で、x が 1 の縦1列（3マス）がすべて障害物です。(3, 1) から行けるマスは出発点を含めていくつ？",
+      "choices": ["9", "12", "3", "8"],
+      "answer": 0,
+      "verify_code": "from collections import deque\nblocked = {(1, 0), (1, 1), (1, 2)}\nqueue = deque([(3, 1)])\nvisited = {(3, 1)}\nwhile queue:\n    x, y = queue.popleft()\n    for nxt in [(x, y - 1), (x, y + 1), (x - 1, y), (x + 1, y)]:\n        if 0 <= nxt[0] < 5 and 0 <= nxt[1] < 3 and nxt not in blocked and nxt not in visited:\n            visited.add(nxt)\n            queue.append(nxt)\nprint(len(visited))\n",
+      "explanation": "壁の右側は x が 2、3、4 の3列で、高さが 3 なので 3 × 3 = 9 マスです。左側の3マスには行けません。"
+    },
+    {
+      "id": "q3-reason",
+      "type": "choice",
+      "question": "体の長さが 12 のとき、上へ進むと行けるマスは 5、下へ進むと 60 です。目標は上の5マスの中にあります。行き止まりを避ける考え方に合うのは？",
+      "choices": ["下へ進む", "上へ進む", "どちらも同じ", "いまの向きのまま進む"],
+      "answer": 0,
+      "explanation": "5マスの場所には長さ 12 の体が入りきらず、出られなくなるおそれがあります。目標が近くても、まず広い方へ進む方が安全です。"
+    }
+  ]
+}

@@ -27,7 +27,7 @@
       {"name": "大きさの違う盤面で目標を5つ取る", "hidden": true, "sim": {"ticks": 200, "board": {"width": 12, "height": 10, "initial_head": [5, 5], "obstacles": [[3, 8], [10, 5], [6, 1]]}, "targets": [[1, 8], [10, 8], [10, 1], [2, 1], [2, 6]], "require": {"no_collision": true, "min_targets": 5}}}
     ],
     "wrong_solutions": [
-      {"file": "wrong_no_obstacles.py", "why": "障害物を調べていないので、正面の障害物へ進んでしまう", "fails": ["正面の障害物をよける", "障害物をよけて目標を5つ取る", "大きさの違う盤面で目標を5つ取る"]},
+      {"file": "wrong_no_obstacles.py", "why": "障害物を調べていないので、正面の障害物へ進んでしまう", "fails": ["正面の障害物をよける", "自分の体をよける", "尻尾が空くマスへは入れる", "障害物をよけて目標を5つ取る", "大きさの違う盤面で目標を5つ取る"]},
       {"file": "wrong_no_body.py", "why": "自分の体を調べていないので、体のあるマスへ進んでしまう", "fails": ["自分の体をよける"]},
       {"file": "wrong_ignore_tail.py", "why": "body 全体で調べると、空くはずの尻尾のマスを危険とみなしてしまう", "fails": ["尻尾が空くマスへは入れる"]},
       {"file": "wrong_empty_crash.py", "why": "候補が空のときに min() を呼ぶと ValueError になる", "fails": ["四方がふさがっても有効な向きを返す"]}

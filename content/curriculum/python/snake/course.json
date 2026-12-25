@@ -20,6 +20,16 @@
       "id": "u03-first-game",
       "title": "ゲーム実践：自分のコードで動かす",
       "lessons": ["l10-game-manual", "l11-game-chase", "l12-game-avoid"]
+    },
+    {
+      "id": "u04-algorithms",
+      "title": "アルゴリズム：探索で先を読む",
+      "lessons": ["l13-sets", "l14-bfs-distance", "l15-bfs-space", "l16-game-bfs-ai"]
+    },
+    {
+      "id": "u05-design",
+      "title": "設計とまとめ：完成版に仕上げる",
+      "lessons": ["l17-scope-purity", "l18-classes", "l19-exceptions-text", "l20-game-final"]
     }
   ]
 }
