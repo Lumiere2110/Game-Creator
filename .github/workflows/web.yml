@@ -52,6 +52,7 @@ jobs:
           fonts="https://github.com/google/fonts/raw/main/ofl"
           curl -fsSL -o client/web_fonts/ui.ttf "$fonts/notosansjp/NotoSansJP%5Bwght%5D.ttf"
           curl -fsSL -o client/web_fonts/code.ttf "$fonts/mplus1code/MPLUS1Code%5Bwght%5D.ttf"
+          curl -fsSL -o client/web_fonts/symbols.ttf "$fonts/notosanssymbols2/NotoSansSymbols2-Regular.ttf"
       - name: 書き出す
         run: |
           mkdir -p build/web
