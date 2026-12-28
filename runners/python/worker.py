@@ -716,8 +716,9 @@ class _BlockedFrame(ValueError):
 
 def _python_roots() -> tuple:
     if sys.platform == "emscripten":
-        # ブラウザ版（Pyodide）は sys.prefix が "/" なので、標準ライブラリのフォルダだけを読めるようにする。
-        roots = {os.path.normcase(os.path.realpath(os.path.dirname(os.__file__)))}
+        # ブラウザ版（Pyodide）は sys.prefix が "/" なので、標準ライブラリのある /lib だけを読めるようにする。
+        # 標準ライブラリは /lib/python3.13/ にも /lib/python313.zip にもなりうるので、その1つ上にする。
+        roots = {os.path.normcase(os.path.realpath(os.path.dirname(os.path.dirname(os.__file__))))}
         return tuple(root.rstrip("\\/") + os.sep for root in roots)
     roots = {os.path.normcase(os.path.realpath(p)) for p in (sys.base_prefix, sys.base_exec_prefix)}
     return tuple(root.rstrip("\\/") + os.sep for root in roots)
@@ -758,6 +759,19 @@ def _make_safe_import():
     return safe_import
 
 
+# ブラウザ版で sys.modules から外すモジュール。js などは監査フックを通らずにネットワークや画面に触れられ、
+# worker（このファイル）は常駐セッションの応答の送り先に届いてしまう。
+# 許可したモジュールが持つ sys（例：dataclasses.sys）から sys.modules を直接引けるので、import の禁止だけでは足りない。
+HOST_MODULE_PREFIXES = ("js", "pyodide", "_pyodide", "emscripten", "micropip", "worker")
+
+
+def _hide_host_modules() -> None:
+    for name in list(sys.modules):
+        top = name.split(".", 1)[0]
+        if top in HOST_MODULE_PREFIXES or top.startswith(("pyodide", "_pyodide")):
+            del sys.modules[name]
+
+
 def install_sandbox() -> None:
     """監査フックを入れる。一度入れると外せない。
 
@@ -769,6 +783,8 @@ def install_sandbox() -> None:
     # 許可モジュールが実行時に遅延 import する内部モジュールも先に読み込んでおく
     __import__("random").Random().seed("init")
     __import__("datetime").datetime.strptime("2026-01-01", "%Y-%m-%d")
+    if sys.platform == "emscripten":
+        _hide_host_modules()
 
     roots = _python_roots()
     allowed = ALLOWED_MODULES
@@ -1526,26 +1542,37 @@ def run_session_main() -> None:
 def web_session_begin(post_line):
     """ブラウザ版の常駐セッションを始める。post_line(文字列) は Worker から外へ1行送る関数。
 
-    返したジェネレーターに web_session_feed() で1行ずつ渡す。
+    1行ずつ渡す関数 feed(line) -> bool（セッションが終わったら False）を返す。
+    ジェネレーター本体は外に出さない（プレイヤーのコードから応答を偽造する手がかりを減らすため）。
     """
     sys.stdin = io.StringIO("")
     _decode = bytes.decode
+    _encode = str.encode
+    _StopIteration = StopIteration
 
     def write_bytes(raw: bytes) -> None:
         post_line(_decode(raw, "utf-8"))
 
     protocol = _session_protocol(write_bytes, lambda: None)
-    next(protocol)
-    return protocol
-
-
-def web_session_feed(protocol, line: str) -> bool:
-    """1行渡す。セッションが終わったら False。"""
+    _send = protocol.send
+    finished = False
     try:
-        protocol.send(line.encode("utf-8"))
-        return True
-    except StopIteration:
-        return False
+        next(protocol)
+    except _StopIteration:
+        finished = True
+
+    def feed(line: str) -> bool:
+        nonlocal finished
+        if finished:
+            return False
+        try:
+            _send(_encode(line, "utf-8"))
+            return True
+        except _StopIteration:
+            finished = True
+            return False
+
+    return feed
 
 
 def _session_protocol(write_bytes, flush_out):

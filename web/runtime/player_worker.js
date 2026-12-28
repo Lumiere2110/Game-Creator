@@ -8,8 +8,9 @@
 //   送る    ：{type:"line", text}（セッションの1行）、{type:"stderr", text}、{type:"crash", message}
 // 時間切れはメインスレッドがこの Worker ごと止める。1つの Worker は1回の実行（または1つのセッション）にだけ使う。
 
-let worker = null;
-let protocol = null;
+let webOneshot = null;
+let webSessionBegin = null;
+let feed = null;
 
 function crash(err) {
   postMessage({ type: "crash", message: String(err && err.message ? err.message : err) });
@@ -19,13 +20,18 @@ async function boot(m) {
   const { loadPyodide } = await import(m.pyodideBase + "pyodide.mjs");
   const py = await loadPyodide({
     indexURL: m.pyodideBase,
+    stdin: () => null, // sys.__stdin__ はすぐ終わり（パソコン版で記述子 0 を空にしているのと同じ）
     stdout: () => {}, // プレイヤーの print は worker.py が受け取る。ここへ来るのは sys.__stdout__ への直接の書き込みだけ
     stderr: (text) => postMessage({ type: "stderr", text }),
   });
   py.FS.mkdirTree("/gc");
   py.FS.writeFile("/gc/worker.py", m.workerSource);
   py.runPython('import sys\nsys.path.insert(0, "/gc")\nimport worker\nsys.path.remove("/gc")');
-  worker = py.pyimport("worker");
+  const worker = py.pyimport("worker");
+  // 関数は先に取っておく。サンドボックスを入れると worker は sys.modules から外れる（worker.py の _hide_host_modules）
+  webOneshot = worker.web_oneshot;
+  webSessionBegin = worker.web_session_begin;
+  worker.destroy();
   postMessage({ type: "loaded" });
 }
 
@@ -35,11 +41,15 @@ self.onmessage = async (ev) => {
     if (m.type === "boot") {
       await boot(m);
     } else if (m.type === "oneshot") {
-      postMessage({ type: "oneshot_done", text: worker.web_oneshot(m.payload) });
+      postMessage({ type: "oneshot_done", text: webOneshot(m.payload) });
     } else if (m.type === "session_begin") {
-      protocol = worker.web_session_begin((line) => postMessage({ type: "line", text: line.replace(/\n$/, "") }));
+      feed = webSessionBegin((line) => postMessage({ type: "line", text: line.replace(/\n$/, "") }));
     } else if (m.type === "session_line") {
-      if (!worker.web_session_feed(protocol, m.text + "\n")) postMessage({ type: "eof" });
+      if (!feed || !feed(m.text + "\n")) {
+        if (feed) feed.destroy();
+        feed = null;
+        postMessage({ type: "eof" });
+      }
     }
   } catch (err) {
     crash(err);

@@ -1,4 +1,4 @@
-"""ブラウザ版の入口（worker.web_oneshot / web_session_begin / web_session_feed と web_host）のテスト。
+"""ブラウザ版の入口（worker.web_oneshot / web_session_begin と web_host）のテスト。
 
 ブラウザ（Pyodide）そのものでの確認は CI の web-runner ジョブ（tools/web）で行う。
 ここでは同じ入口を CPython で動かし、パソコン版の main() / run_session_main() と同じ結果になることを確かめる。
@@ -32,10 +32,10 @@ sys.path.insert(0, sys.argv[1])
 import worker
 lines_in = json.loads(sys.stdin.read())
 out = []
-protocol = worker.web_session_begin(out.append)
+feed = worker.web_session_begin(out.append)
 alive = True
 for line in lines_in:
-    alive = worker.web_session_feed(protocol, line + "\n")
+    alive = feed(line + "\n")
     if not alive:
         break
 sys.stdout.write(json.dumps({"lines": out, "alive": alive}))

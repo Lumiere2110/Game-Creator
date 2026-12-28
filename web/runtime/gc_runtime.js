@@ -16,6 +16,10 @@ export const EXPECTED_PYTHON = [3, 13];
 
 const RUNNER_FILES = ["runner.py", "grader.py", "snake_sim.py", "limits.py", "syncrun.py", "web_host.py"];
 const GENRE_CONFIGS = ["snake"];
+// Worker が Pyodide を読み込むのを待つ上限。初めての読み込みは CDN から数十MB を取るので長めにする。
+const WORKER_BOOT_TIMEOUT_MS = 120_000;
+// 常駐セッションの stderr の上限（パソコン版の _SessionStderrDrain と同じ SESSION_MAX_LINE_BYTES）
+const SESSION_MAX_STDERR_BYTES = 512 * 1024;
 const encoder = new TextEncoder();
 
 function byteLength(text) {
@@ -32,7 +36,7 @@ export class GameCreatorRuntime {
   constructor({ assetBase = "./", pyodideBase = PYODIDE_BASE, spareWorkers = 2 } = {}) {
     this.assetBase = new URL(assetBase, document.baseURI).href;
     this.pyodideBase = pyodideBase;
-    this.spareCount = spareWorkers;
+    this.spareCount = Math.max(1, spareWorkers);
     this.spares = [];
     this.sessions = new Map();
     this.nextSessionId = 1;
@@ -70,7 +74,13 @@ export class GameCreatorRuntime {
     this.info = info;
     onProgress("実行の準備をしています");
     this._fillSpares();
-    await this.spares[0].loaded;
+    try {
+      await this.spares[0].loaded;
+    } catch (err) {
+      for (const handle of this.spares) this._kill(handle);
+      this.spares = [];
+      throw err;
+    }
     onProgress("準備ができました");
     return info;
   }
@@ -99,22 +109,28 @@ export class GameCreatorRuntime {
 
   _spawn() {
     const worker = new Worker(new URL("./player_worker.js", import.meta.url), { type: "module" });
-    const handle = { worker, stderr: "", stderrBytes: 0, onMessage: null, dead: false };
+    const handle = {
+      worker, stderr: "", stderrBytes: 0, maxStderrBytes: Infinity, onMessage: null, onStderrOverflow: null, dead: false,
+    };
     handle.loaded = new Promise((resolve, reject) => {
+      const fail = (message) => {
+        clearTimeout(timer);
+        this._kill(handle);
+        reject(new Error(message));
+      };
+      const timer = setTimeout(() => fail("実行環境（Python）の読み込みが制限時間内に終わりませんでした"),
+        WORKER_BOOT_TIMEOUT_MS);
       worker.onmessage = (ev) => {
         const m = ev.data;
         if (m.type === "loaded") {
+          clearTimeout(timer);
           worker.onmessage = (e) => this._dispatch(handle, e.data);
           resolve(handle);
         } else if (m.type === "crash") {
-          handle.dead = true;
-          reject(new Error(m.message));
+          fail(m.message);
         }
       };
-      worker.onerror = (e) => {
-        handle.dead = true;
-        reject(new Error(e.message || "Worker を起動できませんでした"));
-      };
+      worker.onerror = (e) => fail(e.message || "Worker を起動できませんでした");
     });
     handle.loaded.catch(() => {});
     worker.postMessage({ type: "boot", pyodideBase: this.pyodideBase, workerSource: this.workerSource });
@@ -122,9 +138,12 @@ export class GameCreatorRuntime {
   }
 
   _dispatch(handle, m) {
+    if (handle.dead) return;
     if (m.type === "stderr") {
       handle.stderrBytes += byteLength(m.text) + 1;
       handle.stderr = (handle.stderr + m.text + "\n").slice(-4096);
+      // パソコン版は stderr が上限を超えた時点でプロセスを止め、出力が多すぎる（OutputLimit）とする
+      if (handle.stderrBytes > handle.maxStderrBytes && handle.onStderrOverflow) handle.onStderrOverflow();
       return;
     }
     if (handle.onMessage) handle.onMessage(m);
@@ -136,27 +155,32 @@ export class GameCreatorRuntime {
   }
 
   async _take() {
-    for (;;) {
+    // 読み込みに続けて失敗するとき（CDN の障害など）は、予備の数 + 1 回で諦める（Worker を作り続けない）
+    let lastError = null;
+    for (let attempt = 0; attempt <= this.spareCount; attempt++) {
       this._fillSpares();
       const handle = this.spares.shift();
-      this._fillSpares();
       try {
         await handle.loaded;
-        handle.worker.onerror = (e) => {
-          handle.dead = true;
-          if (handle.onMessage) handle.onMessage({ type: "crash", message: e.message || "Worker が止まりました" });
-        };
-        return handle;
       } catch (err) {
-        if (this.spares.every((h) => h.dead)) throw err;
+        lastError = err;
+        continue;
       }
+      this._fillSpares();
+      handle.worker.onerror = (e) => {
+        const listener = handle.onMessage;
+        if (listener) listener({ type: "crash", message: e.message || "Worker が止まりました" });
+      };
+      return handle;
     }
+    throw lastError || new Error("実行環境（Python）を用意できませんでした");
   }
 
   _kill(handle) {
+    if (!handle.dead) handle.worker.terminate();
     handle.dead = true;
     handle.onMessage = null;
-    handle.worker.terminate();
+    handle.onStderrOverflow = null;
   }
 
   // ---- web_host.py から呼ばれる bridge ----
@@ -180,14 +204,22 @@ export class GameCreatorRuntime {
         this.sessions.delete(id);
         s.alive = false;
         this._kill(s.handle);
-        if (s.waiter) s.waiter(["eof", null]);
-        return [s.handle.stderrBytes > s.maxStderrBytes, s.handle.stderr.trim()];
+        const waiter = s.waiter;
+        s.waiter = null;
+        if (waiter) waiter(["eof", null]);
+        return [s.stderrOverflow, s.handle.stderr.trim()];
       },
     };
   }
 
   async _runOnce(payload, timeoutSec, maxBytes) {
-    const handle = await this._take();
+    let handle;
+    try {
+      handle = await this._take();
+    } catch (err) {
+      // パソコン版でプロセスを起動できなかったときと同じく、異常終了（RunnerCrash）として返す
+      return { timedOut: false, overflow: false, stdout: "", stderr: String(err && err.message ? err.message : err), returncode: null };
+    }
     return await new Promise((resolve) => {
       let done = false;
       const finish = (result) => {
@@ -199,6 +231,8 @@ export class GameCreatorRuntime {
       };
       const timer = setTimeout(() => finish({ timedOut: true, overflow: false, stdout: "", stderr: "", returncode: null }),
         timeoutSec * 1000);
+      handle.maxStderrBytes = maxBytes;
+      handle.onStderrOverflow = () => finish({ timedOut: false, overflow: true, stdout: "", stderr: "", returncode: null });
       handle.onMessage = (m) => {
         if (m.type === "oneshot_done") {
           const overflow = byteLength(m.text) > maxBytes || handle.stderrBytes > maxBytes;
@@ -219,20 +253,33 @@ export class GameCreatorRuntime {
       return { id: null, error: String(err && err.message ? err.message : err) };
     }
     const id = this.nextSessionId++;
-    const s = { handle, queue: [], waiter: null, alive: true, maxStderrBytes: 512 * 1024 };
+    const s = { handle, queue: [], waiter: null, alive: true, stderrOverflow: false };
+    const deliver = () => {
+      if (s.waiter && s.queue.length) {
+        const w = s.waiter;
+        s.waiter = null;
+        w(s.queue.shift());
+      }
+    };
+    handle.maxStderrBytes = SESSION_MAX_STDERR_BYTES;
+    handle.onStderrOverflow = () => {
+      // パソコン版はここでプロセスを止め、次の応答を待っていたところへ「終わり」が届く
+      s.stderrOverflow = true;
+      s.alive = false;
+      this._kill(handle);
+      s.queue.push(["eof", null]);
+      deliver();
+    };
     handle.onMessage = (m) => {
       if (m.type === "line") {
         s.queue.push(["line", m.text]);
       } else if (m.type === "eof" || m.type === "crash") {
         if (m.type === "crash") handle.stderr = (handle.stderr + m.message + "\n").slice(-4096);
         s.alive = false;
+        this._kill(handle);
         s.queue.push(["eof", null]);
       }
-      if (s.waiter && s.queue.length) {
-        const w = s.waiter;
-        s.waiter = null;
-        w(s.queue.shift());
-      }
+      deliver();
     };
     this.sessions.set(id, s);
     handle.worker.postMessage({ type: "session_begin" });
@@ -251,15 +298,17 @@ export class GameCreatorRuntime {
       return item;
     };
     if (s.queue.length) return check(s.queue.shift());
+    if (s.waiter) throw new Error("同じセッションで応答を2つ同時に待つことはできません");
     return await new Promise((resolve) => {
-      const timer = setTimeout(() => {
-        s.waiter = null;
-        resolve(null);
-      }, timeoutSec * 1000);
-      s.waiter = (item) => {
+      const waiter = (item) => {
         clearTimeout(timer);
         resolve(check(item));
       };
+      const timer = setTimeout(() => {
+        if (s.waiter === waiter) s.waiter = null;
+        resolve(null);
+      }, timeoutSec * 1000);
+      s.waiter = waiter;
     });
   }
 }

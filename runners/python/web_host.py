@@ -19,6 +19,7 @@ Web Worker を動かすのは JavaScript 側（web/runtime/gc_runtime.js）。se
 """
 
 import json
+import secrets
 import sys
 from pathlib import Path
 
@@ -62,6 +63,7 @@ class WebSessionTransport:
 
     def __init__(self, workdir=None) -> None:  # workdir はパソコン版だけのもの。受け取って使わない
         self._id = None
+        self._closed = False
         self.pid = None
 
     @property
@@ -72,9 +74,13 @@ class WebSessionTransport:
         return None
 
     async def start(self, memory_bytes: int, cpu_limit: float) -> str | None:
+        self._closed = False
         res = _py(await _bridge.sessionOpen())
         if res.get("error"):
             return f"実行環境（Web Worker）を起動できませんでした: {res['error']}"
+        if self._closed:  # 待っている間に閉じられた。Worker を残さない
+            _bridge.sessionClose(int(res["id"]))
+            return "セッションはすでに閉じられています。"
         self._id = int(res["id"])
         return None
 
@@ -95,11 +101,12 @@ class WebSessionTransport:
     def quit(self) -> None:
         if self.alive:
             try:
-                self.send({"op": "quit", "token": "quit"})
+                self.send({"op": "quit", "token": secrets.token_hex(16)})
             except (BrokenPipeError, OSError):
                 pass
 
     def cleanup(self, kill: bool = True) -> tuple:
+        self._closed = True
         if self._id is None:
             return None, False, ""
         res = _py(_bridge.sessionClose(self._id))
@@ -142,13 +149,18 @@ async def cli_line(cli_id: int, line: str) -> str:
             "protocol": runner.PROTOCOL, "op": "error", "ok": False,
             "error": runner._error("crash", "BadRequest", "セッションが開いていません。"),
         }, ensure_ascii=True)
-    req, error_resp, stop = runner.parse_session_line(line.encode("utf-8"))
+    try:
+        raw = line.encode("utf-8")
+    except UnicodeEncodeError:
+        raw = line.encode("utf-8", errors="replace")  # パソコン版は読めない文字を含む行を JSON の誤りとして返す
+    req, error_resp, stop = runner.parse_session_line(raw)
     if error_resp is None:
         resp, stop = await cli.handle(req)
     else:
         resp = error_resp
-    if stop:
-        cli_close(cli_id)
+    if stop or int(cli_id) not in _clis:  # 待っている間に閉じられたときも、セッションを残さない
+        cli.close()
+        _clis.pop(int(cli_id), None)
     return json.dumps(resp, ensure_ascii=True)
 
 
