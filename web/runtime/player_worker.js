@@ -29,9 +29,9 @@ async function boot(m) {
   py.runPython('import sys\nsys.path.insert(0, "/gc")\nimport worker\nsys.path.remove("/gc")');
   const worker = py.pyimport("worker");
   // 関数は先に取っておく。サンドボックスを入れると worker は sys.modules から外れる（worker.py の _hide_host_modules）
-  webOneshot = worker.web_oneshot;
-  webSessionBegin = worker.web_session_begin;
-  worker.destroy();
+  // 属性から取った PyProxy は「借りもの」で、元の worker を destroy すると一緒に壊れる。copy() で自分のものにする
+  webOneshot = worker.web_oneshot.copy();
+  webSessionBegin = worker.web_session_begin.copy();
   postMessage({ type: "loaded" });
 }
 
