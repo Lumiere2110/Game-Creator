@@ -5,11 +5,34 @@
     python tools/web/compare_results.py build/web_cases.json build/web_results.json
 """
 
+import ast
 import json
 import sys
 from pathlib import Path
 
 IGNORED_KEYS = {"elapsed_ms"}
+# 集合（set）を表示した文字の並び順だけの違いは、一致とみなす。集合には順番がなく（教材 l13・l15 でもそう教える）、
+# 並び順はハッシュ値で決まる。ブラウザ版（WebAssembly、32ビット）とパソコン版（64ビット）ではハッシュ値が違う。
+# 中身が同じ集合であることは、文字を Python の値に戻して確かめる。
+set_order_only: list = []
+
+
+def _has_set(value) -> bool:
+    if isinstance(value, (set, frozenset)):
+        return True
+    if isinstance(value, (list, tuple)):
+        return any(_has_set(v) for v in value)
+    if isinstance(value, dict):
+        return any(_has_set(v) for v in value.values())
+    return False
+
+
+def same_set_text(expect: str, actual: str) -> bool:
+    try:
+        e, a = ast.literal_eval(expect), ast.literal_eval(actual)
+    except (ValueError, SyntaxError, MemoryError, RecursionError):
+        return False
+    return _has_set(e) and e == a and type(e) is type(a)
 
 
 def normalize(value):
@@ -40,6 +63,9 @@ def first_difference(expect, actual, path="結果"):
                 return diff
         return None
     if expect != actual:
+        if isinstance(expect, str) and isinstance(actual, str) and same_set_text(expect, actual):
+            set_order_only.append(path)
+            return None
         return f"{path}: パソコン版 {expect!r} / ブラウザ版 {actual!r}"
     return None
 
@@ -73,6 +99,8 @@ def main(argv=None) -> int:
             if diff:
                 problems.append(f"{describe(case)}: {diff}")
     print("時間のかかった実行: " + ", ".join(f"#{r['id']} {r['ms']} ms" for r in slow))
+    if set_order_only:
+        print(f"集合の表示の並び順だけが違った所（一致とみなした）: {len(set_order_only)} か所")
     for problem in problems:
         print("不一致  " + problem)
     if problems:

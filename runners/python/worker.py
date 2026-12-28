@@ -1430,7 +1430,17 @@ def web_oneshot(request_text: str) -> str:
     _json_decode = _make_json_decoder(allow_nan=True)
     _json_encode = _make_json_encoder(ensure_ascii=False, allow_nan=False)
     source, checks, grading, token = _read_oneshot_request(request_text, _json_decode)
-    return _run_oneshot(source, checks, grading, token, _json_encode, str.encode).decode("utf-8")
+    return _one_frame_deeper(_run_oneshot, source, checks, grading, token, _json_encode, str.encode).decode("utf-8")
+
+
+def _one_frame_deeper(func, *args):
+    """関数を1段深いところから呼ぶ。
+
+    パソコン版はプレイヤーのコードの外側に Python の呼び出しがもう1段（worker.py の本体 <module>）ある。
+    ブラウザ版は JavaScript から直接呼ぶので1段少なく、再帰の上限（RecursionError）までの深さが1つずれる。
+    ここで1段足して、出力される行数や呼び出しの流れをパソコン版と同じにする（CI の web-runner で確かめた）。
+    """
+    return func(*args)
 
 
 def main() -> None:
@@ -1549,6 +1559,7 @@ def web_session_begin(post_line):
     _decode = bytes.decode
     _encode = str.encode
     _StopIteration = StopIteration
+    _deeper = _one_frame_deeper
 
     def write_bytes(raw: bytes) -> None:
         post_line(_decode(raw, "utf-8"))
@@ -1566,7 +1577,7 @@ def web_session_begin(post_line):
         if finished:
             return False
         try:
-            _send(_encode(line, "utf-8"))
+            _deeper(_send, _encode(line, "utf-8"))
             return True
         except _StopIteration:
             finished = True

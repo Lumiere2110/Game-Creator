@@ -166,7 +166,7 @@ export class GameCreatorRuntime {
         lastError = err;
         continue;
       }
-      this._fillSpares();
+      // 予備の補充は実行が終わってから（_kill）。Python の読み込みと実行が重なって、時間の制限が誤って切れないようにする
       handle.worker.onerror = (e) => {
         const listener = handle.onMessage;
         if (listener) listener({ type: "crash", message: e.message || "Worker が止まりました" });
@@ -177,10 +177,12 @@ export class GameCreatorRuntime {
   }
 
   _kill(handle) {
-    if (!handle.dead) handle.worker.terminate();
+    const wasAlive = !handle.dead;
+    if (wasAlive) handle.worker.terminate();
     handle.dead = true;
     handle.onMessage = null;
     handle.onStderrOverflow = null;
+    if (wasAlive && this.spares.indexOf(handle) < 0) this._fillSpares();
   }
 
   // ---- web_host.py から呼ばれる bridge ----
@@ -226,15 +228,27 @@ export class GameCreatorRuntime {
         if (done) return;
         done = true;
         clearTimeout(timer);
+        clearTimeout(startGuard);
         this._kill(handle);
         resolve(result);
       };
-      const timer = setTimeout(() => finish({ timedOut: true, overflow: false, stdout: "", stderr: "", returncode: null }),
-        timeoutSec * 1000);
+      // 時間は Worker が実行を始めた合図（started）から数える（パソコン版でプロセスを起動してから数えるのに近い）
+      let timer = null;
+      const startTimer = () => {
+        if (timer === null && !done) {
+          timer = setTimeout(() => finish({ timedOut: true, overflow: false, stdout: "", stderr: "", returncode: null }),
+            timeoutSec * 1000);
+        }
+      };
+      // 合図が届かないまま止まったときの予備（読み込み済みの Worker なら、合図はすぐ届く）
+      const startGuard = setTimeout(startTimer, 2000);
       handle.maxStderrBytes = maxBytes;
       handle.onStderrOverflow = () => finish({ timedOut: false, overflow: true, stdout: "", stderr: "", returncode: null });
       handle.onMessage = (m) => {
-        if (m.type === "oneshot_done") {
+        if (m.type === "started") {
+          clearTimeout(startGuard);
+          startTimer();
+        } else if (m.type === "oneshot_done") {
           const overflow = byteLength(m.text) > maxBytes || handle.stderrBytes > maxBytes;
           finish({ timedOut: false, overflow, stdout: m.text, stderr: handle.stderr, returncode: 0 });
         } else if (m.type === "crash") {
@@ -250,7 +264,7 @@ export class GameCreatorRuntime {
     try {
       handle = await this._take();
     } catch (err) {
-      return { id: null, error: String(err && err.message ? err.message : err) };
+      return { id: -1, error: String(err && err.message ? err.message : err) };
     }
     const id = this.nextSessionId++;
     const s = { handle, queue: [], waiter: null, alive: true, stderrOverflow: false };
@@ -283,7 +297,7 @@ export class GameCreatorRuntime {
     };
     this.sessions.set(id, s);
     handle.worker.postMessage({ type: "session_begin" });
-    return { id, error: null };
+    return { id, error: "" };
   }
 
   async _sessionRecv(id, timeoutSec, maxBytes) {
@@ -306,7 +320,7 @@ export class GameCreatorRuntime {
       };
       const timer = setTimeout(() => {
         if (s.waiter === waiter) s.waiter = null;
-        resolve(null);
+        resolve(undefined); // Python では None になる（null は JsNull になる）
       }, timeoutSec * 1000);
       s.waiter = waiter;
     });

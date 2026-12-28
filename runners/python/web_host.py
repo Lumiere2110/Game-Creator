@@ -76,7 +76,7 @@ class WebSessionTransport:
     async def start(self, memory_bytes: int, cpu_limit: float) -> str | None:
         self._closed = False
         res = _py(await _bridge.sessionOpen())
-        if res.get("error"):
+        if isinstance(res.get("error"), str) and res["error"]:
             return f"実行環境（Web Worker）を起動できませんでした: {res['error']}"
         if self._closed:  # 待っている間に閉じられた。Worker を残さない
             _bridge.sessionClose(int(res["id"]))
@@ -93,7 +93,7 @@ class WebSessionTransport:
         if self._id is None:
             return ("eof", None)
         got = _py(await _bridge.sessionRecv(self._id, float(timeout), runner.SESSION_MAX_LINE_BYTES))
-        if got is None:
+        if not isinstance(got, (list, tuple)):  # 時間切れ（JavaScript の undefined）
             return None
         kind, text = got[0], got[1]
         return (str(kind), text.encode("utf-8") if isinstance(text, str) else None)

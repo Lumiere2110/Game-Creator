@@ -41,6 +41,7 @@ self.onmessage = async (ev) => {
     if (m.type === "boot") {
       await boot(m);
     } else if (m.type === "oneshot") {
+      postMessage({ type: "started" });
       postMessage({ type: "oneshot_done", text: webOneshot(m.payload) });
     } else if (m.type === "session_begin") {
       feed = webSessionBegin((line) => postMessage({ type: "line", text: line.replace(/\n$/, "") }));
