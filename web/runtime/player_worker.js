@@ -28,6 +28,7 @@ async function boot(m) {
   py.FS.writeFile("/gc/worker.py", m.workerSource);
   py.runPython('import sys\nsys.path.insert(0, "/gc")\nimport worker\nsys.path.remove("/gc")');
   const worker = py.pyimport("worker");
+  worker.preload_allowed_modules(); // 時間を数える前に、許可したモジュールを読み込んでおく
   // 関数は先に取っておく。サンドボックスを入れると worker は sys.modules から外れる（worker.py の _hide_host_modules）
   // 属性から取った PyProxy は「借りもの」で、元の worker を destroy すると一緒に壊れる。copy() で自分のものにする
   webOneshot = worker.web_oneshot.copy();

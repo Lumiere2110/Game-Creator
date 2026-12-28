@@ -166,7 +166,8 @@ export class GameCreatorRuntime {
         lastError = err;
         continue;
       }
-      // 予備の補充は実行が終わってから（_kill）。Python の読み込みと実行が重なって、時間の制限が誤って切れないようにする
+      // 次の実行のために、すぐ予備を補充する（読み込みは別のスレッド。重い import は時間を数える前に済ませてある）
+      this._fillSpares();
       handle.worker.onerror = (e) => {
         const listener = handle.onMessage;
         if (listener) listener({ type: "crash", message: e.message || "Worker が止まりました" });

@@ -772,17 +772,26 @@ def _hide_host_modules() -> None:
             del sys.modules[name]
 
 
+def preload_allowed_modules() -> None:
+    """許可したモジュールを、サンドボックスを入れる前に読み込んでおく。
+
+    ブラウザ版は Worker の起動のとき（時間を数える前）にも呼ぶ。Pyodide では C 拡張（_decimal など）の
+    読み込みに時間がかかり、混んでいると実行の制限時間を食ってしまうため（パソコン版では一瞬で終わる）。
+    """
+    for name in ALLOWED_MODULES | INTERNAL_MODULES:
+        __import__(name)
+    # 許可モジュールが実行時に遅延 import する内部モジュールも先に読み込んでおく
+    __import__("random").Random().seed("init")
+    __import__("datetime").datetime.strptime("2026-01-01", "%Y-%m-%d")
+
+
 def install_sandbox() -> None:
     """監査フックを入れる。一度入れると外せない。
 
     フックが参照する値・関数・例外クラスはすべてクロージャに束縛し、
     モジュールグローバルの書き換えで制限が無効化されないようにする。
     """
-    for name in ALLOWED_MODULES | INTERNAL_MODULES:
-        __import__(name)  # フックを入れる前に読み込んでおく
-    # 許可モジュールが実行時に遅延 import する内部モジュールも先に読み込んでおく
-    __import__("random").Random().seed("init")
-    __import__("datetime").datetime.strptime("2026-01-01", "%Y-%m-%d")
+    preload_allowed_modules()
     if sys.platform == "emscripten":
         _hide_host_modules()
 
