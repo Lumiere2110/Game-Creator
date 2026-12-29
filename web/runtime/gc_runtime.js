@@ -38,6 +38,7 @@ export class GameCreatorRuntime {
     this.pyodideBase = pyodideBase;
     this.spareCount = Math.max(1, spareWorkers);
     this.spares = [];
+    this.booting = 0; // 読み込み中の予備の数（制限時間を数えない間を決める）
     this.sessions = new Map();
     this.nextSessionId = 1;
     this.py = null;
@@ -112,8 +113,17 @@ export class GameCreatorRuntime {
     const handle = {
       worker, stderr: "", stderrBytes: 0, maxStderrBytes: Infinity, onMessage: null, onStderrOverflow: null, dead: false,
     };
+    this.booting += 1;
+    let counted = true;
+    const bootDone = () => {
+      if (counted) {
+        counted = false;
+        this.booting -= 1;
+      }
+    };
     handle.loaded = new Promise((resolve, reject) => {
       const fail = (message) => {
+        bootDone();
         clearTimeout(timer);
         this._kill(handle);
         reject(new Error(message));
@@ -123,6 +133,7 @@ export class GameCreatorRuntime {
       worker.onmessage = (ev) => {
         const m = ev.data;
         if (m.type === "loaded") {
+          bootDone();
           clearTimeout(timer);
           worker.onmessage = (e) => this._dispatch(handle, e.data);
           resolve(handle);
@@ -186,6 +197,37 @@ export class GameCreatorRuntime {
     if (wasAlive && this.spares.indexOf(handle) < 0) this._fillSpares();
   }
 
+  /**
+   * 制限時間のタイマー。予備の Worker が読み込み中の間は、時間を数えない。
+   * Python の読み込みは CPU を強く使い、実行と重なると、すぐ終わるコードでも制限時間を超えることがある
+   * （CI の 2 コアの環境で、例外を出すだけのコードが「5 秒以内に終わりませんでした」になった）。
+   * 終わらないコードは、読み込みが終わったあと、制限時間ちょうどで止まる。
+   * 戻り値は、タイマーを止める関数。
+   */
+  _limitTimer(seconds, onExpire) {
+    const limitMs = seconds * 1000;
+    let used = 0;
+    let last = performance.now();
+    let handle = null;
+    const step = () => {
+      const now = performance.now();
+      if (this.booting === 0) used += now - last;
+      last = now;
+      if (used >= limitMs) {
+        handle = null;
+        onExpire();
+        return;
+      }
+      // 読み込み中でなければ残りの時間ちょうどに、読み込み中なら少しあとに、もう一度調べる
+      handle = setTimeout(step, this.booting === 0 ? Math.max(1, limitMs - used) : 50);
+    };
+    handle = setTimeout(step, this.booting === 0 ? limitMs : 50);
+    return () => {
+      if (handle !== null) clearTimeout(handle);
+      handle = null;
+    };
+  }
+
   // ---- web_host.py から呼ばれる bridge ----
 
   _bridge() {
@@ -228,17 +270,17 @@ export class GameCreatorRuntime {
       const finish = (result) => {
         if (done) return;
         done = true;
-        clearTimeout(timer);
+        if (stopTimer) stopTimer();
         clearTimeout(startGuard);
         this._kill(handle);
         resolve(result);
       };
       // 時間は Worker が実行を始めた合図（started）から数える（パソコン版でプロセスを起動してから数えるのに近い）
-      let timer = null;
+      let stopTimer = null;
       const startTimer = () => {
-        if (timer === null && !done) {
-          timer = setTimeout(() => finish({ timedOut: true, overflow: false, stdout: "", stderr: "", returncode: null }),
-            timeoutSec * 1000);
+        if (stopTimer === null && !done) {
+          stopTimer = this._limitTimer(timeoutSec,
+            () => finish({ timedOut: true, overflow: false, stdout: "", stderr: "", returncode: null }));
         }
       };
       // 合図が届かないまま止まったときの予備（読み込み済みの Worker なら、合図はすぐ届く）
@@ -316,13 +358,13 @@ export class GameCreatorRuntime {
     if (s.waiter) throw new Error("同じセッションで応答を2つ同時に待つことはできません");
     return await new Promise((resolve) => {
       const waiter = (item) => {
-        clearTimeout(timer);
+        stopTimer();
         resolve(check(item));
       };
-      const timer = setTimeout(() => {
+      const stopTimer = this._limitTimer(timeoutSec, () => {
         if (s.waiter === waiter) s.waiter = null;
         resolve(undefined); // Python では None になる（null は JsNull になる）
-      }, timeoutSec * 1000);
+      });
       s.waiter = waiter;
     });
   }
