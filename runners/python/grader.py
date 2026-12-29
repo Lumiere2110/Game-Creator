@@ -31,6 +31,7 @@ if _THIS_DIR not in sys.path:
     sys.path.insert(0, _THIS_DIR)
 
 import snake_sim  # noqa: E402
+from syncrun import run_sync  # noqa: E402
 
 CASE_KEYS = {
     "name", "stdin", "stdout", "call", "class", "init_args", "method",
@@ -303,7 +304,7 @@ def _sim_timeout_error(message: str) -> dict:
     }
 
 
-def _grade_sim_case(
+async def _grade_sim_case(
     code: str,
     case: dict,
     *,
@@ -401,7 +402,7 @@ def _grade_sim_case(
         memory_bytes=memory_bytes,
         actions=actions,
     ) as session:
-        init_res = session.start(code=code)
+        init_res = await session.astart(code=code)
         append_stdout(init_res.get("stdout", ""))
         if not init_res.get("ok"):
             error = init_res.get("error")
@@ -422,7 +423,7 @@ def _grade_sim_case(
                     sim.end_reason = "error"
                     break
                 inp = inputs_map.get(tick_idx)
-                tick_res = session.tick(tick_idx, sim.build_state(inp))
+                tick_res = await session.atick(tick_idx, sim.build_state(inp))
                 append_stdout(tick_res.get("stdout", ""))
                 if not tick_res.get("ok"):
                     error = tick_res.get("error")
@@ -457,7 +458,31 @@ def grade(
     genre_config: dict | None = None,
     sim_total_timeout: float | None = None,
 ) -> dict:
-    """run_code / session_cls は runner から受け取る（循環 import を避けるため）。"""
+    """パソコン版の採点。run_code（同期の関数）と session_cls は runner から受け取る（循環 import を避けるため）。"""
+    async def run_async(*args, **kwargs):
+        return run_code(*args, **kwargs)
+
+    return run_sync(grade_async(
+        code, cases, timeout, run_async,
+        session_cls=session_cls, genre_config=genre_config, sim_total_timeout=sim_total_timeout,
+    ))
+
+
+async def grade_async(
+    code: str,
+    cases: list,
+    timeout: float,
+    run_code,
+    *,
+    session_cls=None,
+    genre_config: dict | None = None,
+    sim_total_timeout: float | None = None,
+) -> dict:
+    """採点の本体。パソコン版とブラウザ版で共通。
+
+    run_code は async の関数（run_code(code, timeout, stdin=..., checks=..., grading=True)）。
+    session_cls は astart() / atick() / close() を持つセッション（runner.GameSession）を作る。
+    """
     results = []
     total_budget = (
         SIM_DEFAULT_TOTAL_TIMEOUT
@@ -470,7 +495,7 @@ def grade(
         if "sim" in case:
             if sim_deadline is None:
                 sim_deadline = time.monotonic() + total_budget
-            results.append(_grade_sim_case(
+            results.append(await _grade_sim_case(
                 code,
                 case,
                 session_cls=session_cls,
@@ -494,7 +519,7 @@ def grade(
             checks = None
             call_label = None
 
-        run = run_code(code, timeout, stdin=case.get("stdin", ""), checks=checks, grading=True)
+        run = await run_code(code, timeout, stdin=case.get("stdin", ""), checks=checks, grading=True)
         hidden = bool(case.get("hidden", False))
         expected_text = None
         if not hidden:

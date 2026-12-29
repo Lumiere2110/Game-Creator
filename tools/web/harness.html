@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Game Creator ブラウザ版ランナーの検証</title>
+</head>
+<body>
+<p id="status">読み込み中…</p>
+<script type="module">
+// tools/web/run_harness.mjs が開くページ。パソコン版と同じ呼び出しをブラウザ版のランナーで行う。
+import { GameCreatorRuntime } from "../../web/runtime/gc_runtime.js";
+
+const status = document.getElementById("status");
+const runtime = new GameCreatorRuntime({ assetBase: "../../" });
+window.gcReady = runtime.init((text) => { status.textContent = text; })
+  .then((info) => JSON.stringify(info))
+  .catch((err) => { status.textContent = "失敗: " + err.message; throw err; });
+
+window.gcRunCase = async (kind, argsJson) => {
+  const host = runtime.host;
+  if (kind === "run_code") return await host.run_code_json(argsJson);
+  if (kind === "request") return await runtime.request(JSON.stringify(JSON.parse(argsJson).request));
+  if (kind === "session_sample") return await host.session_sample_json(argsJson);
+  if (kind === "session_script") return await host.session_script_json(argsJson);
+  if (kind === "cli") {
+    const id = runtime.sessionCliOpen();
+    const out = [];
+    for (const line of JSON.parse(argsJson).lines) out.push(JSON.parse(await runtime.sessionCliLine(id, line)));
+    runtime.sessionCliClose(id);
+    return JSON.stringify(out);
+  }
+  throw new Error("知らない種類: " + kind);
+};
+</script>
+</body>
+</html>

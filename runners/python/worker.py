@@ -715,6 +715,11 @@ class _BlockedFrame(ValueError):
 
 
 def _python_roots() -> tuple:
+    if sys.platform == "emscripten":
+        # ブラウザ版（Pyodide）は sys.prefix が "/" なので、標準ライブラリのある /lib だけを読めるようにする。
+        # 標準ライブラリは /lib/python3.13/ にも /lib/python313.zip にもなりうるので、その1つ上にする。
+        roots = {os.path.normcase(os.path.realpath(os.path.dirname(os.path.dirname(os.__file__))))}
+        return tuple(root.rstrip("\\/") + os.sep for root in roots)
     roots = {os.path.normcase(os.path.realpath(p)) for p in (sys.base_prefix, sys.base_exec_prefix)}
     return tuple(root.rstrip("\\/") + os.sep for root in roots)
 
@@ -754,17 +759,41 @@ def _make_safe_import():
     return safe_import
 
 
+# ブラウザ版で sys.modules から外すモジュール。js などは監査フックを通らずにネットワークや画面に触れられ、
+# worker（このファイル）は常駐セッションの応答の送り先に届いてしまう。
+# 許可したモジュールが持つ sys（例：dataclasses.sys）から sys.modules を直接引けるので、import の禁止だけでは足りない。
+HOST_MODULE_PREFIXES = ("js", "pyodide", "_pyodide", "emscripten", "micropip", "worker")
+
+
+def _hide_host_modules() -> None:
+    for name in list(sys.modules):
+        top = name.split(".", 1)[0]
+        if top in HOST_MODULE_PREFIXES or top.startswith(("pyodide", "_pyodide")):
+            del sys.modules[name]
+
+
+def preload_allowed_modules() -> None:
+    """許可したモジュールを、サンドボックスを入れる前に読み込んでおく。
+
+    ブラウザ版は Worker の起動のとき（時間を数える前）にも呼ぶ。Pyodide では C 拡張（_decimal など）の
+    読み込みに時間がかかり、混んでいると実行の制限時間を食ってしまうため（パソコン版では一瞬で終わる）。
+    """
+    for name in ALLOWED_MODULES | INTERNAL_MODULES:
+        __import__(name)
+    # 許可モジュールが実行時に遅延 import する内部モジュールも先に読み込んでおく
+    __import__("random").Random().seed("init")
+    __import__("datetime").datetime.strptime("2026-01-01", "%Y-%m-%d")
+
+
 def install_sandbox() -> None:
     """監査フックを入れる。一度入れると外せない。
 
     フックが参照する値・関数・例外クラスはすべてクロージャに束縛し、
     モジュールグローバルの書き換えで制限が無効化されないようにする。
     """
-    for name in ALLOWED_MODULES | INTERNAL_MODULES:
-        __import__(name)  # フックを入れる前に読み込んでおく
-    # 許可モジュールが実行時に遅延 import する内部モジュールも先に読み込んでおく
-    __import__("random").Random().seed("init")
-    __import__("datetime").datetime.strptime("2026-01-01", "%Y-%m-%d")
+    preload_allowed_modules()
+    if sys.platform == "emscripten":
+        _hide_host_modules()
 
     roots = _python_roots()
     allowed = ALLOWED_MODULES
@@ -1382,20 +1411,54 @@ class EchoInput(io.StringIO):
         return line
 
 
+def _run_oneshot(source, checks, grading, token, json_encode, str_encode) -> bytes:
+    """サンドボックスを入れてからプログラムを1回動かし、結果の JSON をバイト列で返す（パソコン版・ブラウザ版で共通）。"""
+    install_sandbox()
+    # sys.modules["__main__"] をプレイヤー用の空モジュールに差し替え、worker.py への到達を防ぐ。
+    player_main = types.ModuleType("__main__")
+    player_main.__file__ = FILENAME
+    sys.modules["__main__"] = player_main
+    result = run(source, checks, grading, namespace=player_main.__dict__)
+    payload = {"token": token, "result": result} if token is not None else result
+    return str_encode(json_encode(payload), "utf-8")
+
+
+def _read_oneshot_request(text: str, json_decode) -> tuple:
+    request = json_decode(text)
+    source = request["code"]
+    checks = request.get("checks")
+    grading = bool(request.get("grading", False))
+    token = request.get("token")
+    stdin_text = request.get("stdin", "").replace("\r\n", "\n")
+    sys.stdin = io.StringIO(stdin_text) if grading else EchoInput(stdin_text)
+    return source, checks, grading, token
+
+
+def web_oneshot(request_text: str) -> str:
+    """ブラウザ版（Pyodide の Web Worker）で1回実行する。Worker は1回ごとに作り直す。"""
+    _json_decode = _make_json_decoder(allow_nan=True)
+    _json_encode = _make_json_encoder(ensure_ascii=False, allow_nan=False)
+    source, checks, grading, token = _read_oneshot_request(request_text, _json_decode)
+    return _one_frame_deeper(_run_oneshot, source, checks, grading, token, _json_encode, str.encode).decode("utf-8")
+
+
+def _one_frame_deeper(func, *args):
+    """関数を1段深いところから呼ぶ。
+
+    パソコン版はプレイヤーのコードの外側に Python の呼び出しがもう1段（worker.py の本体 <module>）ある。
+    ブラウザ版は JavaScript から直接呼ぶので1段少なく、再帰の上限（RecursionError）までの深さが1つずれる。
+    ここで1段足して、出力される行数や呼び出しの流れをパソコン版と同じにする（CI の web-runner で確かめた）。
+    """
+    return func(*args)
+
+
 def main() -> None:
     _json_decode = _make_json_decoder(allow_nan=True)
     _json_encode = _make_json_encoder(ensure_ascii=False, allow_nan=False)
     _str_encode = str.encode
     _OSError = OSError
 
-    request = _json_decode(sys.stdin.read())
-    source = request["code"]
-    checks = request.get("checks")
-    grading = bool(request.get("grading", False))
-    token = request.get("token")
-    stdin_text = request.get("stdin", "").replace("\r\n", "\n")
-    del request
-    sys.stdin = io.StringIO(stdin_text) if grading else EchoInput(stdin_text)
+    source, checks, grading, token = _read_oneshot_request(sys.stdin.read(), _json_decode)
 
     # 結果を書く出口を確保してから、標準出力（記述子1）を捨て先につなぎ替える。
     # プレイヤーのコードが sys.__stdout__ に直接書いても、結果の JSON は壊れない。
@@ -1409,14 +1472,7 @@ def main() -> None:
     _flush_out = channel.flush
     _close_out = channel.close
 
-    install_sandbox()
-    # sys.modules["__main__"] をプレイヤー用の空モジュールに差し替え、worker.py への到達を防ぐ。
-    player_main = types.ModuleType("__main__")
-    player_main.__file__ = FILENAME
-    sys.modules["__main__"] = player_main
-    result = run(source, checks, grading, namespace=player_main.__dict__)
-    payload = {"token": token, "result": result} if token is not None else result
-    raw = _str_encode(_json_encode(payload), "utf-8")
+    raw = _run_oneshot(source, checks, grading, token, _json_encode, _str_encode)
     try:
         _write_bytes(raw)
         _flush_out()
@@ -1480,7 +1536,70 @@ def run_session_main() -> None:
     proto_in = os.fdopen(proto_in_fd, "rb")
     proto_out = os.fdopen(proto_out_fd, "wb")
     sys.stdin = io.StringIO("")
+    _read_line = proto_in.readline
+    _close_in = proto_in.close
+    _close_out = proto_out.close
+    _OSError = OSError
+    _StopIteration = StopIteration
 
+    protocol = _session_protocol(proto_out.write, proto_out.flush)
+    _send = protocol.send
+    try:
+        next(protocol)  # サンドボックスを入れて ready を送り、最初の1行を待つところまで進める
+        while True:
+            _send(_read_line())
+    except _StopIteration:
+        pass
+    finally:
+        for close_fn in (_close_in, _close_out):
+            try:
+                close_fn()
+            except _OSError:
+                pass
+
+
+def web_session_begin(post_line):
+    """ブラウザ版の常駐セッションを始める。post_line(文字列) は Worker から外へ1行送る関数。
+
+    1行ずつ渡す関数 feed(line) -> bool（セッションが終わったら False）を返す。
+    ジェネレーター本体は外に出さない（プレイヤーのコードから応答を偽造する手がかりを減らすため）。
+    """
+    sys.stdin = io.StringIO("")
+    _decode = bytes.decode
+    _encode = str.encode
+    _StopIteration = StopIteration
+    _deeper = _one_frame_deeper
+
+    def write_bytes(raw: bytes) -> None:
+        post_line(_decode(raw, "utf-8"))
+
+    protocol = _session_protocol(write_bytes, lambda: None)
+    _send = protocol.send
+    finished = False
+    try:
+        next(protocol)
+    except _StopIteration:
+        finished = True
+
+    def feed(line: str) -> bool:
+        nonlocal finished
+        if finished:
+            return False
+        try:
+            _deeper(_send, _encode(line, "utf-8"))
+            return True
+        except _StopIteration:
+            finished = True
+            return False
+
+    return feed
+
+
+def _session_protocol(write_bytes, flush_out):
+    """常駐セッションの本体（ジェネレーター）。受け取る1行は yield で受け取り、b"" で終わる。
+
+    パソコン版は run_session_main() が標準入出力の記述子とつなぎ、ブラウザ版は web_session_begin() がつなぐ。
+    """
     install_sandbox()
     # sys.modules["__main__"] をプレイヤー用の空モジュールに差し替え、worker.py への到達を防ぐ。
     player_main = types.ModuleType("__main__")
@@ -1490,11 +1609,8 @@ def run_session_main() -> None:
     # プレイヤーコード実行前に必要な関数・型・メソッドをすべてローカルに束縛する。
     _json_encode = _make_json_encoder(ensure_ascii=True, allow_nan=False)
     _json_decode = _make_json_decoder(allow_nan=True)
-    _read_line = proto_in.readline
-    _write_bytes = proto_out.write
-    _flush_out = proto_out.flush
-    _close_in = proto_in.close
-    _close_out = proto_out.close
+    _write_bytes = write_bytes
+    _flush_out = flush_out
     _monotonic = time.monotonic
     _compile = compile
     _exec = exec
@@ -1560,34 +1676,148 @@ def run_session_main() -> None:
             return send_packet({"token": token, "result": result})
         return send_packet(result)
 
+    # Python 起動と install_sandbox() の完了を runner.py に通知する（init_timeout に起動時間を含めないため）。
+    if not send_packet({"op": "ready"}):
+        return
+
+    raw_init = yield
+    if not raw_init:
+        return
+    init_req = _json_decode(_bytes_decode(raw_init, "utf-8"))
+    source = init_req["code"]
+    entry_name = _dict_get(init_req, "entry", "update")
+    raw_actions = _dict_get(init_req, "actions")
+    if _isinstance(raw_actions, _list) and raw_actions:
+        valid_actions_order = _tuple(_str(a) for a in raw_actions)
+    else:
+        valid_actions_order = _default_actions
+    valid_actions_set = _frozenset(valid_actions_order)
+    allowed_actions_label = "・".join(f"'{a}'" for a in valid_actions_order)
+    init_token = _dict_get(init_req, "token")
+    del init_req, raw_init
+
+    t0 = _monotonic()
+    init_out, read_init_out = _make_capped_output(_keep_chars, _hard_chars)
+    init_err, read_init_err = _make_capped_output(_keep_chars, _hard_chars)
+    init_result = {
+        "protocol": 1,
+        "op": "init",
+        "ok": True,
+        "stdout": "",
+        "stderr": "",
+        "truncated": False,
+        "elapsed_ms": 0,
+        "error": None,
+    }
+
+    namespace = player_main.__dict__
+    player_builtins = _dict(_base_builtins)
+    player_builtins["__import__"] = _safe_import
+    namespace["__name__"] = "__main__"
+    namespace["__builtins__"] = player_builtins
+
+    compiled = None
     try:
-        # Python 起動と install_sandbox() の完了を runner.py に通知する（init_timeout に起動時間を含めないため）。
-        if not send_packet({"op": "ready"}):
-            return
+        compiled = _compile(source, _filename, "exec")
+    except _SyntaxError as exc:
+        init_result["ok"] = False
+        init_result["error"] = _describe_error(exc)
 
-        raw_init = _read_line()
-        if not raw_init:
-            return
-        init_req = _json_decode(_bytes_decode(raw_init, "utf-8"))
-        source = init_req["code"]
-        entry_name = _dict_get(init_req, "entry", "update")
-        raw_actions = _dict_get(init_req, "actions")
-        if _isinstance(raw_actions, _list) and raw_actions:
-            valid_actions_order = _tuple(_str(a) for a in raw_actions)
+    if init_result["ok"]:
+        _sys.stdin = _StringIO("")
+        prev_out, prev_err = _sys.stdout, _sys.stderr
+        _sys.stdout = init_out
+        _sys.stderr = init_err
+        try:
+            _exec(compiled, namespace)
+        except _BaseException as exc:
+            init_result["ok"] = False
+            init_result["error"] = _describe_error(exc)
+        finally:
+            _sys.stdout = prev_out
+            _sys.stderr = prev_err
+
+    entry_fn = None
+    if init_result["ok"]:
+        candidate = _dict_get(namespace, entry_name)
+        if not _callable(candidate):
+            init_result["ok"] = False
+            init_result["error"] = {
+                "kind": "game",
+                "name": "MissingFunction",
+                "message": f"関数 {entry_name} が見つかりません。def {entry_name}(state): の形で書いてください。",
+                "file": _filename,
+                "line": None,
+                "column": None,
+                "traceback": [],
+            }
         else:
-            valid_actions_order = _default_actions
-        valid_actions_set = _frozenset(valid_actions_order)
-        allowed_actions_label = "・".join(f"'{a}'" for a in valid_actions_order)
-        init_token = _dict_get(init_req, "token")
-        del init_req, raw_init
+            entry_fn = candidate
 
-        t0 = _monotonic()
-        init_out, read_init_out = _make_capped_output(_keep_chars, _hard_chars)
-        init_err, read_init_err = _make_capped_output(_keep_chars, _hard_chars)
-        init_result = {
+    out_text, out_trunc = read_init_out()
+    err_text, err_trunc = read_init_err()
+    init_result["stdout"] = out_text
+    init_result["stderr"] = err_text
+    init_result["truncated"] = out_trunc or err_trunc
+    init_result["elapsed_ms"] = _int((_monotonic() - t0) * 1000)
+    if not send_envelope(init_token, init_result):
+        return
+    del init_token
+    if not init_result["ok"]:
+        return
+
+    while True:
+        raw_line = yield
+        if not raw_line:
+            break
+        req = _json_decode(_bytes_decode(raw_line, "utf-8"))
+        op = _dict_get(req, "op")
+        token = _dict_get(req, "token")
+        if op == "quit":
+            send_envelope(token, {"protocol": 1, "op": "quit", "ok": True})
+            break
+        if op != "tick":
+            if not send_envelope(token, {
+                "protocol": 1,
+                "op": _str(op or ""),
+                "ok": False,
+                "error": {
+                    "kind": "crash",
+                    "name": "BadRequest",
+                    "message": f"対応していない操作です: {op}",
+                    "file": None,
+                    "line": None,
+                    "column": None,
+                    "traceback": [],
+                },
+            }):
+                break
+            continue
+
+        seq = _dict_get(req, "seq", 0)
+        raw_state = _dict_get(req, "state")
+        py_state = _convert_state(raw_state)
+        # 自由開発モード：behavior が "custom" のドローンは、プレイヤーの update_drone(state, drone) で動かす。
+        # update が state を書き換えても影響しないよう、呼び出す前に別に変換しておく。
+        custom_calls = []
+        raw_drones = _dict_get(raw_state, "drones") if _isinstance(raw_state, _dict) else None
+        if _isinstance(raw_drones, _list):
+            for index in _range(_len(raw_drones)):
+                raw_drone = raw_drones[index]
+                if _isinstance(raw_drone, _dict) and _dict_get(raw_drone, "behavior") == "custom":
+                    drone_state = _convert_state(raw_state)
+                    custom_calls.append((_str(_dict_get(raw_drone, "id")), drone_state, drone_state["drones"][index]))
+        del req, raw_line, raw_state, raw_drones
+
+        t_tick = _monotonic()
+        tick_out, read_tick_out = _make_capped_output(_keep_chars, _hard_chars)
+        tick_err, read_tick_err = _make_capped_output(_keep_chars, _hard_chars)
+        tick_result = {
             "protocol": 1,
-            "op": "init",
+            "op": "tick",
+            "seq": seq,
             "ok": True,
+            "action": None,
             "stdout": "",
             "stderr": "",
             "truncated": False,
@@ -1595,173 +1825,52 @@ def run_session_main() -> None:
             "error": None,
         }
 
-        namespace = player_main.__dict__
-        player_builtins = _dict(_base_builtins)
-        player_builtins["__import__"] = _safe_import
-        namespace["__name__"] = "__main__"
-        namespace["__builtins__"] = player_builtins
-
-        compiled = None
+        _sys.stdin = _StringIO("")
+        prev_out, prev_err = _sys.stdout, _sys.stderr
+        _sys.stdout = tick_out
+        _sys.stderr = tick_err
         try:
-            compiled = _compile(source, _filename, "exec")
-        except _SyntaxError as exc:
-            init_result["ok"] = False
-            init_result["error"] = _describe_error(exc)
-
-        if init_result["ok"]:
-            _sys.stdin = _StringIO("")
-            prev_out, prev_err = _sys.stdout, _sys.stderr
-            _sys.stdout = init_out
-            _sys.stderr = init_err
-            try:
-                _exec(compiled, namespace)
-            except _BaseException as exc:
-                init_result["ok"] = False
-                init_result["error"] = _describe_error(exc)
-            finally:
-                _sys.stdout = prev_out
-                _sys.stderr = prev_err
-
-        entry_fn = None
-        if init_result["ok"]:
-            candidate = _dict_get(namespace, entry_name)
-            if not _callable(candidate):
-                init_result["ok"] = False
-                init_result["error"] = {
-                    "kind": "game",
-                    "name": "MissingFunction",
-                    "message": f"関数 {entry_name} が見つかりません。def {entry_name}(state): の形で書いてください。",
-                    "file": _filename,
-                    "line": None,
-                    "column": None,
-                    "traceback": [],
-                }
+            action = entry_fn(py_state)
+            if _type(action) is _str and action in valid_actions_set:
+                tick_result["action"] = action
             else:
-                entry_fn = candidate
-
-        out_text, out_trunc = read_init_out()
-        err_text, err_trunc = read_init_err()
-        init_result["stdout"] = out_text
-        init_result["stderr"] = err_text
-        init_result["truncated"] = out_trunc or err_trunc
-        init_result["elapsed_ms"] = _int((_monotonic() - t0) * 1000)
-        if not send_envelope(init_token, init_result):
-            return
-        del init_token
-        if not init_result["ok"]:
-            return
-
-        while True:
-            raw_line = _read_line()
-            if not raw_line:
-                break
-            req = _json_decode(_bytes_decode(raw_line, "utf-8"))
-            op = _dict_get(req, "op")
-            token = _dict_get(req, "token")
-            if op == "quit":
-                send_envelope(token, {"protocol": 1, "op": "quit", "ok": True})
-                break
-            if op != "tick":
-                if not send_envelope(token, {
-                    "protocol": 1,
-                    "op": _str(op or ""),
-                    "ok": False,
-                    "error": {
-                        "kind": "crash",
-                        "name": "BadRequest",
-                        "message": f"対応していない操作です: {op}",
-                        "file": None,
-                        "line": None,
-                        "column": None,
-                        "traceback": [],
-                    },
-                }):
-                    break
-                continue
-
-            seq = _dict_get(req, "seq", 0)
-            raw_state = _dict_get(req, "state")
-            py_state = _convert_state(raw_state)
-            # 自由開発モード：behavior が "custom" のドローンは、プレイヤーの update_drone(state, drone) で動かす。
-            # update が state を書き換えても影響しないよう、呼び出す前に別に変換しておく。
-            custom_calls = []
-            raw_drones = _dict_get(raw_state, "drones") if _isinstance(raw_state, _dict) else None
-            if _isinstance(raw_drones, _list):
-                for index in _range(_len(raw_drones)):
-                    raw_drone = raw_drones[index]
-                    if _isinstance(raw_drone, _dict) and _dict_get(raw_drone, "behavior") == "custom":
-                        drone_state = _convert_state(raw_state)
-                        custom_calls.append((_str(_dict_get(raw_drone, "id")), drone_state, drone_state["drones"][index]))
-            del req, raw_line, raw_state, raw_drones
-
-            t_tick = _monotonic()
-            tick_out, read_tick_out = _make_capped_output(_keep_chars, _hard_chars)
-            tick_err, read_tick_err = _make_capped_output(_keep_chars, _hard_chars)
-            tick_result = {
-                "protocol": 1,
-                "op": "tick",
-                "seq": seq,
-                "ok": True,
-                "action": None,
-                "stdout": "",
-                "stderr": "",
-                "truncated": False,
-                "elapsed_ms": 0,
-                "error": None,
-            }
-
-            _sys.stdin = _StringIO("")
-            prev_out, prev_err = _sys.stdout, _sys.stderr
-            _sys.stdout = tick_out
-            _sys.stderr = tick_err
-            try:
-                action = entry_fn(py_state)
-                if _type(action) is _str and action in valid_actions_set:
-                    tick_result["action"] = action
-                else:
-                    tick_result["ok"] = False
-                    tick_result["error"] = invalid_action_error(entry_name, action)
-                if custom_calls and tick_result["ok"]:
-                    drone_fn = _dict_get(namespace, "update_drone")
-                    if not _callable(drone_fn):
-                        tick_result["ok"] = False
-                        tick_result["error"] = game_error(
-                            "MissingFunction",
-                            "関数 update_drone が見つかりません。自作コードで動くドローンには"
-                            " def update_drone(state, drone): が必要です。",
-                        )
-                    else:
-                        drone_actions = {}
-                        for drone_id, drone_state, drone in custom_calls:
-                            action = drone_fn(drone_state, drone)
-                            if _type(action) is not _str or action not in valid_actions_set:
-                                tick_result["ok"] = False
-                                tick_result["error"] = invalid_action_error("update_drone", action)
-                                break
-                            drone_actions[drone_id] = action
-                        tick_result["drone_actions"] = drone_actions
-            except _BaseException as exc:
                 tick_result["ok"] = False
-                tick_result["error"] = _describe_error(exc)
-            finally:
-                _sys.stdout = prev_out
-                _sys.stderr = prev_err
+                tick_result["error"] = invalid_action_error(entry_name, action)
+            if custom_calls and tick_result["ok"]:
+                drone_fn = _dict_get(namespace, "update_drone")
+                if not _callable(drone_fn):
+                    tick_result["ok"] = False
+                    tick_result["error"] = game_error(
+                        "MissingFunction",
+                        "関数 update_drone が見つかりません。自作コードで動くドローンには"
+                        " def update_drone(state, drone): が必要です。",
+                    )
+                else:
+                    drone_actions = {}
+                    for drone_id, drone_state, drone in custom_calls:
+                        action = drone_fn(drone_state, drone)
+                        if _type(action) is not _str or action not in valid_actions_set:
+                            tick_result["ok"] = False
+                            tick_result["error"] = invalid_action_error("update_drone", action)
+                            break
+                        drone_actions[drone_id] = action
+                    tick_result["drone_actions"] = drone_actions
+        except _BaseException as exc:
+            tick_result["ok"] = False
+            tick_result["error"] = _describe_error(exc)
+        finally:
+            _sys.stdout = prev_out
+            _sys.stderr = prev_err
 
-            out_text, out_trunc = read_tick_out()
-            err_text, err_trunc = read_tick_err()
-            tick_result["stdout"] = out_text
-            tick_result["stderr"] = err_text
-            tick_result["truncated"] = out_trunc or err_trunc
-            tick_result["elapsed_ms"] = _int((_monotonic() - t_tick) * 1000)
-            if not send_envelope(token, tick_result):
-                break
-            del token
-    finally:
-        for close_fn in (_close_in, _close_out):
-            try:
-                close_fn()
-            except _OSError:
-                pass
+        out_text, out_trunc = read_tick_out()
+        err_text, err_trunc = read_tick_err()
+        tick_result["stdout"] = out_text
+        tick_result["stderr"] = err_text
+        tick_result["truncated"] = out_trunc or err_trunc
+        tick_result["elapsed_ms"] = _int((_monotonic() - t_tick) * 1000)
+        if not send_envelope(token, tick_result):
+            break
+        del token
 
 
 if __name__ == "__main__":

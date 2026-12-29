@@ -294,3 +294,34 @@ AI が書いた解説文はテストでは正しさを確かめられないた�
 - **ライセンスの表示**：文面を手で書かず、`release.yml` が Godot と Python の配布元の原文を集めて `THIRD_PARTY_LICENSES.txt` を作る。取れなければ書き出しを失敗させる。
 - **画面の画像**：見た目は自動テストで確かめられないので、CI で主な画面を撮って残す（`client/tests/capture_screens.gd`）。
 - **効果音は入れない**：必須ではなく、実機で音を確かめる手段がないため見送った。
+
+## 10. ブラウザ版（2026-12-28 承認・追記）
+
+ダウンロードせずにウェブサイトから遊べるようにする。ゲームは Godot のままブラウザ用に書き出し、Python はブラウザの中で動かす。
+
+```
+ブラウザ（GitHub Pages）
+├─ Godot のブラウザ版（画面・エディタ・スネーク）
+│     │ JavaScriptBridge
+│     ▼
+├─ メインスレッドの Pyodide：runner.py / grader.py / snake_sim.py（web_host.py 経由。信頼できるコードだけ）
+│     │ postMessage
+│     ▼
+└─ Web Worker の Pyodide：worker.py（プレイヤーのコード）
+```
+
+- **Python**：Pyodide（CPython を WebAssembly にしたもの）。Python 3.13 が入っている 0.29 系（`web/runtime/gc_runtime.js` の `PYODIDE_VERSION`）を使う。Pyodide の変更履歴で 0.28.0 が「Python 3.13.2 に更新」、314 系は Python 3.14 であることを確かめた。読み込んだ版が 3.13 でなければ起動しない。
+- **同じコードを使う**：採点（`grader.grade_async`）と常駐セッション（`runner.GameSession.astart/atick`、`runner.SessionCli`）は async で書き、パソコン版はイベントループなしでその場で最後まで動かす（`syncrun.run_sync`）。違うのは worker.py の動かし方だけ。
+  - パソコン版：`runner.ProcessOneShot`、`runner.ProcessSessionTransport`（別プロセス）
+  - ブラウザ版：`web_host.WebOneShot`、`web_host.WebSessionTransport`（Web Worker）
+  - worker.py は、パソコン版の `main()` / `run_session_main()` とブラウザ版の `web_oneshot()` / `web_session_begin()` が、同じ `_run_oneshot()` / `_session_protocol()` を使う。
+- **制限**：
+  - 時間：Web Worker ごと止めて（terminate）作り直す。止めた Worker は使わない。Pyodide の割り込み（`setInterruptBuffer`）は SharedArrayBuffer が必要で、GitHub Pages では使えないため使わない。
+  - プロセスの分け方：1回の実行（採点ではテストケース1つ）ごとに新しい Worker を使う。パソコン版で実行ごとにプロセスを作るのと同じにして、前の実行の影響が残らないようにする。待ち時間を減らすため、読み込み済みの Worker を予備として2つ用意する。
+  - ファイル・ネットワーク・import：パソコン版と同じ監査フックと許可リスト。読めるファイルは Pyodide の標準ライブラリのある `/lib` だけ。
+  - `js`・`pyodide`・`worker` などのモジュール：許可リストにないので import できない。それに加えて、サンドボックスを入れるときに `sys.modules` から外す（`worker._hide_host_modules`）。許可したモジュールが持つ `sys`（`dataclasses.sys` など）から `sys.modules` を直接引けるため（2026-12-28、Gemini のレビューで指摘）。
+  - 残る弱さ：監査フックは完全な境界ではない（パソコン版と同じ）。ブラウザ版では、もし抜けられてもできるのは、そのページが自分でできること（遊ぶ人自身の進み具合の書き換えなど）までで、パソコンのファイルには届かない。
+  - メモリ：ブラウザの上限（WebAssembly のメモリ）まで。パソコン版の 256 MB の上限は、ブラウザでは同じ形でかけられない。コードは遊ぶ人自身のブラウザの中で動くので、サーバーが危険になることはない。
+  - CPU 時間の上限（パソコン版の予備の安全策）はブラウザにはない。壁時計の制限時間は同じ。
+- **正しさの確かめ方**：CI の `web-runner` ジョブが、教材の検証（`validate_content.py`）で動かすすべての実行をパソコン版（CPython）で記録し（`tools/web/record_cases.py`）、同じ呼び出しをブラウザ（Chromium）の Pyodide で行って（`tools/web/run_harness.mjs`）、かかった時間以外がすべて一致することを確かめる（`tools/web/compare_results.py`）。
+- **段階**：W1 ブラウザ用ランナーと一致の確認 → W2 Godot をブラウザ用に書き出す → W3 GitHub Pages に自動で公開 → W4 読み込み中の画面と保存の案内。
