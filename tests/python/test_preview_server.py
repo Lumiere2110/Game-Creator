@@ -44,6 +44,9 @@ class PreviewServerTest(unittest.TestCase):
         self.assertEqual((response.status, body), (200, "<h1>こんにちは</h1>"))
         self.assertEqual(response.headers["Content-Type"], "text/html; charset=utf-8")
         self.assertIn("default-src 'none'", response.headers["Content-Security-Policy"])
+        # allow-forms がないと submit イベントが起きない。送信そのものは form-action で止める
+        self.assertIn("allow-forms", response.headers["Content-Security-Policy"])
+        self.assertIn("form-action 'none'", response.headers["Content-Security-Policy"])
         self.assertEqual(self._get(self.url.path + "script.js?v=1")[0].headers["Content-Type"], "text/javascript; charset=utf-8")
 
     def test_refuses_everything_else(self):
