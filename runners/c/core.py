@@ -161,7 +161,7 @@ def _link_error(text: str) -> dict:
     found = re.search(r"undefined symbol: (\S+)", text)
     if found:
         name = found[1]
-        return make_error("link", "UndefinedSymbol", "main 関数がありません。" if name in ("main", "__main_argc_argv", "__original_main")
+        return make_error("link", "UndefinedSymbol", "main 関数がありません。" if name == "main"
                           else f"関数や変数「{name}」の中身が見つかりません。（undefined symbol: {name}）")
     found = re.search(r"duplicate symbol: (\S+)", text)
     if found:
@@ -204,7 +204,10 @@ def _build(code: str):
     if failure or linked["exit"] != 0:
         raise _Stop(failure or _link_error(linked["text"]), warnings)
     _refuse(lambda: wasmfile.check_program(answer["files"]["main.wasm"], testing=False), warnings)
-    return answer["files"]["main.wasm"], warnings
+    wasm = answer["files"]["main.wasm"]
+    if b"undefined_weak:__main_argc_argv" in wasm:  # main がなくてもリンクは通り、始めたとたんに止まる形になる
+        raise _Stop(_link_error("undefined symbol: main"), warnings)
+    return wasm, warnings
 
 
 def _refuse(check, warnings: list) -> None:

@@ -22,6 +22,7 @@ def make_engine(portable: bool = False) -> wasmtime.Engine:
     config = wasmtime.Config()
     config.epoch_interruption = True
     config.wasm_exceptions = True
+    config.memory_init_cow = False  # Linux で一時ファイルを作ろうとして、ファイルを作れない制限とぶつかるため
     if portable:  # どの x86_64 の CPU でも動く命令だけを使う
         config.target = TARGETS[sys.platform]
     return wasmtime.Engine(config)
