@@ -75,3 +75,4 @@ Python は python フォルダに同梱されているため、別途インス�
 本配布版には Godot Engine および Python（Windows embeddable package）が含まれます。
 それぞれの正式なライセンス・著作権表記は、同じフォルダに同梱されている
 THIRD_PARTY_LICENSES.txt、およびアプリ内の「このアプリについて」から確認できます。
+Game Creator 本体のライセンスは、同じフォルダの LICENSE（MIT License）です。

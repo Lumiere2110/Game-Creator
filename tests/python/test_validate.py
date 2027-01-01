@@ -4,6 +4,7 @@
 """
 
 import copy
+import io
 import json
 import shutil
 import sys
@@ -97,6 +98,16 @@ class RealContentTest(unittest.TestCase):
         report = validate_content.validate(ROOT / "content")
         self.assertEqual(report.errors, [])
         self.assertGreater(report.verified, 0)
+
+
+class EmptyContentTest(unittest.TestCase):
+    def test_nothing_to_run_is_a_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "catalog.json").write_text("{}", encoding="utf-8")
+            out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+            with mock.patch.object(sys, "stdout", out):
+                code = validate_content.main(["--content", tmp])
+        self.assertEqual(code, 1)
 
 
 class BrokenContentTest(unittest.TestCase):

@@ -30,4 +30,10 @@ godot --headless --path client --import
 godot --headless --path client --script res://tests/run_tests.gd
 ```
 
-Godot のテストは GitHub Actions（[.github/workflows/ci.yml](.github/workflows/ci.yml)）で自動実行されます。主な画面の画像も同じ所で撮り、`screens` として14日間残します。
+Godot のテストは GitHub Actions（[.github/workflows/ci.yml](.github/workflows/ci.yml)）で自動実行されます。主な画面の画像も同じ所で撮り、`screens` として7日間残します。
+Windows での Python のテストは [.github/workflows/release.yml](.github/workflows/release.yml) が、配布する Python を使って行います。文書だけの変更ではどちらも動きません（手動では実行できます）。
+
+## ライセンス
+
+Game Creator のソースコードと教材データは [MIT License](LICENSE) で公開しています。
+Windows 配布版に同梱する Godot Engine と Python のライセンスは、配布版の `THIRD_PARTY_LICENSES.txt` に原文があります（[THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt) も参照）。
