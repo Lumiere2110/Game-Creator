@@ -1,5 +1,5 @@
 class_name SnakeGame
-extends RefCounted
+extends GridGame
 ## スネーク系（グリッドアクション）ゲームのルールと状態管理。
 ## UI に依存しない純粋なロジックとして実装し、乱数の種（seed）を固定して 100% 再現可能にする。
 
@@ -26,37 +26,25 @@ const END_REASON_LABELS: Dictionary = {
 	"stopped": "停止",
 	"error": "エラーで停止",
 }
-const MAX_INPUT_QUEUE := 2
 
-var width: int = 20
-var height: int = 15
 var initial_head: Vector2i = Vector2i(10, 7)
 var initial_direction: String = "right"
 var initial_length: int = 3
 var allow_reverse: bool = false
 var points_per_target: int = 10
 var max_ticks: int = 2000
-var default_seed: int = 42
 var initial_obstacles: Array[Vector2i] = []
 var initial_body: Array[Vector2i] = []
 var scripted_targets: Array[Vector2i] = []
 var use_scripted_targets: bool = false
 
-var rng: RandomNumberGenerator = RandomNumberGenerator.new()
-var current_seed: int = 42
-var tick: int = 0
-var score: int = 0
 var direction: String = "right"
 var body: Array[Vector2i] = []
 var target: Vector2i = Vector2i(-1, -1)
 var has_target: bool = false
 var obstacles: Array[Vector2i] = []
-var status: String = "ready"  # ready / running / gameover / clear / stopped / error
-var end_reason: String = ""
 var collision_pos: Vector2i = Vector2i(-1, -1)
 var has_collision: bool = false
-var input_queue: Array[String] = []
-var last_input: Variant = null
 var _scripted_target_index: int = 0
 
 
@@ -231,44 +219,8 @@ func _spawn_target() -> bool:
 	return true
 
 
-## 方向キー入力を最大 2 件までキューに積む。
-func queue_input(dir_name: String) -> void:
-	if not (dir_name in DIRECTIONS):
-		return
-	if input_queue.size() < MAX_INPUT_QUEUE:
-		input_queue.append(dir_name)
-
-
-## キューの先頭から入力を 1 件取り出す。空なら null。
-func consume_input() -> Variant:
-	if input_queue.is_empty():
-		last_input = null
-		return null
-	var next_inp: String = input_queue[0]
-	input_queue.remove_at(0)
-	last_input = next_inp
-	return next_inp
-
-
-## 今の速さでの1ティックの間隔（ミリ秒）。標準のゲームでは変わらない。
-func effective_tick_ms(base_ms: int) -> int:
-	return base_ms
-
-
-func is_active() -> bool:
-	return status == "ready" or status == "running"
-
-
-func is_finished() -> bool:
-	return status == "gameover" or status == "clear" or status == "stopped" or status == "error"
-
-
 func get_head() -> Vector2i:
 	return body[0] if not body.is_empty() else Vector2i(0, 0)
-
-
-func end_reason_label() -> String:
-	return str(END_REASON_LABELS.get(end_reason, end_reason))
 
 
 ## ランナーへ渡す state 辞書（JSON 化可能な配列形式）を作る。
@@ -389,3 +341,15 @@ func step(action: String) -> Dictionary:
 		end_reason = "max_ticks"
 
 	return {"ok": true, "status": status, "end_reason": end_reason, "grew": will_grow}
+
+
+func get_actions() -> Array[String]:
+	return DIRECTIONS
+
+
+func hint_text() -> String:
+	return "盤面クリック（または Alt+G）後、矢印キー／WASD で方向入力できます"
+
+
+func summarize_state(state: Dictionary) -> String:
+	return format_state_summary(state)

@@ -31,6 +31,7 @@ sys.path.insert(0, str(ROOT / "runners" / "python"))
 
 import grader  # noqa: E402
 import runner  # noqa: E402
+import scout_sim  # noqa: E402
 import snake_sim  # noqa: E402
 
 EXAMPLE_TIMEOUT = 5
@@ -56,7 +57,7 @@ ERROR_KEYS = {"name", "kind", "python_error", "title", "meaning", "concepts", "h
 ERROR_KINDS = {"syntax", "runtime", "limit", "sandbox", "grading", "game"}
 PATTERN_KEYS = {"id", "match", "cause", "fix", "hints"}
 EXAMPLE_KEYS = {"code", "line", "pattern", "stdin", "timeout", "mode", "kind", "entry",
-                "init_timeout", "tick_timeout", "session_timeout"}
+                "init_timeout", "tick_timeout", "session_timeout", "actions"}
 PRACTICE_KEYS = {"id", "code", "fix_line", "choices", "answer", "expect_output", "explanation",
                  "error_line", "stdin", "timeout", "check"}
 MAX_LESSON_WORKERS = 3
@@ -553,7 +554,14 @@ def check_lesson(lesson_dir: Path, lesson_id: str, report: Report, where: str) -
         for i, section in enumerate(sections):
             check_section(section, report, f"{where} 解説{i + 1}")
 
-    check_task(lesson["task"], lesson_dir, report, f"{where} 課題")
+    # sim の盤面は、そのコースのジャンルのものだけ（書き忘れると、別のゲームで採点してしまう）
+    genre = lesson_dir.parents[1].name
+    task = lesson["task"]
+    for case in task.get("tests", []) if isinstance(task, dict) and isinstance(task.get("tests"), list) else []:
+        sim = case.get("sim") if isinstance(case, dict) else None
+        if genre == "scout" and isinstance(sim, dict) and sim.get("genre") != "scout":
+            report.error(f"{where} 課題", f"テスト「{case.get('name')}」の sim に \"genre\": \"scout\" がありません")
+    check_task(task, lesson_dir, report, f"{where} 課題")
 
     quiz = lesson["quiz"]
     if not isinstance(quiz, list) or not quiz:
@@ -667,6 +675,7 @@ def run_for_error(code: str, item: dict):
         return runner.run_session_sample(
             code,
             entry=item.get("entry", "update"),
+            actions=item.get("actions", runner.SESSION_DEFAULT_ACTIONS),
             init_timeout=item.get("init_timeout", runner.SESSION_DEFAULT_INIT_TIMEOUT),
             tick_timeout=item.get("tick_timeout", runner.SESSION_DEFAULT_TICK_TIMEOUT),
             session_timeout=item.get("session_timeout", runner.SESSION_DEFAULT_TIMEOUT),
@@ -907,8 +916,9 @@ def _verify_python_genre_template(code: str, config: dict, template_kind: str,
 
     timing = config["timing"]
     valid_actions = list(config["actions"])
-    simulate_board = config["id"] == "snake" and template_kind == "sample"
-    sim = snake_sim.SnakeSim(config=config, seed=config["default_seed"])
+    simulate_board = template_kind == "sample"
+    sim_class = scout_sim.ScoutSim if config["id"] == "scout" else snake_sim.SnakeSim
+    sim = sim_class(config=config, seed=config["default_seed"])
     sample_inputs = [None, *valid_actions]
 
     with runner.GameSession(
@@ -945,41 +955,14 @@ def _verify_python_genre_template(code: str, config: dict, template_kind: str,
                 return
             if simulate_board:
                 sim.step(action)
-                if sim.has_collision:
-                    report.error(where, f"見本コードが {tick} ティック目で衝突しました（先頭 {sim.collision_pos}）")
+                if sim.status == "gameover":
+                    report.error(where, f"見本コードが {tick} ティック目で失敗しました（{sim.end_reason}）")
                     return
         report.verified += 1
 
 
-def check_genre_config(config_path: Path, catalog: dict, report: Report) -> None:
-    where = str(config_path.relative_to(config_path.parents[2]))
-    config = load_json(config_path, report, where)
-    if not isinstance(config, dict):
-        return
-    warn_unknown(config, GENRE_CONFIG_KEYS, report, where)
-    if not require(config, sorted(GENRE_CONFIG_KEYS), report, where):
-        return
-
-    genre_dir = config_path.parent
-    if config["version"] != 1 or isinstance(config["version"], bool):
-        report.error(where, f"version は 1 にしてください（{config['version']!r}）")
-    if config["id"] != genre_dir.name:
-        report.error(where, f"id がフォルダ名と違います（{config['id']!r}）")
-
-    catalog_genres = {g["id"]: g for g in catalog.get("genres", [])}
-    catalog_languages = {lang["id"] for lang in catalog.get("languages", [])}
-    if config["id"] not in catalog_genres:
-        report.error(where, f"catalog.json にないジャンルです: {config['id']}")
-
-    if not is_text(config["entry_function"]) or not config["entry_function"].isidentifier():
-        report.error(where, f"entry_function が関数名になっていません: {config['entry_function']!r}")
-
-    actions = config["actions"]
-    actions_valid = (isinstance(actions, list) and len(actions) >= 1
-                     and all(is_text(a) for a in actions) and len(set(actions)) == len(actions))
-    if not actions_valid:
-        report.error(where, "actions は重複のない1つ以上の文字列リストにしてください")
-
+def _check_snake_rules(config: dict, actions: list, report: Report, where: str) -> tuple[bool, bool]:
+    """スネーク系の board と rules を調べ、それぞれ正しいかを返す。"""
     board_ok = False
     board = config["board"]
     if not isinstance(board, dict):
@@ -1003,7 +986,7 @@ def check_genre_config(config_path: Path, catalog: dict, report: Report) -> None
             elif ok and not (0 <= head[0] < w and 0 <= head[1] < h):
                 report.error(bwhere, f"initial_head {head} が盤面の外です")
                 ok = False
-            if actions_valid and init_dir not in actions:
+            if actions and init_dir not in actions:
                 report.error(bwhere, f"initial_direction {init_dir!r} が actions にありません")
                 ok = False
             if not is_int(init_len) or init_len < 1:
@@ -1038,6 +1021,50 @@ def check_genre_config(config_path: Path, catalog: dict, report: Report) -> None
                 report.error(rwhere, "max_ticks は 1 以上の整数にしてください")
                 ok = False
             rules_ok = ok
+    return board_ok, rules_ok
+
+
+def _check_scout_rules(config: dict, report: Report, where: str) -> bool:
+    """セクター探索の board と rules を調べる（採点のテストの盤面と同じ検査）。"""
+    problems = scout_sim.check_board(config["board"], config["rules"])
+    for problem in problems:
+        report.error(where, problem)
+    return not problems
+
+
+def check_genre_config(config_path: Path, catalog: dict, report: Report) -> None:
+    where = str(config_path.relative_to(config_path.parents[2]))
+    config = load_json(config_path, report, where)
+    if not isinstance(config, dict):
+        return
+    warn_unknown(config, GENRE_CONFIG_KEYS, report, where)
+    if not require(config, sorted(GENRE_CONFIG_KEYS), report, where):
+        return
+
+    genre_dir = config_path.parent
+    if config["version"] != 1 or isinstance(config["version"], bool):
+        report.error(where, f"version は 1 にしてください（{config['version']!r}）")
+    if config["id"] != genre_dir.name:
+        report.error(where, f"id がフォルダ名と違います（{config['id']!r}）")
+
+    catalog_genres = {g["id"]: g for g in catalog.get("genres", [])}
+    catalog_languages = {lang["id"] for lang in catalog.get("languages", [])}
+    if config["id"] not in catalog_genres:
+        report.error(where, f"catalog.json にないジャンルです: {config['id']}")
+
+    if not is_text(config["entry_function"]) or not config["entry_function"].isidentifier():
+        report.error(where, f"entry_function が関数名になっていません: {config['entry_function']!r}")
+
+    actions = config["actions"]
+    actions_valid = (isinstance(actions, list) and len(actions) >= 1
+                     and all(is_text(a) for a in actions) and len(set(actions)) == len(actions))
+    if not actions_valid:
+        report.error(where, "actions は重複のない1つ以上の文字列リストにしてください")
+
+    if config["id"] == "scout":
+        board_ok = rules_ok = _check_scout_rules(config, report, where)
+    else:
+        board_ok, rules_ok = _check_snake_rules(config, actions if actions_valid else [], report, where)
 
     timing_ok = False
     timing = config["timing"]

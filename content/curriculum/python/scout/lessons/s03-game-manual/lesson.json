@@ -1,0 +1,82 @@
+{
+  "id": "s03-game-manual",
+  "title": "スカウトを操作してコアを回収・脱出する",
+  "concepts": ["update(state)", "6種の行動", "phase（collect / extract）", "InvalidAction 防止", "入れ子辞書"],
+  "review": {"status": "unreviewed"},
+  "game_mode": true,
+  "sections": [
+    {"type": "text", "body": "ここからは、自分のコードでセクター探索のゲームを動かします。ゲームは「1ティック（1コマ）」ごとに進みます。ティックのたびにゲーム本体が関数 update(state) を1回呼び出し、返ってきた行動の文字列どおりにスカウトを動かします。くり返しはゲーム本体が受け持つので、update の中にゲーム全体のループは書きません。"},
+    {"type": "text", "body": "引数 state は、いまの盤面を表す辞書です。主なキーは次のとおりです。\n- \"width\"、\"height\"：盤面の幅と高さ\n- \"tick\"、\"score\"：現在のティック番号（0 から）とスコア\n- \"phase\"：コアが残っていれば \"collect\"、全部集め終わると \"extract\"\n- \"player\"：スカウトの状態が入った辞書（\"pos\"、\"energy\"、\"max_energy\"、\"pulse_cooldown\"）\n- \"terrain\"、\"terrain_costs\"：地形（terrain[y][x]）と、各マスに入るときの消費エネルギー\n- \"cores\"、\"exit\"：残りのコアの座標リストと、出口の座標\n- \"caches\"、\"drones\"：補給キャッシュと監視ドローンのリスト\n- \"rules\"：\"pulse_cost\" や \"pulse_radius\" などのルール数値が入った辞書\n- \"input\"：押されたキーに対応する行動の文字列。押されていなければ None"},
+    {"type": "text", "body": "update(state) が返せる行動は、次の6つの文字列だけです。\n- 移動：\"up\"、\"down\"、\"left\"、\"right\"\n- 待機：\"wait\"（その場にとどまる。通常床 \".\" ならエネルギーが少し回復し、高重力帯 \"=\" では変化なし、高負荷帯 \"!\" では逆に減る）\n- 電磁パルス：\"pulse\"（周囲の監視ドローンを一時的に止める）\n\nコアをすべて回収して phase が \"extract\" になってから出口のマスに入ると脱出成功です。コアが残っているうちに出口へ入っても、まだ脱出できません。"},
+    {"type": "code", "code": "def update(state):\n    if state[\"input\"] is None:\n        return \"wait\"\n    return state[\"input\"]\n\nfor key in [None, \"right\", \"pulse\"]:\n    print(update({\"input\": key}))\n", "output": "wait\nright\npulse\n"},
+    {"type": "text", "body": "6つ以外の値（\"WAIT\" のような大文字や None など）を返すと、ゲームは InvalidAction というエラーで止まります。また、update という関数がないと MissingFunction になります。if の条件に当てはまらず return を通らないまま関数が終わると、Python では自動で None が返るので注意しましょう。値が None かどうかは is None、None でないかは is not None で調べます。"},
+    {"type": "code", "code": "def update(state):\n    if state[\"input\"] is not None:\n        return state[\"input\"]\n\nprint(update({\"input\": \"up\"}))\nprint(update({\"input\": None}))\n", "output": "up\nNone\n"},
+    {"type": "text", "body": "電磁パルス \"pulse\" は、待ち時間 state[\"player\"][\"pulse_cooldown\"] が 0 で、かつ残りエネルギー state[\"player\"][\"energy\"] が消費量 state[\"rules\"][\"pulse_cost\"] 以上のときだけ発動します。条件を満たさないのに \"pulse\" を返すと不発になり、ドローンを止められないままエネルギーを 1 むだにしてしまいます。辞書の中の辞書は state[\"player\"][\"energy\"] のように [ ] をつなげて読み、「どちらか一方でも当てはまるか」は or でつなぎます。"},
+    {"type": "code", "code": "state = {\n    \"player\": {\"energy\": 4, \"pulse_cooldown\": 0},\n    \"rules\": {\"pulse_cost\": 5},\n}\nplayer = state[\"player\"]\nrules = state[\"rules\"]\nprint(player[\"pulse_cooldown\"] > 0 or player[\"energy\"] < rules[\"pulse_cost\"])\n", "output": "True\n"}
+  ],
+  "task": {
+    "prompt": "関数 update(state) を完成させて、キーボード入力でスカウトを安全に操作できるようにしよう。6つの行動（\"up\"、\"down\"、\"left\"、\"right\"、\"wait\"、\"pulse\"）のどれかを return します。\n\n1. state[\"input\"] が None なら、\"wait\" を返す\n2. state[\"input\"] が \"pulse\" のとき、待ち時間（state[\"player\"][\"pulse_cooldown\"]）が 0 より大きいか、残りエネルギー（state[\"player\"][\"energy\"]）が消費量（state[\"rules\"][\"pulse_cost\"]）より少ないなら、不発を防ぐために \"wait\" を返す\n3. それ以外は state[\"input\"] をそのまま返す\n\n「ゲーム開始」を押すと、書いたコードで実際に遊べます。コアをすべて集めて出口へ脱出しよう。",
+    "starter": "starter.py",
+    "solution": "solution.py",
+    "tests": [
+      {"name": "入力がないときは待つ", "call": "update", "args": "{'width': 5, 'height': 5, 'tick': 0, 'score': 0, 'phase': 'collect', 'player': {'pos': (1, 1), 'energy': 20, 'max_energy': 30, 'pulse_cooldown': 0}, 'terrain': ['#####', '#...#', '#...#', '#...#', '#####'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(3, 1)], 'exit': (3, 3), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}", "expect": "'wait'"},
+      {"name": "キー入力で右へ進む", "call": "update", "args": "{'width': 5, 'height': 5, 'tick': 0, 'score': 0, 'phase': 'collect', 'player': {'pos': (1, 1), 'energy': 20, 'max_energy': 30, 'pulse_cooldown': 0}, 'terrain': ['#####', '#...#', '#...#', '#...#', '#####'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(3, 1)], 'exit': (3, 3), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': 'right'}", "expect": "'right'"},
+      {"name": "条件を満たせばパルスを発動する", "call": "update", "args": "{'width': 5, 'height': 5, 'tick': 0, 'score': 0, 'phase': 'collect', 'player': {'pos': (1, 1), 'energy': 5, 'max_energy': 30, 'pulse_cooldown': 0}, 'terrain': ['#####', '#...#', '#...#', '#...#', '#####'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(3, 1)], 'exit': (3, 3), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': 'pulse'}", "expect": "'pulse'"},
+      {"name": "待ち時間中のパルスは待機にする", "call": "update", "args": "{'width': 5, 'height': 5, 'tick': 1, 'score': 0, 'phase': 'collect', 'player': {'pos': (1, 1), 'energy': 20, 'max_energy': 30, 'pulse_cooldown': 3}, 'terrain': ['#####', '#...#', '#...#', '#...#', '#####'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(3, 1)], 'exit': (3, 3), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': 'pulse'}", "expect": "'wait'"},
+      {"name": "エネルギー不足のパルスは待機にする", "call": "update", "args": "{'width': 5, 'height': 5, 'tick': 1, 'score': 0, 'phase': 'collect', 'player': {'pos': (1, 1), 'energy': 4, 'max_energy': 30, 'pulse_cooldown': 0}, 'terrain': ['#####', '#...#', '#...#', '#...#', '#####'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(3, 1)], 'exit': (3, 3), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': 'pulse'}", "expect": "'wait'"},
+      {"name": "キー操作でコアを取って脱出する", "sim": {"genre": "scout", "ticks": 10, "board": {"width": 6, "height": 4, "terrain": ["######", "#....#", "#....#", "######"], "initial_pos": [1, 1], "exit": [4, 2], "cores": [[3, 1]], "caches": [], "drones": []}, "rules": {"initial_energy": 8, "max_energy": 20}, "inputs": {"0": "right", "1": "right", "2": "pulse", "3": "pulse", "5": "right", "6": "down"}, "require": {"escaped": true, "no_capture": true, "min_cores": 1}}},
+      {"name": "別の操作でパルスと移動を組み合わせて脱出する", "hidden": true, "sim": {"genre": "scout", "ticks": 8, "board": {"width": 6, "height": 3, "terrain": ["######", "#....#", "######"], "initial_pos": [1, 1], "exit": [4, 1], "cores": [[3, 1]], "caches": [], "drones": [{"id": "d1", "vision_range": 1, "dir": "right", "route": [[2, 1]]}]}, "rules": {"initial_energy": 10, "max_energy": 20}, "inputs": {"0": "pulse", "1": "right", "2": "right", "3": "right"}, "require": {"escaped": true, "no_capture": true, "min_cores": 1}}}
+    ],
+    "wrong_solutions": [
+      {"file": "wrong_return_none.py", "why": "入力がないときに何も return しないと None が返り、InvalidAction になる", "fails": ["入力がないときは待つ", "キー操作でコアを取って脱出する"]},
+      {"file": "wrong_allow_failed_pulse.py", "why": "待ち時間やエネルギーを確かめずに \"pulse\" を返すと、不発でエネルギーを失ってしまう", "fails": ["待ち時間中のパルスは待機にする", "エネルギー不足のパルスは待機にする", "キー操作でコアを取って脱出する"]},
+      {"file": "wrong_no_energy_check.py", "why": "待ち時間だけを見てエネルギー不足を確かめていない", "fails": ["エネルギー不足のパルスは待機にする"]},
+      {"file": "wrong_energy_le.py", "why": "残りエネルギーと消費量がちょうど同じときまで \"wait\" にしてしまっている", "fails": ["条件を満たせばパルスを発動する"]},
+      {"file": "wrong_uppercase.py", "why": "\"WAIT\" や \"RIGHT\" のような大文字は使える行動ではないので InvalidAction になる", "fails": ["入力がないときは待つ", "キー入力で右へ進む", "条件を満たせばパルスを発動する", "待ち時間中のパルスは待機にする", "エネルギー不足のパルスは待機にする", "キー操作でコアを取って脱出する", "別の操作でパルスと移動を組み合わせて脱出する"]}
+    ]
+  },
+  "quiz": [
+    {
+      "id": "q1-output",
+      "type": "predict_output",
+      "question": "このプログラムの実行結果は？",
+      "code": "def update(state):\n    if state[\"input\"] is None:\n        return \"wait\"\n    return state[\"input\"]\n\nprint(update({\"input\": None}))\nprint(update({\"input\": \"pulse\"}))\n",
+      "answer": "wait\npulse\n",
+      "explanation": "1回目は input が None なので \"wait\"、2回目は \"pulse\" がそのまま返ります。"
+    },
+    {
+      "id": "q2-choice",
+      "type": "choice",
+      "question": "コアがまだ残っている（cores = [(4, 2)]）状態で出口のマス (5, 2) に入りました。どうなる？",
+      "choices": ["まだ脱出できない", "その場で脱出成功になる", "残りのコアが自動で回収される"],
+      "answer": 0,
+      "verify_code": "cores = [(4, 2)]\npos = (5, 2)\nexit_pos = (5, 2)\nif not cores and pos == exit_pos:\n    print(\"その場で脱出成功になる\")\nelse:\n    print(\"まだ脱出できない\")\n",
+      "explanation": "脱出できるのはコアをすべて回収した（cores が空で phase が \"extract\" になった）あとだけです。"
+    },
+    {
+      "id": "q3-fill",
+      "type": "fill_blank",
+      "question": "待ち時間が残っているか、エネルギーが消費量より少ないときに \"wait\" を返したい。空欄に入る条件は？",
+      "code": "def check_pulse(cooldown, energy, cost):\n    if ___:\n        return \"wait\"\n    return \"pulse\"\n\nprint(check_pulse(0, 5, 5))\nprint(check_pulse(2, 10, 5))\nprint(check_pulse(0, 3, 5))\n",
+      "blank": "___",
+      "choices": ["cooldown > 0 or energy < cost", "cooldown > 0 and energy < cost", "cooldown > 0 or energy <= cost", "cooldown == 0 or energy < cost"],
+      "answer": 0,
+      "expect_output": "pulse\nwait\nwait\n",
+      "explanation": "どちらか一方でも条件に当てはまれば不発になるため or を使います。エネルギーが消費量と同じ 5 のときは発動できるので < にします。"
+    },
+    {
+      "id": "q4-error",
+      "type": "error_cause",
+      "question": "このコードを実行すると KeyError になります。原因として正しいものはどれ？",
+      "code": "state = {\"player\": {\"pos\": (1, 1), \"energy\": 20}}\nprint(state[\"energy\"])\n",
+      "expected_error": "KeyError",
+      "expected_line": 2,
+      "show_error_name": true,
+      "choices": ["\"energy\" は state の中ではなく、state[\"player\"] の中にある", "辞書の中に別の辞書を入れることはできない", "辞書のキーに文字列は使えない", "\"energy\" の値が整数なので print() できない"],
+      "answer": 0,
+      "verify_fix": "state = {\"player\": {\"pos\": (1, 1), \"energy\": 20}}\nprint(state[\"player\"][\"energy\"])\n",
+      "expect_output": "20\n",
+      "explanation": "入れ子の辞書を読むときは state[\"player\"][\"energy\"] のように外側から順にキーを指定します。"
+    }
+  ]
+}

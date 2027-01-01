@@ -1,0 +1,91 @@
+{
+  "id": "s02-energy-state",
+  "title": "行動列とエネルギー消費をシミュレートする",
+  "concepts": ["for ループ", "累積更新", "入れ子辞書", "min() による上限", "早期 break / return"],
+  "review": {"status": "unreviewed"},
+  "sections": [
+    {"type": "text", "body": "前回の move_cost では1マスのコストを調べました。今回は、行動のリストを先頭から順に実行し、座標と残エネルギーがどう変わるかを追いかけます。\n\nリストの要素を先頭から1つずつ取り出して処理をくり返すには for を使います。変数の値を少しずつ足したり引いたりして更新することを累積更新といい、energy = energy - cost（短く書くと energy -= cost）のように書きます。"},
+    {"type": "code", "code": "energy = 10\ncosts = [1, 2, 3]\nfor cost in costs:\n    energy -= cost\n    print(energy)\n", "output": "9\n7\n4\n"},
+    {"type": "text", "body": "実際のゲーム（次のレッスンから使う update(state)）では、スカウトの情報は辞書 state の中に、さらにもう1つの辞書として入っています。このように辞書の中に辞書が入った形を入れ子辞書といいます。たとえば state[\"player\"] の中の \"energy\" を読むには、state[\"player\"][\"energy\"] のように [] を続けて書きます。"},
+    {"type": "code", "code": "state = {\n    \"tick\": 0,\n    \"player\": {\"pos\": (1, 1), \"energy\": 65, \"max_energy\": 85},\n    \"rules\": {\"wait_recover\": 2, \"bump_cost\": 1},\n}\nprint(state[\"player\"][\"pos\"])\nprint(state[\"player\"][\"energy\"])\nprint(state[\"rules\"][\"wait_recover\"])\n", "output": "(1, 1)\n65\n2\n"},
+    {"type": "text", "body": "セクター探索で \"wait\" を選ぶと、通常床 \".\" の上ではエネルギーが 2 回復しますが、最大値 max_energy を超えることはありません。上限で止めるには組み込み関数 min(a, b) を使います。min(max_energy, energy + 2) と書けば、2 足した値が上限を超えていても max_energy で止まります。また、高重力帯 \"=\" の上で \"wait\" してもエネルギーは変わらず、高負荷帯 \"!\" の上で \"wait\" すると 1 減ります。"},
+    {"type": "code", "code": "max_energy = 10\nenergy = 9\nenergy = min(max_energy, energy + 2)\nprint(energy)\nenergy = min(max_energy, energy + 2)\nprint(energy)\n", "output": "10\n10\n"},
+    {"type": "text", "body": "条件を3つ以上に分けたいときは if / elif / else を使います。また、行動の途中でエネルギーが 0 以下になったら、セクター探索ではその場で行動終了（ガス欠）になり、残りの行動は実行されません。ループを途中で抜けるには break を使います（関数の途中ですぐ結果を返して終わる return でも同じことができます）。"},
+    {"type": "code", "code": "energy = 3\nfor cost in [2, 2, 1]:\n    energy -= cost\n    if energy <= 0:\n        energy = 0\n        break\nprint(energy)\n", "output": "0\n"},
+    {"type": "text", "body": "移動の4方向は、{\"up\": (0, -1), \"down\": (0, 1), \"left\": (-1, 0), \"right\": (1, 0)} のように向きと移動量 (dx, dy) の辞書にしておくと、次のマスを (x + dx, y + dy) でまとめて計算できます。壁 \"#\" や盤面の外へ進もうとしたときは、座標は動かず bump_cost だけエネルギーが減ります。"},
+    {"type": "code", "code": "DIR_VECTORS = {\n    \"up\": (0, -1),\n    \"down\": (0, 1),\n    \"left\": (-1, 0),\n    \"right\": (1, 0),\n}\nx, y = (2, 3)\ndx, dy = DIR_VECTORS[\"up\"]\nprint((x + dx, y + dy))\n", "output": "(2, 2)\n"}
+  ],
+  "task": {
+    "prompt": "関数 simulate_route_energy(start, actions, energy, max_energy, terrain, terrain_costs, bump_cost) を完成させよう。開始座標 start = (x, y) と初期エネルギー energy から始めて、リスト actions の行動を先頭から順に適用し、(最終座標, 残エネルギー) のタプルを return します。\n\nactions には \"up\"、\"down\"、\"left\"、\"right\"、\"wait\" の文字列が入っています。1回ごとのルールは次のとおりです（セクター探索の本番と同じです）。\n- 移動（\"up\"・\"down\"・\"left\"・\"right\"）：次のマスが盤面の中で壁 \"#\" でなければ、そのマスへ移動し、terrain_costs からその地形のコストを引く\n- 移動先が盤面の外または壁 \"#\" のときは、座標は変えずに bump_cost だけエネルギーを引く\n- \"wait\"：座標は変えず、いまいるマスの地形に応じてエネルギーを変える\n  - 通常床 \".\"：2 回復する（ただし max_energy を超えない）\n  - 高重力帯 \"=\"：変化なし\n  - 高負荷帯 \"!\"：1 減る\n- 1回の行動のあとに残エネルギーが 0 以下になったら、残エネルギーを 0 にそろえ、残りの行動は実行せずその場で終了して (現在の座標, 0) を返す\n\nactions が空リスト [] のときは、そのまま (start, energy) を返します。",
+    "starter": "starter.py",
+    "solution": "solution.py",
+    "tests": [
+      {"name": "地形ごとの移動コスト", "call": "simulate_route_energy", "args": "(1, 1), ['right', 'right', 'right', 'right'], 20, 30, ['########', '#..=!..#', '#..#...#', '#......#', '########'], {'.': 1, '=': 2, '!': 3}, 1", "expect": "((5, 1), 13)"},
+      {"name": "壁にぶつかると動かずエネルギーだけ減る", "call": "simulate_route_energy", "args": "(1, 1), ['up', 'left', 'down', 'right', 'right'], 20, 30, ['########', '#..=!..#', '#..#...#', '#......#', '########'], {'.': 1, '=': 2, '!': 3}, 2", "expect": "((2, 2), 12)"},
+      {"name": "wait の地形による違い（床・高重力帯・高負荷帯）", "call": "simulate_route_energy", "args": "(3, 1), ['wait', 'right', 'wait', 'right', 'wait'], 20, 30, ['########', '#..=!..#', '#..#...#', '#......#', '########'], {'.': 1, '=': 2, '!': 3}, 1", "expect": "((5, 1), 17)"},
+      {"name": "wait の回復は max_energy で止まる", "call": "simulate_route_energy", "args": "(1, 1), ['wait', 'wait', 'right'], 19, 20, ['########', '#..=!..#', '#..#...#', '#......#', '########'], {'.': 1, '=': 2, '!': 3}, 1", "expect": "((2, 1), 19)"},
+      {"name": "途中でガス欠になったら即停止する", "call": "simulate_route_energy", "args": "(1, 1), ['right', 'right', 'wait', 'right'], 2, 20, ['########', '#..=!..#', '#..#...#', '#......#', '########'], {'.': 1, '=': 2, '!': 3}, 1", "expect": "((3, 1), 0)"},
+      {"name": "ちょうど 0 になっても即停止し、後ろの wait で復活しない", "call": "simulate_route_energy", "args": "(1, 1), ['right', 'wait', 'right'], 1, 20, ['########', '#..=!..#', '#..#...#', '#......#', '########'], {'.': 1, '=': 2, '!': 3}, 1", "expect": "((2, 1), 0)"},
+      {"name": "行動が空ならそのまま返す", "call": "simulate_route_energy", "args": "(2, 2), [], 15, 20, ['########', '#..=!..#', '#..#...#', '#......#', '########'], {'.': 1, '=': 2, '!': 3}, 1", "expect": "((2, 2), 15)"},
+      {"name": "別の盤面で高負荷帯の待機によるガス欠", "call": "simulate_route_energy", "args": "(1, 1), ['down', 'right', 'wait', 'left'], 5, 10, ['#####', '#.=.#', '#.!##', '#####'], {'.': 1, '=': 2, '!': 3}, 1", "expect": "((2, 2), 0)", "hidden": true}
+    ],
+    "wrong_solutions": [
+      {"file": "wrong_no_stop.py", "why": "エネルギーが 0 以下になってもループを止めないと、残りの行動まで進んだりマイナスのエネルギーになったりする", "fails": ["途中でガス欠になったら即停止する", "ちょうど 0 になっても即停止し、後ろの wait で復活しない", "別の盤面で高負荷帯の待機によるガス欠"]},
+      {"file": "wrong_no_cap.py", "why": "min(max_energy, ...) で上限を付けないと、wait で max_energy を超えて回復してしまう", "fails": ["wait の回復は max_energy で止まる"]},
+      {"file": "wrong_wall_moves.py", "why": "壁にぶつかったときまで座標を更新すると、壁の中へ進んでしまう", "fails": ["壁にぶつかると動かずエネルギーだけ減る"]},
+      {"file": "wrong_wait_always_recovers.py", "why": "地形を見ずに wait で毎回 2 回復すると、高重力帯や高負荷帯のルールと合わなくなる", "fails": ["wait の地形による違い（床・高重力帯・高負荷帯）", "別の盤面で高負荷帯の待機によるガス欠"]},
+      {"file": "wrong_stop_lt_zero.py", "why": "停止条件を energy < 0 にすると、ちょうど 0 になったときに止まらず次の行動を実行してしまう", "fails": ["ちょうど 0 になっても即停止し、後ろの wait で復活しない", "別の盤面で高負荷帯の待機によるガス欠"]}
+    ]
+  },
+  "quiz": [
+    {
+      "id": "q1-output",
+      "type": "predict_output",
+      "question": "このプログラムの実行結果は？",
+      "code": "state = {\"player\": {\"energy\": 4, \"max_energy\": 5}}\nenergy = state[\"player\"][\"energy\"]\nmax_energy = state[\"player\"][\"max_energy\"]\nsteps = 0\nfor change in [3, -3, -2, 2]:\n    steps += 1\n    energy = min(max_energy, energy + change)\n    if energy <= 0:\n        energy = 0\n        break\nprint(steps, energy)\n",
+      "answer": "3 0\n",
+      "explanation": "1回目で 4 + 3 = 7 になりますが上限 5 で止まります。2回目で 2、3回目で 0 になり、if energy <= 0: の break でループを抜けるため、4回目は実行されず 3 0 が出力されます。"
+    },
+    {
+      "id": "q2-fill",
+      "type": "fill_blank",
+      "question": "入れ子辞書 state から今のエネルギーと上限を取り出し、2 回復したあとの値（85）を出力したい。空欄に入る式は？",
+      "code": "state = {\"player\": {\"energy\": 84, \"max_energy\": 85}}\nenergy = min(___, state[\"player\"][\"energy\"] + 2)\nprint(energy)\n",
+      "blank": "___",
+      "choices": [
+        "state[\"player\"][\"max_energy\"]",
+        "state[\"max_energy\"]",
+        "state[\"player\"][\"energy\"]",
+        "state[\"player\"]"
+      ],
+      "answer": 0,
+      "expect_output": "85\n",
+      "explanation": "\"max_energy\" は state の直下ではなく state[\"player\"] の中にあるので、state[\"player\"][\"max_energy\"] と指定します。state[\"max_energy\"] は KeyError になります。"
+    },
+    {
+      "id": "q3-choice",
+      "type": "choice",
+      "question": "残エネルギー energy = 9、上限 max_energy = 10 の状態で min(max_energy, energy + 2) を計算した結果は？",
+      "choices": ["10", "11", "9", "2"],
+      "answer": 0,
+      "verify_code": "energy = 9\nmax_energy = 10\nprint(min(max_energy, energy + 2))\n",
+      "explanation": "energy + 2 は 11 ですが、min(10, 11) は小さい方の 10 を返すため、上限 max_energy を超えずに止まります。"
+    },
+    {
+      "id": "q4-reorder",
+      "type": "reorder",
+      "question": "エネルギー 3 からコスト [2, 2, 1] を順に引き、0 以下になったら 0 にしてループを抜け、行動回数と残エネルギーを \"2 0\" と出力するように、4行を正しい順に並べよう。",
+      "prefix": "energy = 3\nsteps = 0\nfor cost in [2, 2, 1]:\n    steps += 1",
+      "lines": [
+        "    energy -= cost",
+        "    if energy <= 0:",
+        "        energy = 0",
+        "        break"
+      ],
+      "suffix": "print(steps, energy)",
+      "initial_order": [1, 3, 0, 2],
+      "expect_output": "2 0\n",
+      "explanation": "まず energy -= cost でエネルギーを引き、そのあとで if energy <= 0: を調べます。break を先に書くとその時点でループを抜けてしまい、energy = 0 が実行されません。"
+    }
+  ]
+}

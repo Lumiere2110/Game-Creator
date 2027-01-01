@@ -800,7 +800,7 @@ class BrokenErrorCatalogTest(unittest.TestCase):
     def test_session_mode_error_wrong_pattern_is_detected(self):
         invalid = next(e for e in self.full_catalog["errors"] if e["name"] == "InvalidAction")
         self.catalog["errors"] = [json.loads(json.dumps(invalid))]
-        self.entry()["examples"][0]["pattern"] = "wrong-value"
+        self.entry()["examples"][0]["pattern"] = "returned-none"  # 実際は wrong-value
         self.assertFinds("当たるパターンが違います")
 
 

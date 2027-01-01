@@ -1,0 +1,417 @@
+{
+  "id": "s11-game-path-ai",
+  "title": "安い道とエネルギーの残りを考える AI",
+  "concepts": [
+    "複数の目標からの選択",
+    "ソフト回避（危険なマスに点を足す）",
+    "帰りのエネルギーの見積もり",
+    "探索結果が None のときの備え"
+  ],
+  "review": {
+    "status": "unreviewed"
+  },
+  "game_mode": true,
+  "sections": [
+    {
+      "type": "text",
+      "body": "s08 のダイクストラ法、s04 の視界、s05 の電磁パルスを組み合わせて、エネルギーが尽きる前に脱出する AI を作ります。s07 の AI は目標に近づく向きを1歩ずつ選びましたが、今度は目標までの道を全部調べてから最初の一歩を決めます。"
+    },
+    {
+      "type": "text",
+      "body": "コアが複数あるときは、コアごとに何度も探索しなくてもかまいません。ダイクストラ法は安い順にマスを確定していくので、「目標のリストのどれかに着いた」ところで止めれば、それが一番安く行ける目標です。探索では、あとで使う3つの値「使うエネルギー」「着いた目標」「最初の一歩」をまとめて返すことにします。"
+    },
+    {
+      "type": "text",
+      "body": "次は危険なマスの扱いです。やり方は2つあります。\n- ハード回避：危険なマスを壁と同じように通行禁止にする\n- ソフト回避：危険なマスに点（ペナルティ）を足し、できるだけ避けるが、ほかに道がなければ通る\n\nハード回避は分かりやすい反面、ドローンが通路を見ているだけで「道がない」ことになり、動けなくなります。ソフト回避なら、少しの遠回りで済むときは避け、どうしても必要なときは通ります。"
+    },
+    {
+      "type": "code",
+      "code": "routes = [\n    (\"近道\", 4, 30),\n    (\"回り道\", 9, 0),\n]\nscores = []\nfor name, energy, penalty in routes:\n    scores.append((energy + penalty, name))\nprint(scores)\nprint(min(scores)[1])\n",
+      "output": "[(34, '近道'), (9, '回り道')]\n回り道\n"
+    },
+    {
+      "type": "text",
+      "body": "ここで気をつけたいのは、ペナルティは道を選ぶための点で、本当に減るエネルギーではないことです。道を比べる点（score）と、実際に使うエネルギー（energy）を分けて数えないと、足りているのに「足りない」と間違えてしまいます。ヒープには (score, energy, pos, first) の順に入れ、比べるのは score、報告するのは energy にします。"
+    },
+    {
+      "type": "text",
+      "body": "最後はエネルギーの計画です。コアまで行けても、出口へ帰れなければ失敗です。そこで「コアまで」と「コアから出口まで」の両方を足し、少しの余裕も加えて必要な量を見積もります。足りなければ、先に補給キャッシュへ向かいます。"
+    },
+    {
+      "type": "code",
+      "code": "energy = 16\nto_core = 9\nto_exit = 13\nreserve = 5\nneed = to_core + to_exit + reserve\nprint(need)\nprint(energy >= to_core)\nprint(energy >= need)\n",
+      "output": "27\nTrue\nFalse\n"
+    },
+    {
+      "type": "text",
+      "body": "この例では、コアまでの 9 だけを見ると足りているように見えますが、帰りまで考えると足りません。\n\n探索は、目標へ行ける道がないと None を返します。None を3つの変数に分けようとすると TypeError になるので、先に None かどうかを確かめましょう。"
+    },
+    {
+      "type": "code",
+      "code": "path = None\ncost, goal, step = path\nprint(step)\n",
+      "error": "TypeError",
+      "error_line": 2
+    }
+  ],
+  "task": {
+    "prompt": "エネルギーの残りと監視ドローンに気をつけながら、コアを集めて出口へ脱出する update(state) を完成させよう。is_open・danger_penalties・drone_is_near は、できあがったものが最初のコードに入っています。\n\n1. find_path(start, goals, state, penalties)：goals（座標のリスト）のうち一番よい目標までの (使うエネルギー, 着いた目標, 最初の一歩) を返す。行けなければ None\n   - 道は「移動コスト + penalties の点」の合計が小さい順に選ぶ（penalties にないマスは 0 点）\n   - 返すエネルギーには、penalties の点を含めない\n2. update(state)\n   - パルスを使えて（pulse_cooldown == 0、使っても余裕が残る）、近くに動いているドローンがいるなら \"pulse\" を返す\n   - コアが残っていればコアへ、なければ出口へ向かう\n   - 「目標まで + 目標から出口まで + 余裕」にエネルギーが足りなければ、先に \"stable\"（確実）の補給キャッシュへ向かう\n   - 危険なマスは点を足して避けるが、そこしか道がなければ通る\n   - 行ける道がないときもエラーにせず、\"wait\" などの有効な行動を返す\n\n\"unstable\"（不安定）のキャッシュは、この課題では使いません。",
+    "starter": "starter.py",
+    "solution": "solution.py",
+    "tests": [
+      {
+        "name": "高負荷帯を避けて安い道へ進む",
+        "call": "update",
+        "args": "{'width': 8, 'height': 4, 'tick': 3, 'score': 0, 'phase': 'collect', 'player': {'pos': (1, 1), 'energy': 40, 'max_energy': 60, 'pulse_cooldown': 0}, 'terrain': ['########', '#.!!!!.#', '#......#', '########'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(6, 1)], 'exit': (1, 2), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}",
+        "expect": "'down'"
+      },
+      {
+        "name": "ドローンのいる道を避けて遠い側へ回る",
+        "call": "update",
+        "args": "{'width': 10, 'height': 7, 'tick': 3, 'score': 0, 'phase': 'collect', 'player': {'pos': (1, 2), 'energy': 50, 'max_energy': 60, 'pulse_cooldown': 3}, 'terrain': ['##########', '#........#', '#.######.#', '#........#', '#.######.#', '#........#', '##########'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(8, 2)], 'exit': (8, 5), 'caches': [], 'drones': [{'id': 'd1', 'pos': (5, 1), 'dir': 'left', 'state': 'patrol', 'stun_ticks': 0, 'alert_ticks': 0, 'vision_range': 3}], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}",
+        "expect": "'down'"
+      },
+      {
+        "name": "危険でも、そこしか道がなければ進む",
+        "call": "update",
+        "args": "{'width': 7, 'height': 4, 'tick': 3, 'score': 0, 'phase': 'collect', 'player': {'pos': (1, 1), 'energy': 30, 'max_energy': 60, 'pulse_cooldown': 4}, 'terrain': ['#######', '#.....#', '###.###', '#######'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(5, 1)], 'exit': (1, 1), 'caches': [], 'drones': [{'id': 'd1', 'pos': (3, 2), 'dir': 'up', 'state': 'patrol', 'stun_ticks': 0, 'alert_ticks': 0, 'vision_range': 3}], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}",
+        "expect": "'right'"
+      },
+      {
+        "name": "帰りまで足りないときは先に補給する",
+        "call": "update",
+        "args": "{'width': 14, 'height': 5, 'tick': 3, 'score': 0, 'phase': 'collect', 'player': {'pos': (3, 1), 'energy': 16, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['##############', '#............#', '#.##########.#', '#............#', '##############'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(12, 1)], 'exit': (1, 3), 'caches': [{'pos': (1, 2), 'kind': 'stable', 'energy': 20, 'penalty': 0, 'success_prob': 1.0}], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}",
+        "expect": "'left'"
+      },
+      {
+        "name": "帰りまで足りるときは寄り道しない",
+        "call": "update",
+        "args": "{'width': 14, 'height': 5, 'tick': 3, 'score': 0, 'phase': 'collect', 'player': {'pos': (3, 1), 'energy': 38, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['##############', '#............#', '#.##########.#', '#............#', '##############'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(12, 1)], 'exit': (1, 3), 'caches': [{'pos': (1, 2), 'kind': 'stable', 'energy': 20, 'penalty': 0, 'success_prob': 1.0}], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}",
+        "expect": "'right'"
+      },
+      {
+        "name": "近くのドローンを電磁パルスで止める",
+        "call": "update",
+        "args": "{'width': 7, 'height': 4, 'tick': 3, 'score': 0, 'phase': 'collect', 'player': {'pos': (1, 1), 'energy': 30, 'max_energy': 60, 'pulse_cooldown': 0}, 'terrain': ['#######', '#.....#', '#.....#', '#######'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(5, 1)], 'exit': (5, 2), 'caches': [], 'drones': [{'id': 'd1', 'pos': (3, 1), 'dir': 'left', 'state': 'patrol', 'stun_ticks': 0, 'alert_ticks': 0, 'vision_range': 3}], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}",
+        "expect": "'pulse'"
+      },
+      {
+        "name": "行ける目標がないときもエラーにしない",
+        "call": "update",
+        "args": "{'width': 7, 'height': 4, 'tick': 3, 'score': 0, 'phase': 'collect', 'player': {'pos': (1, 1), 'energy': 30, 'max_energy': 60, 'pulse_cooldown': 0}, 'terrain': ['#######', '#..#..#', '#..#..#', '#######'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(5, 1)], 'exit': (5, 2), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}",
+        "expect_in": "('up', 'down', 'left', 'right', 'wait')"
+      },
+      {
+        "name": "高負荷帯の多いセクターから脱出する",
+        "sim": {
+          "genre": "scout",
+          "ticks": 60,
+          "board": {
+            "width": 16,
+            "height": 5,
+            "terrain": [
+              "################",
+              "#..!!!!!!!!!!..#",
+              "#.############.#",
+              "#..............#",
+              "################"
+            ],
+            "initial_pos": [1, 1],
+            "exit": [1, 3],
+            "cores": [
+              [14, 1]
+            ],
+            "caches": [],
+            "drones": []
+          },
+          "rules": {
+            "initial_energy": 42,
+            "max_energy": 60
+          },
+          "require": {
+            "escaped": true,
+            "no_capture": true,
+            "min_cores": 1
+          }
+        }
+      },
+      {
+        "name": "補給してからコアを取りに行く",
+        "sim": {
+          "genre": "scout",
+          "ticks": 60,
+          "board": {
+            "width": 14,
+            "height": 5,
+            "terrain": [
+              "##############",
+              "#............#",
+              "#.##########.#",
+              "#............#",
+              "##############"
+            ],
+            "initial_pos": [3, 1],
+            "exit": [1, 3],
+            "cores": [
+              [12, 1]
+            ],
+            "caches": [
+              {
+                "pos": [1, 2],
+                "kind": "stable",
+                "energy": 20,
+                "penalty": 0,
+                "success_prob": 1.0
+              }
+            ],
+            "drones": []
+          },
+          "rules": {
+            "initial_energy": 16,
+            "max_energy": 40
+          },
+          "require": {
+            "escaped": true,
+            "no_capture": true,
+            "min_cores": 1
+          }
+        }
+      },
+      {
+        "name": "ドローン2体の巡回を抜けて脱出する",
+        "sim": {
+          "genre": "scout",
+          "ticks": 90,
+          "board": {
+            "width": 16,
+            "height": 7,
+            "terrain": [
+              "################",
+              "#..............#",
+              "#.####.##.####.#",
+              "#..............#",
+              "#.####.##.####.#",
+              "#..............#",
+              "################"
+            ],
+            "initial_pos": [14, 3],
+            "exit": [1, 3],
+            "cores": [
+              [8, 1],
+              [7, 5]
+            ],
+            "caches": [],
+            "drones": [
+              {
+                "id": "d1",
+                "vision_range": 4,
+                "dir": "left",
+                "route": [
+                  [12, 3],
+                  [11, 3],
+                  [10, 3],
+                  [9, 3],
+                  [8, 3],
+                  [7, 3],
+                  [6, 3],
+                  [7, 3],
+                  [8, 3],
+                  [9, 3],
+                  [10, 3],
+                  [11, 3]
+                ]
+              },
+              {
+                "id": "d2",
+                "vision_range": 4,
+                "dir": "down",
+                "route": [
+                  [6, 1],
+                  [6, 2],
+                  [6, 3],
+                  [6, 4],
+                  [6, 5],
+                  [6, 4],
+                  [6, 3],
+                  [6, 2]
+                ]
+              }
+            ]
+          },
+          "rules": {
+            "initial_energy": 80,
+            "max_energy": 85
+          },
+          "require": {
+            "escaped": true,
+            "no_capture": true,
+            "min_cores": 2
+          }
+        }
+      },
+      {
+        "name": "縦長のセクターで補給と迂回を両方行う",
+        "hidden": true,
+        "sim": {
+          "genre": "scout",
+          "ticks": 60,
+          "board": {
+            "width": 5,
+            "height": 16,
+            "terrain": [
+              "#####",
+              "#...#",
+              "#.#.#",
+              "#!#.#",
+              "#!#.#",
+              "#!#.#",
+              "#!#.#",
+              "#!#.#",
+              "#!#.#",
+              "#!#.#",
+              "#!#.#",
+              "#!#.#",
+              "#!#.#",
+              "#.#.#",
+              "#...#",
+              "#####"
+            ],
+            "initial_pos": [1, 1],
+            "exit": [3, 1],
+            "cores": [
+              [1, 14]
+            ],
+            "caches": [
+              {
+                "pos": [1, 2],
+                "kind": "stable",
+                "energy": 15,
+                "penalty": 0,
+                "success_prob": 1.0
+              }
+            ],
+            "drones": []
+          },
+          "rules": {
+            "initial_energy": 24,
+            "max_energy": 60
+          },
+          "require": {
+            "escaped": true,
+            "no_capture": true,
+            "min_cores": 1
+          }
+        }
+      }
+    ],
+    "wrong_solutions": [
+      {
+        "file": "wrong_bfs.py",
+        "why": "地形のコストを数えず歩数だけで道を選ぶと、高負荷帯でエネルギーが尽きてしまう",
+        "fails": [
+          "高負荷帯を避けて安い道へ進む",
+          "高負荷帯の多いセクターから脱出する",
+          "縦長のセクターで補給と迂回を両方行う"
+        ]
+      },
+      {
+        "file": "wrong_ignore_danger.py",
+        "why": "危険なマスに点を足さないと、ドローンのいる道へ入って捕まってしまう",
+        "fails": [
+          "ドローンのいる道を避けて遠い側へ回る",
+          "ドローン2体の巡回を抜けて脱出する"
+        ]
+      },
+      {
+        "file": "wrong_hard_avoid.py",
+        "why": "危険なマスを通行禁止にすると、そこしか道がないときに動けなくなる",
+        "fails": [
+          "危険でも、そこしか道がなければ進む",
+          "ドローン2体の巡回を抜けて脱出する"
+        ]
+      },
+      {
+        "file": "wrong_no_supply.py",
+        "why": "エネルギーの残りを確かめないと、補給せずに進んで途中で尽きてしまう",
+        "fails": [
+          "帰りまで足りないときは先に補給する",
+          "補給してからコアを取りに行く",
+          "縦長のセクターで補給と迂回を両方行う"
+        ]
+      },
+      {
+        "file": "wrong_forget_return.py",
+        "why": "コアまでの分だけを数えると、出口へ帰る途中で尽きてしまう",
+        "fails": [
+          "帰りまで足りないときは先に補給する",
+          "補給してからコアを取りに行く",
+          "縦長のセクターで補給と迂回を両方行う"
+        ]
+      },
+      {
+        "file": "wrong_none_crash.py",
+        "why": "探索結果が None のときを考えないと、行ける目標がないときに TypeError になる",
+        "fails": [
+          "行ける目標がないときもエラーにしない"
+        ]
+      }
+    ]
+  },
+  "quiz": [
+    {
+      "id": "q1-output",
+      "type": "predict_output",
+      "question": "このプログラムの実行結果は？",
+      "code": "paths = [(\"A\", 6, 30), (\"B\", 10, 3), (\"C\", 12, 0)]\nbest = None\nfor name, energy, penalty in paths:\n    score = energy + penalty\n    if best is None or score < best[0]:\n        best = (score, energy, name)\nprint(best[2], best[1])\n",
+      "answer": "C 12\n",
+      "explanation": "点は A が 36、B が 13、C が 12 なので、一番小さい C が選ばれます。表示しているのは点ではなく、実際に使うエネルギー（12）です。"
+    },
+    {
+      "id": "q2-fill",
+      "type": "fill_blank",
+      "question": "コアを取って出口へ帰るまでに必要なエネルギー（余裕 5 を含めて 24）を求めたい。空欄に入る式は？",
+      "code": "to_core = 8\ncore_to_exit = 11\nreserve = 5\nneed = ___\nprint(need)\n",
+      "blank": "___",
+      "choices": [
+        "to_core + core_to_exit + reserve",
+        "to_core + reserve",
+        "max(to_core, core_to_exit) + reserve",
+        "core_to_exit - to_core + reserve"
+      ],
+      "answer": 0,
+      "expect_output": "24\n",
+      "explanation": "行き（8）と、コアから出口まで（11）と、余裕（5）を全部足して 24 です。行きの分だけで判断すると、帰り道で尽きてしまいます。"
+    },
+    {
+      "id": "q3-choice",
+      "type": "choice",
+      "question": "危険なマスを「通行禁止」にせず「点を足す」やり方にすると、どんなよい点がある？",
+      "choices": [
+        "避けられるときは避け、ほかに道がないときは通ることができる",
+        "危険なマスを通っても、ドローンに見つからなくなる",
+        "点を足した分だけ、エネルギーの消費が減る",
+        "探索をしなくても、最初の一歩が分かる"
+      ],
+      "answer": 0,
+      "explanation": "点を足しても、そのマスは候補に残ります。遠回りの方が点が小さければ避け、ほかに道がなければそこを通ります。ドローンに見つからなくなるわけではありません。"
+    },
+    {
+      "id": "q4-error",
+      "type": "error_cause",
+      "question": "このコードを実行すると TypeError になります。原因として正しいものはどれ？",
+      "code": "def find_path(goals):\n    if not goals:\n        return None\n    return 3, goals[0], \"up\"\n\ncost, goal, step = find_path([])\nprint(step)\n",
+      "expected_error": "TypeError",
+      "expected_line": 6,
+      "show_error_name": true,
+      "choices": [
+        "道がないときの None を、3つの変数に分けようとしている",
+        "return で3つの値を返すことはできない",
+        "空のリストを引数に渡すことはできない",
+        "変数 step に文字列は入れられない"
+      ],
+      "answer": 0,
+      "verify_fix": "def find_path(goals):\n    if not goals:\n        return None\n    return 3, goals[0], \"up\"\n\npath = find_path([])\nif path is None:\n    print(\"wait\")\nelse:\n    print(path[2])\n",
+      "expect_output": "wait\n",
+      "explanation": "目標が空なので find_path は None を返します。None は3つに分けられないため TypeError になります。先に path is None を確かめましょう。"
+    }
+  ]
+}

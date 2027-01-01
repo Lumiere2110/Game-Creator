@@ -1434,10 +1434,10 @@ def _make_state_converter():
     _tuple = tuple
     _isinstance = isinstance
     _dict_items = dict.items
-    _point_keys = frozenset({"head", "target", "bonus"})
-    _point_list_keys = frozenset({"body", "obstacles", "targets"})
+    _point_keys = frozenset({"head", "target", "bonus", "exit"})
+    _point_list_keys = frozenset({"body", "obstacles", "targets", "cores"})
 
-    def convert_drone(raw: object) -> object:
+    def convert_pos(raw: object) -> object:
         if not _isinstance(raw, _dict):
             return raw
         return {k: _tuple(v) if k == "pos" and _isinstance(v, _list) else v for k, v in _dict_items(raw)}
@@ -1451,8 +1451,10 @@ def _make_state_converter():
                 result[key] = _tuple(value)
             elif key in _point_list_keys and _isinstance(value, _list):
                 result[key] = [_tuple(item) if _isinstance(item, _list) else item for item in value]
-            elif key == "drones" and _isinstance(value, _list):
-                result[key] = [convert_drone(item) for item in value]
+            elif key in ("drones", "caches") and _isinstance(value, _list):
+                result[key] = [convert_pos(item) for item in value]
+            elif key == "player":
+                result[key] = convert_pos(value)
             else:
                 result[key] = value
         return result

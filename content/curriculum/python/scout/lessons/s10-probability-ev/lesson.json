@@ -1,0 +1,160 @@
+{
+  "id": "s10-probability-ev",
+  "title": "確率と期待値で不安定キャッシュを判断する",
+  "concepts": ["確率と期待値", "上限の切り詰め（min()）", "破産リスク（最悪ケース判定）", "条件の分解"],
+  "review": {"status": "unreviewed"},
+  "sections": [
+    {"type": "text", "body": "セクター探索の盤面には、エネルギーを回復できる補給キャッシュが置かれています。キャッシュには、確実に回復する \"stable\"（安定）と、確率で結果が変わる \"unstable\"（不安定）の2種類があります。不安定キャッシュを開けると、確率 success_prob で energy だけ回復しますが、失敗（確率 1 - success_prob）すると逆に penalty だけエネルギーが減ります。"},
+    {"type": "text", "body": "確率で結果が変わる選択が得かどうかを数値で比べるには、期待値（平均してどれくらい増減するかの見込み）を使います。成功確率を p、成功したときの増加量を G、失敗したときの減少量を L とすると、キャッシュ1回あたりの期待利得は p * G - (1 - p) * L です。キャッシュまで寄り道して使うエネルギー detour_cost があるときは、期待利得から detour_cost を引いた「純期待利得」で判断します。"},
+    {"type": "code", "code": "prob = 0.5\ngain = 24\npenalty = 6\ndetour_cost = 6\nexpected_gain = prob * gain - (1 - prob) * penalty\nnet_ev = expected_gain - detour_cost\nprint(expected_gain)\nprint(net_ev)\n", "output": "9.0\n3.0\n"},
+    {"type": "text", "body": "ここで気をつけたい1つ目の落とし穴が「上限の切り詰め」です。エネルギーは上限 max_energy を超えて回復しません。たとえば残り 80（上限 85）のときに回復量 20 のキャッシュが成功しても、実際に増える量（実効回復量）は min(85, 80 + 20) - 80 = 5 だけです。満タン近くでは実効回復量が小さくなるため、見た目の回復量だけで計算すると損な寄り道をしてしまいます。"},
+    {"type": "code", "code": "after_move = 80\nmax_energy = 85\neffective_gain = min(max_energy, after_move + 20) - after_move\nexpected_gain = 0.5 * effective_gain - 0.5 * 6\nnet_ev = expected_gain - 2\nprint(effective_gain)\nprint(expected_gain)\nprint(net_ev)\n", "output": "5\n-0.5\n-2.5\n"},
+    {"type": "text", "body": "2つ目の落とし穴が「破産リスク（最悪ケースの安全制約）」です。期待値は何度も繰り返したときの平均なので、たとえ純期待利得が大きくプラスでも、失敗した1回でエネルギーが 0 以下（ガス欠）になればその場でゲームオーバーになります。また、キャッシュのマスへ着く前に current_energy - detour_cost <= 0 でガス欠になるなら、そもそも取りに行けません。"},
+    {"type": "code", "code": "current_energy = 10\ndetour_cost = 4\npenalty = 6\nafter_move = current_energy - detour_cost\nafter_fail = after_move - penalty\nnet_ev = 0.5 * 24 - 0.5 * penalty - detour_cost\nprint(after_move, after_fail, net_ev)\nprint(after_move > 0 and after_fail > 0 and net_ev > 0)\n", "output": "6 0 5.0\nFalse\n"},
+    {"type": "text", "body": "このように、確率のからむ判断では「①移動して生き残る」「②最悪（失敗）でも生き残る」「③上限を考えた純期待利得が 0 より大きい」の3つの条件に分けて確かめると、安全で賢い AI になります。"}
+  ],
+  "task": {
+    "prompt": "不安定キャッシュを含む補給キャッシュに寄り道して取るべきかを判断する関数 should_take_cache(current_energy, max_energy, detour_cost, cache) を完成させよう。取るべきなら True、避けるべきなら False（bool）を return します。\n\n- current_energy：現在の残エネルギー（整数）\n- max_energy：エネルギーの上限（整数）\n- detour_cost：キャッシュのマスへ寄り道するために消費するエネルギー（0 以上の整数）\n- cache：キャッシュ辞書 {\"pos\": (x, y), \"kind\": \"stable\" または \"unstable\", \"energy\": 回復量, \"penalty\": 失敗時の減少量, \"success_prob\": 成功確率}\n\nスカウトはまず detour_cost だけ消費してキャッシュのマスへ移動し（移動直後の残エネルギーを after_move = current_energy - detour_cost とする）、そのあとでキャッシュを開けます。次の3条件をすべて満たすときだけ True を返してください。\n\n1. 移動生存：after_move > 0（到達時点でエネルギーが 1 以上残っている）\n2. 失敗時生存：cache[\"kind\"] == \"unstable\"（かつ失敗の可能性がある）とき、失敗してもエネルギーが尽きない（after_move - cache[\"penalty\"] > 0）\n3. 純期待利得が正：上限 max_energy で切り詰めた実効回復量 effective_gain = min(max_energy, after_move + cache[\"energy\"]) - after_move を使って期待利得を求め、detour_cost を引いた純期待利得が 0 より大きい（> 0。ちょうど 0 は False）\n   - \"stable\" のときは成功確率 1.0・ペナルティ 0 として扱う（純期待利得は effective_gain - detour_cost）\n   - \"unstable\" のときの純期待利得は p * effective_gain - (1 - p) * penalty - detour_cost（p = cache[\"success_prob\"]）",
+    "starter": "starter.py",
+    "solution": "solution.py",
+    "tests": [
+      {
+        "name": "確実キャッシュで純利得が正なら取る",
+        "call": "should_take_cache",
+        "args": "40, 85, 6, {'pos': (2, 6), 'kind': 'stable', 'energy': 14, 'penalty': 0, 'success_prob': 1.0}",
+        "expect": "True"
+      },
+      {
+        "name": "期待値が正で安全な不安定キャッシュは取る",
+        "call": "should_take_cache",
+        "args": "30, 85, 6, {'pos': (10, 8), 'kind': 'unstable', 'energy': 24, 'penalty': 6, 'success_prob': 0.6}",
+        "expect": "True"
+      },
+      {
+        "name": "期待値が正でも失敗時にガス欠するなら取らない",
+        "call": "should_take_cache",
+        "args": "10, 85, 4, {'pos': (10, 8), 'kind': 'unstable', 'energy': 24, 'penalty': 6, 'success_prob': 0.6}",
+        "expect": "False"
+      },
+      {
+        "name": "移動の寄り道だけでガス欠するなら取らない",
+        "call": "should_take_cache",
+        "args": "5, 85, 5, {'pos': (2, 6), 'kind': 'stable', 'energy': 20, 'penalty': 0, 'success_prob': 1.0}",
+        "expect": "False"
+      },
+      {
+        "name": "満タン付近は上限切り詰めで期待利得が負になり取らない",
+        "call": "should_take_cache",
+        "args": "82, 85, 2, {'pos': (10, 8), 'kind': 'unstable', 'energy': 24, 'penalty': 6, 'success_prob': 0.6}",
+        "expect": "False"
+      },
+      {
+        "name": "寄り道コストが大きすぎて純期待利得が負なら取らない",
+        "call": "should_take_cache",
+        "args": "50, 85, 15, {'pos': (10, 8), 'kind': 'unstable', 'energy': 24, 'penalty': 6, 'success_prob': 0.6}",
+        "expect": "False"
+      },
+      {
+        "name": "純期待利得がちょうど 0 なら取らない",
+        "call": "should_take_cache",
+        "args": "30, 85, 4, {'pos': (6, 4), 'kind': 'unstable', 'energy': 12, 'penalty': 4, 'success_prob': 0.5}",
+        "expect": "False"
+      },
+      {
+        "name": "上限切り詰めがあっても純期待利得が正かつ安全なら取る",
+        "call": "should_take_cache",
+        "args": "70, 80, 5, {'pos': (8, 5), 'kind': 'unstable', 'energy': 20, 'penalty': 4, 'success_prob': 0.75}",
+        "expect": "True",
+        "hidden": true
+      }
+    ],
+    "wrong_solutions": [
+      {
+        "file": "wrong_ignore_bankruptcy.py",
+        "why": "失敗したときの残エネルギーを調べないと、期待値が正でも失敗時にガス欠するキャッシュを取ってしまう",
+        "fails": ["期待値が正でも失敗時にガス欠するなら取らない"]
+      },
+      {
+        "file": "wrong_ignore_cap.py",
+        "why": "max_energy による上限の切り詰めを無視すると、満タン付近のキャッシュの期待値を過大に見積もってしまう",
+        "fails": ["満タン付近は上限切り詰めで期待利得が負になり取らない"]
+      },
+      {
+        "file": "wrong_ignore_detour.py",
+        "why": "期待利得から detour_cost を引き忘れると、寄り道で損をするキャッシュまで取ってしまう",
+        "fails": [
+          "満タン付近は上限切り詰めで期待利得が負になり取らない",
+          "寄り道コストが大きすぎて純期待利得が負なら取らない",
+          "純期待利得がちょうど 0 なら取らない"
+        ]
+      },
+      {
+        "file": "wrong_allow_zero_ev.py",
+        "why": "純期待利得を >= 0 で判定すると、ちょうど 0（得をしない）のときまで True になってしまう",
+        "fails": ["純期待利得がちょうど 0 なら取らない"]
+      },
+      {
+        "file": "wrong_no_survival.py",
+        "why": "移動生存と失敗時生存をどちらも調べないと、到達前や失敗時にガス欠するキャッシュを取ってしまう",
+        "fails": [
+          "期待値が正でも失敗時にガス欠するなら取らない",
+          "移動の寄り道だけでガス欠するなら取らない"
+        ]
+      }
+    ]
+  },
+  "quiz": [
+    {
+      "id": "q1-output",
+      "type": "predict_output",
+      "question": "このプログラムの実行結果は？",
+      "code": "after_move = 80\nmax_energy = 85\neffective_gain = min(max_energy, after_move + 20) - after_move\nexpected = 0.5 * effective_gain - 0.5 * 4\nprint(effective_gain)\nprint(expected)\n",
+      "answer": "5\n0.5\n",
+      "explanation": "上限 85 で切り詰められるため実効回復量は 85 - 80 = 5 です。期待利得は 0.5 * 5 - 0.5 * 4 = 2.5 - 2.0 = 0.5 になります。"
+    },
+    {
+      "id": "q2-fill",
+      "type": "fill_blank",
+      "question": "上限 max_energy を考えたときの実効回復量（7）を求めたい。空欄に入る式は？",
+      "code": "after_move = 78\nmax_energy = 85\ncache_energy = 20\neffective_gain = ___\nprint(effective_gain)\n",
+      "blank": "___",
+      "choices": [
+        "min(max_energy, after_move + cache_energy) - after_move",
+        "min(max_energy, cache_energy)",
+        "max(max_energy, after_move + cache_energy) - after_move",
+        "max_energy - cache_energy"
+      ],
+      "answer": 0,
+      "expect_output": "7\n",
+      "explanation": "回復後のエネルギーは min(max_energy, after_move + cache_energy) で 85 になり、元の after_move（78）を引くと実効回復量 7 が求まります。"
+    },
+    {
+      "id": "q3-bankruptcy",
+      "type": "choice",
+      "question": "ある不安定キャッシュは純期待利得が +8.0 ですが、失敗すると残エネルギーが 0 になってしまいます。このキャッシュを避けるべき理由として最も適切なものはどれ？",
+      "choices": [
+        "期待値は平均の見込みであり、失敗した1回でガス欠して即ゲームオーバーになるから",
+        "期待値が正でも、不安定キャッシュは必ず失敗するから",
+        "キャッシュを取るとスコアが必ず 0 に戻るから",
+        "Python では小数の期待値と 0 を比べられないから"
+      ],
+      "answer": 0,
+      "explanation": "ゲームオーバーになるとその先の平均は取り返せません。期待値が高くても、最悪ケース（失敗時）でエネルギーが 0 以下になる行動は避ける必要があります。"
+    },
+    {
+      "id": "q4-reorder",
+      "type": "reorder",
+      "question": "移動後のエネルギー・上限を考えた実効回復量・純期待利得を順に計算して \"75 10 -2.0\" と出力するように、4行を正しい順に並べよう。",
+      "prefix": "energy = 80\nmax_energy = 85\ndetour = 5",
+      "lines": [
+        "after = energy - detour",
+        "gain = min(max_energy, after + 20) - after",
+        "ev = 0.5 * gain - 0.5 * 4 - detour",
+        "print(after, gain, ev)"
+      ],
+      "initial_order": [2, 0, 3, 1],
+      "expect_output": "75 10 -2.0\n",
+      "explanation": "まず移動後の残エネルギー after（75）を求め、それを使って上限で切り詰めた実効回復量 gain（10）を計算します。次に純期待利得 ev（-2.0）を出し、最後に print で出力します。"
+    }
+  ]
+}

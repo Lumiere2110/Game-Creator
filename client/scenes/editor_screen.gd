@@ -44,7 +44,7 @@ var runner := RunnerClient.new()
 ## ゲームモード（段階5）の関連状態。
 var game_mode: bool = false
 var genre_config: Dictionary = {}
-var game: SnakeGame = null
+var game: GridGame = null
 var game_panel: GamePanel = null
 var game_session: GameRunnerSession = null
 var pause_button: Button = null
@@ -155,7 +155,7 @@ func setup(content: ContentDB, p_language: Dictionary, p_genre: Dictionary,
 		store.slot = "game"
 	if game_mode:
 		genre_config = content.get_genre_config(str(genre.get("id", "")))
-		game = SnakeGame.new(genre_config)
+		game = GridGame.create(str(genre.get("id", "")), genre_config)
 		game_session = GameRunnerSession.new()
 		game_session.session_started.connect(_on_game_session_started)
 		game_session.tick_received.connect(_on_game_tick_received)
@@ -348,7 +348,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	var key := event as InputEventKey
 	if key == null or not key.pressed or key.echo or key.is_command_or_control_pressed():
 		return
-	var dir_name: String = GamePanel.keycode_to_direction(key.keycode)
+	var dir_name: String = game.action_for_key(key.keycode)
 	if dir_name != "":
 		game.queue_input(dir_name)
 		get_viewport().set_input_as_handled()
@@ -451,7 +451,7 @@ func apply_freedev_config(new_config: Dictionary, challenge_id: String) -> bool:
 	freedev_project["config"] = clean
 	freedev_project["challenge_id"] = challenge_id
 	genre_config = FreeDevConfig.to_game_config(clean, _base_genre_config)
-	game.configure(genre_config)
+	(game as FreeDevGame).configure(genre_config)
 	game.reset(game_panel.get_seed_value())
 	game_panel.set_tick_ms(int(genre_config["timing"]["default_tick_ms"]))
 	game_panel.refresh("")
@@ -948,6 +948,14 @@ static func describe_case(case: Dictionary) -> PackedStringArray:
 			var req_parts: PackedStringArray = PackedStringArray()
 			if bool(req.get("no_collision", false)):
 				req_parts.append("衝突しないこと")
+			if bool(req.get("no_capture", false)):
+				req_parts.append("ドローンに捕まらないこと")
+			if bool(req.get("escaped", false)):
+				req_parts.append("コアを全部集めて脱出すること")
+			if req.has("min_cores"):
+				req_parts.append("コア %d 個以上" % int(req["min_cores"]))
+			if req.has("min_energy_left"):
+				req_parts.append("エネルギーを %d 以上残すこと" % int(req["min_energy_left"]))
 			if req.has("min_ticks_survived") and req.get("min_ticks_survived") != null:
 				req_parts.append("%d ティック以上生存" % int(req.get("min_ticks_survived", 0)))
 			if req.has("min_targets") and req.get("min_targets") != null:
@@ -964,12 +972,16 @@ static func describe_case(case: Dictionary) -> PackedStringArray:
 				act_parts.append("%d ティック" % int(act.get("ticks", 0)))
 			if act.has("targets") and act.get("targets") != null:
 				act_parts.append("目標 %d 個" % int(act.get("targets", 0)))
+			if act.has("cores"):
+				act_parts.append("コア %d 個" % int(act["cores"]))
+			if act.has("energy"):
+				act_parts.append("残りエネルギー %d" % int(act["energy"]))
 			if act.has("score") and act.get("score") != null:
 				act_parts.append("スコア %d" % int(act.get("score", 0)))
 			var reason_var: Variant = act.get("end_reason")
 			var reason_str: String = str(reason_var) if reason_var != null else ""
 			var reason_label: String = (
-				str(SnakeGame.END_REASON_LABELS.get(reason_str, reason_str))
+				GridGame.describe_end_reason(reason_str)
 				if reason_str != ""
 				else "完走"
 			)
@@ -1246,8 +1258,8 @@ func _send_next_tick() -> bool:
 	if not game_session.send_tick(_tick_seq, state_dict):
 		if input_val is String and str(input_val) != "":
 			game.input_queue.push_front(str(input_val))
-			if game.input_queue.size() > SnakeGame.MAX_INPUT_QUEUE:
-				game.input_queue.resize(SnakeGame.MAX_INPUT_QUEUE)
+			if game.input_queue.size() > GridGame.MAX_INPUT_QUEUE:
+				game.input_queue.resize(GridGame.MAX_INPUT_QUEUE)
 		return false
 	_last_tick_state = state_dict
 	return true
@@ -1315,7 +1327,7 @@ func _on_game_tick_received(response: Dictionary) -> void:
 			game.end_reason = "error"
 		if game_session != null:
 			game_session.stop(false)
-		var summary: String = SnakeGame.format_state_summary(_last_tick_state)
+		var summary: String = game.summarize_state(_last_tick_state) if game != null else ""
 		if summary != "":
 			_append_game_output(summary + "\n")
 		var err_var: Variant = response.get("error")

@@ -6,8 +6,8 @@ signal seed_changed(new_seed: int)
 signal tick_ms_changed(new_tick_ms: int)
 signal direction_input(dir_name: String)
 
-var game: SnakeGame = null
-var canvas: SnakeCanvas = null
+var game: GridGame = null
+var canvas: GridCanvas = null
 var score_label: Label = null
 var tick_label: Label = null
 var state_label: Label = null
@@ -15,6 +15,7 @@ var seed_spin: SpinBox = null
 var speed_slider: HSlider = null
 var speed_label: Label = null
 var hint_label: Label = null
+var hud_label: Label = null
 
 var _default_seed: int = 42
 var _default_tick_ms: int = 180
@@ -32,7 +33,7 @@ func _ready() -> void:
 		_apply_canvas_reduce_motion()
 
 
-func setup(p_game: SnakeGame, genre_config: Dictionary) -> void:
+func setup(p_game: GridGame, genre_config: Dictionary) -> void:
 	game = p_game
 	_default_seed = int(genre_config.get("default_seed", 42))
 	var timing_var: Variant = genre_config.get("timing", {})
@@ -67,6 +68,11 @@ func _build_ui() -> void:
 	state_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	info_bar.add_child(state_label)
 
+	hud_label = _make_label("", SFTheme.TEXT)
+	hud_label.visible = game.hud_text() != ""
+	hud_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	add_child(hud_label)
+
 	# 盤面キャンバス
 	var canvas_frame := PanelContainer.new()
 	canvas_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -74,7 +80,7 @@ func _build_ui() -> void:
 	canvas_frame.add_theme_stylebox_override("panel", SFTheme.box(SFTheme.BG, SFTheme.ACCENT_DIM, 1))
 	add_child(canvas_frame)
 
-	canvas = SnakeCanvas.new()
+	canvas = ScoutCanvas.new() if game is ScoutGame else SnakeCanvas.new()
 	canvas.set_game(game)
 	canvas.gui_input.connect(_on_canvas_gui_input)
 	canvas_frame.add_child(canvas)
@@ -113,7 +119,7 @@ func _build_ui() -> void:
 	speed_label.custom_minimum_size = Vector2(54, 0)
 	ctrl_bar.add_child(speed_label)
 
-	hint_label = _make_label("盤面クリック（または Alt+G）後、矢印キー／WASD で方向入力できます", SFTheme.MUTED)
+	hint_label = _make_label(game.hint_text(), SFTheme.MUTED)
 	hint_label.add_theme_font_size_override("font_size", SFTheme.scaled_size(13, _ui_scale))
 	hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(hint_label)
@@ -159,7 +165,7 @@ func _apply_canvas_reduce_motion() -> void:
 func apply_ui_scale(ui_scale: float) -> void:
 	_ui_scale = clampf(ui_scale, 0.9, 1.4)
 	var body_sz: int = SFTheme.scaled_size(14, _ui_scale)
-	for lbl: Label in [score_label, tick_label, state_label, speed_label, _seed_caption, _speed_caption]:
+	for lbl: Label in [score_label, tick_label, state_label, hud_label, speed_label, _seed_caption, _speed_caption]:
 		if lbl != null:
 			lbl.add_theme_font_size_override("font_size", body_sz)
 	if hint_label != null:
@@ -173,6 +179,8 @@ func refresh(error_overlay: String = "", is_paused: bool = false) -> void:
 		score_label.text = "スコア: %d" % game.score
 	if tick_label != null:
 		tick_label.text = "ティック: %d" % game.tick
+	if hud_label != null:
+		hud_label.text = game.hud_text()
 	if state_label != null:
 		var status_text: String = "○ 待機中"
 		var status_color: Color = SFTheme.MUTED
@@ -220,24 +228,10 @@ func _on_canvas_gui_input(event: InputEvent) -> void:
 		return
 	if key.is_command_or_control_pressed():
 		return
-	var dir_name: String = keycode_to_direction(key.keycode)
+	var dir_name: String = game.action_for_key(key.keycode)
 	if dir_name != "":
 		direction_input.emit(dir_name)
 		canvas.accept_event()
-
-
-static func keycode_to_direction(keycode: Key) -> String:
-	match keycode:
-		KEY_UP, KEY_W:
-			return "up"
-		KEY_DOWN, KEY_S:
-			return "down"
-		KEY_LEFT, KEY_A:
-			return "left"
-		KEY_RIGHT, KEY_D:
-			return "right"
-		_:
-			return ""
 
 
 func _make_label(text: String, color: Color) -> Label:

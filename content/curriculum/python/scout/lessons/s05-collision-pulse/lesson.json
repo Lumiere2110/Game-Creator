@@ -1,0 +1,144 @@
+{
+  "id": "s05-collision-pulse",
+  "title": "すれ違い判定と電磁パルスの有効範囲",
+  "concepts": ["1ティックの処理順と接触", "すれ違いの仕組み", "マンハッタン距離（abs()）", "複合条件（and / or）", "タプルで複数の値を返す"],
+  "review": {"status": "unreviewed"},
+  "sections": [
+    {"type": "text", "body": "監視ドローンにいつ捕まるかは、1ティックの処理順で決まります。セクター探索の1ティックでは、次の順番で処理が進みます。\n\n1. スカウトが行動する（移動・待機・電磁パルス）\n2. スカウトのマスに「動けるドローン（state が \"stunned\" 以外）」がいれば、その場で捕まる\n3. コアの回収・補給キャッシュ・脱出の判定\n4. 動けるドローンが1体ずつ移動し、スカウトと同じマスに入ったら捕まる（そのあと視界を更新）\n\nここで大切なのが、正面からの「すれ違い」です。スカウトが (2, 3)、動けるドローンが (3, 3) にいるとき、スカウトが右へ動いて (3, 3) に入ると、ドローンが動く前の手順 2 で同じマスになり、その瞬間に捕まります。別のすれ違い判定がなくても、「動けるドローンのいるマスへ入ると捕まる」規則だけで正面のすれ違いも防がれています。一方、\"stunned\" 中のドローンは手順 2 でも手順 4 でも捕獲の対象にならないため、スタン中のドローンのマスは安全に通り抜けられます。"},
+    {"type": "code", "code": "scout_pos = (3, 3)\ndrones = [\n    {\"id\": \"d1\", \"pos\": (3, 3), \"state\": \"stunned\"},\n    {\"id\": \"d2\", \"pos\": (5, 3), \"state\": \"patrol\"},\n]\ncaptured = False\nfor drone in drones:\n    if drone[\"state\"] != \"stunned\" and drone[\"pos\"] == scout_pos:\n        captured = True\nprint(captured)\n", "output": "False\n"},
+    {"type": "text", "body": "ドローンを無力化（\"stunned\" に）する行動が \"pulse\"（電磁パルス）です。発動するには次の2つの条件を両方満たす必要があります。\n\n- player[\"pulse_cooldown\"] == 0（待ち時間が 0）\n- player[\"energy\"] >= pulse_cost（エネルギーがコスト以上）\n\nどちらか一方でも満たさないと不発になり、ドローンは止まらずにエネルギーだけ減ります。発動に成功すると、スカウトからマンハッタン距離が pulse_radius 以下（<=）のドローンがすべて \"stunned\" になります。2点 (x1, y1) と (x2, y2) のマンハッタン距離は、絶対値を返す abs() を使って abs(x1 - x2) + abs(y1 - y2) で計算します。視界と違い、電磁パルスは壁 \"#\" を隔てていても距離内なら届きます。"},
+    {"type": "code", "code": "px, py = (2, 3)\nradius = 2\nfor pos in [(3, 4), (4, 3), (4, 4)]:\n    dx, dy = pos\n    dist = abs(dx - px) + abs(dy - py)\n    print(pos, dist, dist <= radius)\n", "output": "(3, 4) 2 True\n(4, 3) 2 True\n(4, 4) 3 False\n"},
+    {"type": "text", "body": "関数から「発動できるか（bool）」と「新たに無力化できるドローン数（int）」のように2つの値をまとめて返したいときは、return (True, count) のようにタプルを使います。複数の条件を組み合わせるときは、すべて満たすなら and、どちらか一方なら or を使います。また、dist < pulse_radius と書くと、ちょうど距離が pulse_radius のドローンを見落としてしまうので、境界を含むかどうか（< か <= か）を必ず確かめましょう。"},
+    {"type": "code", "code": "def check_ready(cooldown, energy, cost):\n    if cooldown > 0 or energy < cost:\n        return (False, 0)\n    return (True, energy - cost)\n\nok, left = check_ready(0, 12, 5)\nprint(ok, left)\nprint(check_ready(2, 12, 5))\n", "output": "True 7\n(False, 0)\n"}
+  ],
+  "task": {
+    "prompt": "関数 evaluate_pulse(player, drones, pulse_cost, pulse_radius) を完成させよう。電磁パルスを発動できるか（bool）と、発動したときに新たに無力化できるドローン数（int）をタプル (発動可否, ドローン数) で return します。\n\n- player は {\"pos\": (x, y), \"energy\": 残り, \"max_energy\": 上限, \"pulse_cooldown\": 待ち時間} の辞書\n- drones はドローン辞書（{\"pos\": (x, y), \"state\": 状態, ...}）のリスト\n- player[\"pulse_cooldown\"] > 0 または player[\"energy\"] < pulse_cost のときは発動できないので (False, 0) を返す\n- 発動できるときは、スカウトとのマンハッタン距離が pulse_radius 以下（<=）で、かつ state が \"stunned\" ではないドローン（\"patrol\" と \"alert\"）の数を数え、(True, 数) を返す\n- すでに \"stunned\" のドローンは数えない。範囲内にドローンがいなくても、発動条件を満たしていれば (True, 0) を返す",
+    "starter": "starter.py",
+    "solution": "solution.py",
+    "tests": [
+      {
+        "name": "範囲境界のドローンを数える",
+        "call": "evaluate_pulse",
+        "args": "{'pos': (3, 3), 'energy': 20, 'max_energy': 85, 'pulse_cooldown': 0}, [{'id': 'd1', 'pos': (4, 3), 'dir': 'left', 'state': 'patrol', 'stun_ticks': 0, 'alert_ticks': 0, 'vision_range': 4}, {'id': 'd2', 'pos': (4, 4), 'dir': 'up', 'state': 'alert', 'stun_ticks': 0, 'alert_ticks': 2, 'vision_range': 4}, {'id': 'd3', 'pos': (5, 4), 'dir': 'down', 'state': 'patrol', 'stun_ticks': 0, 'alert_ticks': 0, 'vision_range': 4}], 5, 2",
+        "expect": "(True, 2)"
+      },
+      {
+        "name": "すでにスタン中のドローンは数えない",
+        "call": "evaluate_pulse",
+        "args": "{'pos': (3, 3), 'energy': 20, 'max_energy': 85, 'pulse_cooldown': 0}, [{'id': 'd1', 'pos': (3, 2), 'dir': 'down', 'state': 'stunned', 'stun_ticks': 2, 'alert_ticks': 0, 'vision_range': 4}, {'id': 'd2', 'pos': (2, 3), 'dir': 'right', 'state': 'patrol', 'stun_ticks': 0, 'alert_ticks': 0, 'vision_range': 4}, {'id': 'd3', 'pos': (5, 3), 'dir': 'left', 'state': 'stunned', 'stun_ticks': 1, 'alert_ticks': 0, 'vision_range': 4}], 5, 2",
+        "expect": "(True, 1)"
+      },
+      {
+        "name": "クールダウン中は発動できない",
+        "call": "evaluate_pulse",
+        "args": "{'pos': (3, 3), 'energy': 20, 'max_energy': 85, 'pulse_cooldown': 2}, [{'id': 'd1', 'pos': (3, 4), 'dir': 'up', 'state': 'patrol', 'stun_ticks': 0, 'alert_ticks': 0, 'vision_range': 4}], 5, 2",
+        "expect": "(False, 0)"
+      },
+      {
+        "name": "エネルギー不足は発動できない",
+        "call": "evaluate_pulse",
+        "args": "{'pos': (3, 3), 'energy': 4, 'max_energy': 85, 'pulse_cooldown': 0}, [{'id': 'd1', 'pos': (3, 4), 'dir': 'up', 'state': 'patrol', 'stun_ticks': 0, 'alert_ticks': 0, 'vision_range': 4}], 5, 2",
+        "expect": "(False, 0)"
+      },
+      {
+        "name": "ちょうど必要エネルギーなら発動できる",
+        "call": "evaluate_pulse",
+        "args": "{'pos': (2, 2), 'energy': 5, 'max_energy': 85, 'pulse_cooldown': 0}, [{'id': 'd1', 'pos': (2, 1), 'dir': 'down', 'state': 'alert', 'stun_ticks': 0, 'alert_ticks': 3, 'vision_range': 4}], 5, 2",
+        "expect": "(True, 1)"
+      },
+      {
+        "name": "範囲内にドローンがいなくても発動可否は True",
+        "call": "evaluate_pulse",
+        "args": "{'pos': (1, 1), 'energy': 20, 'max_energy': 85, 'pulse_cooldown': 0}, [{'id': 'd1', 'pos': (5, 1), 'dir': 'left', 'state': 'patrol', 'stun_ticks': 0, 'alert_ticks': 0, 'vision_range': 4}], 5, 2",
+        "expect": "(True, 0)"
+      },
+      {
+        "name": "半径やコストが違う設定での判定",
+        "call": "evaluate_pulse",
+        "args": "{'pos': (4, 4), 'energy': 10, 'max_energy': 85, 'pulse_cooldown': 0}, [{'id': 'd1', 'pos': (1, 4), 'dir': 'right', 'state': 'patrol', 'stun_ticks': 0, 'alert_ticks': 0, 'vision_range': 4}, {'id': 'd2', 'pos': (6, 5), 'dir': 'left', 'state': 'stunned', 'stun_ticks': 3, 'alert_ticks': 0, 'vision_range': 4}, {'id': 'd3', 'pos': (4, 8), 'dir': 'up', 'state': 'alert', 'stun_ticks': 0, 'alert_ticks': 2, 'vision_range': 4}], 8, 3",
+        "expect": "(True, 1)",
+        "hidden": true
+      }
+    ],
+    "wrong_solutions": [
+      {
+        "file": "wrong_count_stunned.py",
+        "why": "すでに stunned 状態のドローンまで数えてしまっている",
+        "fails": ["すでにスタン中のドローンは数えない", "半径やコストが違う設定での判定"]
+      },
+      {
+        "file": "wrong_strict_radius.py",
+        "why": "マンハッタン距離を <= ではなく < で比べると、ちょうど pulse_radius 離れたドローンを見落とす",
+        "fails": ["範囲境界のドローンを数える", "半径やコストが違う設定での判定"]
+      },
+      {
+        "file": "wrong_ignore_cooldown.py",
+        "why": "pulse_cooldown の確認を忘れると、待ち時間中でも発動できることになってしまう",
+        "fails": ["クールダウン中は発動できない"]
+      },
+      {
+        "file": "wrong_strict_energy.py",
+        "why": "energy <= pulse_cost で弾くと、ちょうど必要エネルギーのときに発動できない判定になる",
+        "fails": ["ちょうど必要エネルギーなら発動できる"]
+      },
+      {
+        "file": "wrong_ignore_energy.py",
+        "why": "energy の確認を忘れると、エネルギー不足でも発動できることになってしまう",
+        "fails": ["エネルギー不足は発動できない"]
+      }
+    ]
+  },
+  "quiz": [
+    {
+      "id": "q1-output",
+      "type": "predict_output",
+      "question": "このプログラムの実行結果は？",
+      "code": "px, py = (4, 2)\ndrones = [(4, 4), (6, 3), (3, 1)]\nhit = 0\nfor dx, dy in drones:\n    if abs(dx - px) + abs(dy - py) <= 2:\n        hit += 1\nprint(hit)\n",
+      "answer": "2\n",
+      "explanation": "(4, 4) までの距離は 0 + 2 = 2、(6, 3) は 2 + 1 = 3、(3, 1) は 1 + 1 = 2 です。距離 2 以下は 2 体なので 2 を出力します。"
+    },
+    {
+      "id": "q2-fill",
+      "type": "fill_blank",
+      "question": "待ち時間が 0 で、かつエネルギーがコスト以上のときだけ発動できる判定にしたい。空欄に入る条件は？",
+      "code": "def can_pulse(cooldown, energy, cost):\n    return ___\n\nprint(can_pulse(0, 5, 5), can_pulse(1, 10, 5), can_pulse(0, 4, 5))\n",
+      "blank": "___",
+      "choices": ["cooldown == 0 and energy >= cost", "cooldown == 0 or energy >= cost", "cooldown == 0 and energy > cost", "cooldown > 0 and energy >= cost"],
+      "answer": 0,
+      "expect_output": "True False False\n",
+      "explanation": "両方の条件を満たす必要があるので and、ちょうど同じエネルギーでも発動できるので >= を使います。"
+    },
+    {
+      "id": "q3-choice",
+      "type": "choice",
+      "question": "スカウトが (2, 3) にいて、すぐ隣の (3, 3) に左向きの patrol 状態のドローンがいます。このティックにスカウトが \"right\" で (3, 3) へ進んだらどうなる？",
+      "choices": [
+        "スカウトが動いた直後の接触判定で捕まる",
+        "ドローンも左へ動くので、すれ違って捕まらない",
+        "patrol 状態のドローンはスカウトを捕まえない",
+        "壁にぶつかったのと同じ扱いになり、(2, 3) に戻る"
+      ],
+      "answer": 0,
+      "explanation": "1ティックの中では、まずスカウトが移動し、ドローンが動く前に「動けるドローンと同じマスか」を調べます。そのため (3, 3) へ入った時点で捕まり、正面からすれ違うことはできません。通り抜けられるのは stunned 状態のドローンだけです。"
+    },
+    {
+      "id": "q4-error",
+      "type": "error_cause",
+      "question": "このコードを実行すると TypeError になります。原因として正しいものはどれ？",
+      "code": "player = {\"pos\": (2, 3), \"energy\": 10}\ndrone = {\"pos\": (4, 3), \"state\": \"patrol\"}\ndist = abs(drone[\"pos\"] - player[\"pos\"])\nprint(dist)\n",
+      "expected_error": "TypeError",
+      "expected_line": 3,
+      "show_error_name": true,
+      "choices": [
+        "タプルどうしは - で直接引き算できない",
+        "abs() は引き算の結果に渡せない",
+        "辞書の中にタプルを入れることはできない",
+        "drone[\"pos\"] は文字列なので計算できない"
+      ],
+      "answer": 0,
+      "verify_fix": "player = {\"pos\": (2, 3), \"energy\": 10}\ndrone = {\"pos\": (4, 3), \"state\": \"patrol\"}\npx, py = player[\"pos\"]\ndx, dy = drone[\"pos\"]\ndist = abs(dx - px) + abs(dy - py)\nprint(dist)\n",
+      "expect_output": "2\n",
+      "explanation": "座標のタプル (4, 3) と (2, 3) はそのまま - で引けません。x と y に取り出してから abs(dx - px) + abs(dy - py) を計算します。"
+    }
+  ]
+}

@@ -1,0 +1,195 @@
+{
+  "id": "s12-multi-class",
+  "title": "複数クラスと @dataclass で役割を分ける",
+  "concepts": ["@dataclass(frozen=True)", "コンポジション（クラスの協調）", "単一責任の原則", "複数クラスの設計"],
+  "review": {"status": "unreviewed"},
+  "sections": [
+    {"type": "text", "body": "探索・視界・エネルギー管理がそろってくると、同じデータ（terrain・terrain_costs・drones など）をあちこちの関数に毎回渡すのが大変になります。いつも一緒に使うデータと処理は、クラス（class）にまとめられます。クラスは設計図で、そこから作った実物をインスタンスといいます。クラスの中に def で書く関数をメソッドといい、1つ目の引数 self にはインスタンス自身が自動で入ります。self.名前 = 値 で属性にデータを持ち、self.名前 で読み出します。__init__ はインスタンスを作るときに自動で呼ばれるメソッドで、最初の属性をここで用意します。"},
+    {"type": "code", "code": "class EnergyMeter:\n    def __init__(self, energy):\n        self.energy = energy\n\n    def spend(self, cost):\n        self.energy -= cost\n        return self.energy\n\nmeter = EnergyMeter(20)\nprint(meter.spend(3))\nprint(meter.spend(5))\n", "output": "17\n12\n"},
+    {"type": "text", "body": "メソッドの定義に1つ目の引数 self を書き忘れると、呼び出したときにインスタンス自身が1つ余分に渡されるため TypeError になります。"},
+    {"type": "code", "code": "class EnergyMeter:\n    def current():\n        return 20\n\nmeter = EnergyMeter()\nprint(meter.current())\n", "error": "TypeError", "error_line": 6},
+    {"type": "text", "body": "ルール値や盤面データのように「決まった属性を入れて持ち運び、あとから書き換えたくないクラス」には、Python 標準の dataclasses モジュールにある @dataclass(frozen=True) が便利です。属性名と型を書くだけで __init__ や同値比較（==）が自動で作られ、frozen=True によって属性へのうっかり再代入も防げます。"},
+    {"type": "code", "code": "from dataclasses import dataclass\n\n@dataclass(frozen=True)\nclass MoveRule:\n    bump_cost: int\n    wait_recover: int\n\nrule = MoveRule(1, 2)\nprint(rule.bump_cost, rule.wait_recover)\nprint(rule == MoveRule(1, 2))\n", "output": "1 2\nTrue\n"},
+    {"type": "text", "body": "複数の役割が混ざった巨大なクラスを1つ作るより、「1つのクラスには1つの役割だけを持たせる」方が直しやすくなります。この考え方を単一責任の原則といいます。セクター探索では、地形の通行可否とコストだけを知る SectorMap と、ドローンの危険マスとペナルティを計算する ThreatMap に分けます。"},
+    {"type": "text", "body": "ThreatMap は属性として SectorMap のインスタンスを持ち、壁の判定や地形コストは self.sector_map.step_cost(pos) のように SectorMap に任せます。このようにクラスの中に別のクラスを持たせて協力させる設計をコンポジションといいます。新しい地形が増えても SectorMap だけを直せばよく、変更の影響を小さく閉じ込められます。"},
+    {"type": "code", "code": "from dataclasses import dataclass\n\n@dataclass(frozen=True)\nclass TerrainRule:\n    costs: dict\n\n    def cost_of(self, tile):\n        return self.costs.get(tile)\n\n@dataclass(frozen=True)\nclass HazardCalculator:\n    terrain_rule: TerrainRule\n    penalty: int = 10\n\n    def total(self, tile, dangerous):\n        base = self.terrain_rule.cost_of(tile)\n        if base is None:\n            return None\n        return base + self.penalty if dangerous else base\n\ncalc = HazardCalculator(TerrainRule({\".\": 1, \"=\": 2}), 10)\nprint(calc.total(\"=\", False))\nprint(calc.total(\"=\", True))\nprint(calc.total(\"#\", True))\n", "output": "2\n12\nNone\n"}
+  ],
+  "task": {
+    "prompt": "地形を担当する SectorMap クラスと、ドローンの脅威を担当する ThreatMap クラスを完成させて協調させよう（@dataclass(frozen=True) でも通常の __init__ でもかまいません。build_danger_set と evaluate_cell_cost はそのまま使って採点します）。\n\n1. SectorMap(terrain, terrain_costs)\n   - step_cost(self, pos)：座標タプル pos = (x, y) が盤面の外または壁 \"#\" なら None、通行できるなら terrain_costs からその地形のコスト（整数）を返す\n   - neighbors(self, pos)：pos の上下左右を \"up\"・\"down\"・\"left\"・\"right\" の順で調べ、通行できる（step_cost が None でない）隣接マスの座標タプルをリストで返す\n\n2. ThreatMap(sector_map, drones, danger_penalty=10)\n   - sector_map は SectorMap のインスタンス、drones はドローン辞書のリスト、danger_penalty は危険マスに足すペナルティ（既定値 10）\n   - danger_set(self)：state が \"stunned\" ではないすべてのドローンについて、次のマスを合わせた座標タプルの集合（set）を返す\n     - ドローン自身のマス drone[\"pos\"]（通行できるマス）\n     - ドローンの上下左右の通れる隣4マス（sector_map.neighbors を使える）\n     - 正面 drone[\"dir\"] へ 1〜drone[\"vision_range\"] マス先までたどり、最初の壁 \"#\" か盤面の外（step_cost が None）の手前までのマス\n   - cell_cost(self, pos)：まず self.sector_map.step_cost(pos) を調べ、None（壁または盤面外）なら None を返す。通行できるなら、pos が danger_set() に含まれていれば base + danger_penalty（複数ドローンの視界が重なっていても1回だけ足す）、そうでなければ base を返す",
+    "starter": "starter.py",
+    "solution": "solution.py",
+    "tests": [
+      {
+        "name": "高負荷帯の移動コストを返す",
+        "class": "SectorMap",
+        "init_args": "['########', '#..=..##', '#..#!..#', '#......#', '########'], {'.': 1, '=': 2, '!': 3}",
+        "method": "step_cost",
+        "args": "(4, 2)",
+        "expect": "3"
+      },
+      {
+        "name": "壁の移動コストは None",
+        "class": "SectorMap",
+        "init_args": "['########', '#..=..##', '#..#!..#', '#......#', '########'], {'.': 1, '=': 2, '!': 3}",
+        "method": "step_cost",
+        "args": "(3, 2)",
+        "expect": "None"
+      },
+      {
+        "name": "盤面外の移動コストは None",
+        "class": "SectorMap",
+        "init_args": "['########', '#..=..##', '#..#!..#', '#......#', '########'], {'.': 1, '=': 2, '!': 3}",
+        "method": "step_cost",
+        "args": "(-1, 1)",
+        "expect": "None"
+      },
+      {
+        "name": "上下左右の順で通れる隣接マスを返す",
+        "class": "SectorMap",
+        "init_args": "['########', '#..=..##', '#..#!..#', '#......#', '########'], {'.': 1, '=': 2, '!': 3}",
+        "method": "neighbors",
+        "args": "(4, 2)",
+        "expect": "[(4, 1), (4, 3), (5, 2)]"
+      },
+      {
+        "name": "壁遮蔽とスタン除外を含む危険マス集合",
+        "call": "build_danger_set",
+        "args": "['########', '#..=..##', '#..#!..#', '#......#', '########'], {'.': 1, '=': 2, '!': 3}, [{'id': 'd1', 'pos': (1, 2), 'dir': 'right', 'state': 'patrol', 'stun_ticks': 0, 'alert_ticks': 0, 'vision_range': 4}, {'id': 'd2', 'pos': (5, 3), 'dir': 'up', 'state': 'stunned', 'stun_ticks': 2, 'alert_ticks': 0, 'vision_range': 3}]",
+        "expect": "{(1, 1), (1, 2), (1, 3), (2, 2)}"
+      },
+      {
+        "name": "安全なマスは地形コストだけを返す",
+        "call": "evaluate_cell_cost",
+        "args": "['########', '#..=..##', '#..#!..#', '#......#', '########'], {'.': 1, '=': 2, '!': 3}, [{'id': 'd1', 'pos': (1, 2), 'dir': 'right', 'state': 'patrol', 'stun_ticks': 0, 'alert_ticks': 0, 'vision_range': 4}], (4, 2), 10",
+        "expect": "3"
+      },
+      {
+        "name": "危険マスは地形コストにペナルティを足す",
+        "call": "evaluate_cell_cost",
+        "args": "['########', '#..=..##', '#..#!..#', '#......#', '########'], {'.': 1, '=': 2, '!': 3}, [{'id': 'd1', 'pos': (1, 1), 'dir': 'right', 'state': 'alert', 'stun_ticks': 0, 'alert_ticks': 2, 'vision_range': 4}], (3, 1), 10",
+        "expect": "12"
+      },
+      {
+        "name": "壁のマスは危険判定されても None を返す",
+        "call": "evaluate_cell_cost",
+        "args": "['########', '#..=..##', '#..#!..#', '#......#', '########'], {'.': 1, '=': 2, '!': 3}, [{'id': 'd1', 'pos': (2, 2), 'dir': 'right', 'state': 'patrol', 'stun_ticks': 0, 'alert_ticks': 0, 'vision_range': 4}], (3, 2), 10",
+        "expect": "None"
+      },
+      {
+        "name": "スタン中ドローンのいるマスはペナルティが付かない",
+        "call": "evaluate_cell_cost",
+        "args": "['########', '#..=..##', '#..#!..#', '#......#', '########'], {'.': 1, '=': 2, '!': 3}, [{'id': 'd1', 'pos': (3, 1), 'dir': 'left', 'state': 'stunned', 'stun_ticks': 2, 'alert_ticks': 0, 'vision_range': 4}], (3, 1), 10",
+        "expect": "2"
+      },
+      {
+        "name": "複数ドローンの視界が重なってもペナルティは1回だけ足す",
+        "call": "evaluate_cell_cost",
+        "args": "['#####', '#.=.#', '#.!.#', '#####'], {'.': 1, '=': 4, '!': 6}, [{'id': 'd1', 'pos': (1, 1), 'dir': 'right', 'state': 'patrol', 'stun_ticks': 0, 'alert_ticks': 0, 'vision_range': 3}, {'id': 'd2', 'pos': (3, 1), 'dir': 'left', 'state': 'alert', 'stun_ticks': 0, 'alert_ticks': 2, 'vision_range': 3}], (2, 1), 20",
+        "expect": "24",
+        "hidden": true
+      }
+    ],
+    "wrong_solutions": [
+      {
+        "file": "wrong_no_self.py",
+        "why": "メソッドの1つ目の引数 self を書き忘れると、呼び出し時に引数の数が合わず TypeError になる",
+        "fails": [
+          "高負荷帯の移動コストを返す",
+          "壁の移動コストは None",
+          "盤面外の移動コストは None",
+          "上下左右の順で通れる隣接マスを返す",
+          "壁遮蔽とスタン除外を含む危険マス集合",
+          "安全なマスは地形コストだけを返す",
+          "危険マスは地形コストにペナルティを足す",
+          "壁のマスは危険判定されても None を返す",
+          "スタン中ドローンのいるマスはペナルティが付かない",
+          "複数ドローンの視界が重なってもペナルティは1回だけ足す"
+        ]
+      },
+      {
+        "file": "wrong_wall_cost.py",
+        "why": "壁の step_cost（None）を 0 に置き換えて計算すると、壁が通行できるコスト 0 のマスとして扱われてしまう",
+        "fails": ["壁のマスは危険判定されても None を返す"]
+      },
+      {
+        "file": "wrong_ignore_wall_vision.py",
+        "why": "ThreatMap が SectorMap.step_cost を使わず壁の遮蔽を省くと、壁の奥のマスまで危険と誤判定してしまう",
+        "fails": [
+          "壁遮蔽とスタン除外を含む危険マス集合",
+          "安全なマスは地形コストだけを返す"
+        ]
+      },
+      {
+        "file": "wrong_stack_penalty.py",
+        "why": "複数ドローンごとにペナルティを重複加算すると、視界が重なるマスのコストが仕様より大きくなる",
+        "fails": ["複数ドローンの視界が重なってもペナルティは1回だけ足す"]
+      },
+      {
+        "file": "wrong_ignore_stunned.py",
+        "why": "スタン中のドローンを除外しないと、通り抜けられるマスまで危険マスとして扱ってしまう",
+        "fails": [
+          "壁遮蔽とスタン除外を含む危険マス集合",
+          "スタン中ドローンのいるマスはペナルティが付かない"
+        ]
+      }
+    ]
+  },
+  "quiz": [
+    {
+      "id": "q1-output",
+      "type": "predict_output",
+      "question": "このプログラムの実行結果は？",
+      "code": "from dataclasses import dataclass\n\n@dataclass(frozen=True)\nclass CostTable:\n    costs: dict\n\n    def get_cost(self, tile):\n        return self.costs.get(tile)\n\n@dataclass(frozen=True)\nclass Scorer:\n    table: CostTable\n    penalty: int = 5\n\n    def evaluate(self, tile, danger):\n        base = self.table.get_cost(tile)\n        if base is None:\n            return None\n        return base + self.penalty if danger else base\n\ns = Scorer(CostTable({\".\": 1, \"!\": 3}), 8)\nprint(s.evaluate(\"!\", False))\nprint(s.evaluate(\"!\", True))\nprint(s.evaluate(\"#\", True))\n",
+      "answer": "3\n11\nNone\n",
+      "explanation": "Scorer は自分の table（CostTable）に地形コストを問い合わせます。\"!\" は 3 なので danger が False なら 3、True なら 3 + 8 = 11、\"#\" は None なのでそのまま None が出力されます。"
+    },
+    {
+      "id": "q2-fill",
+      "type": "fill_blank",
+      "question": "Threat のメソッドから、自分が持つ sector の step_cost を呼んで 12 を出力したい。空欄に入る式は？",
+      "code": "from dataclasses import dataclass\n\n@dataclass(frozen=True)\nclass Sector:\n    costs: dict\n\n    def step_cost(self, tile):\n        return self.costs.get(tile)\n\n@dataclass(frozen=True)\nclass Threat:\n    sector: Sector\n    penalty: int\n\n    def cell_cost(self, tile):\n        return ___ + self.penalty\n\nt = Threat(Sector({\".\": 1, \"=\": 2}), 10)\nprint(t.cell_cost(\"=\"))\n",
+      "blank": "___",
+      "choices": [
+        "self.sector.step_cost(tile)",
+        "sector.step_cost(tile)",
+        "self.step_cost(tile)",
+        "Sector.step_cost(tile)"
+      ],
+      "answer": 0,
+      "expect_output": "12\n",
+      "explanation": "コンポジションで持たせた別クラスのインスタンスは、属性 self.sector として取り出し、self.sector.step_cost(tile) のようにメソッドを呼びます。"
+    },
+    {
+      "id": "q3-srp",
+      "type": "choice",
+      "question": "地形の知識を SectorMap、ドローンの脅威を ThreatMap に分ける設計（単一責任の原則）の最も大きな利点はどれ？",
+      "choices": [
+        "新しい地形の種類が増えても、直す範囲を SectorMap の中だけに抑えやすい",
+        "クラスを分けるだけで、Python の実行速度が必ず 2 倍以上になる",
+        "メソッドに self を書かなくても呼び出せるようになる",
+        "壁の判定や範囲チェックを書かなくてよくなる"
+      ],
+      "answer": 0,
+      "explanation": "役割ごとにクラスを分けると、地形ルールの変更は SectorMap、視界やペナルティの変更は ThreatMap の中だけで対応でき、影響範囲を小さく保てます。"
+    },
+    {
+      "id": "q4-error",
+      "type": "error_cause",
+      "question": "このコードを実行すると TypeError になります。原因として正しいものはどれ？",
+      "code": "from dataclasses import dataclass\n\n@dataclass(frozen=True)\nclass Sector:\n    width: int\n\n    def is_inside(x):\n        return 0 <= x < self.width\n\ns = Sector(8)\nprint(s.is_inside(3))\n",
+      "expected_error": "TypeError",
+      "expected_line": 11,
+      "show_error_name": true,
+      "choices": [
+        "メソッド is_inside の1つ目の引数に self を書き忘れている",
+        "@dataclass(frozen=True) のクラスにはメソッドを書けない",
+        "width: int の型ヒントがあると整数しか返せない",
+        "0 <= x < self.width のように不等号を2つ続けて書けない"
+      ],
+      "answer": 0,
+      "verify_fix": "from dataclasses import dataclass\n\n@dataclass(frozen=True)\nclass Sector:\n    width: int\n\n    def is_inside(self, x):\n        return 0 <= x < self.width\n\ns = Sector(8)\nprint(s.is_inside(3))\n",
+      "expect_output": "True\n",
+      "explanation": "s.is_inside(3) と呼ぶと、s 自身と 3 の2つが渡されます。定義に self がないと引数の数が合わず TypeError になります。"
+    }
+  ]
+}

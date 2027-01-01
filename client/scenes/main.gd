@@ -274,7 +274,7 @@ func show_course(genre: Dictionary) -> void:
 	if content.has_genre_config(genre_id):
 		column.add_child(_button("ゲームを動かす", show_game.bind(genre)))
 	column.add_child(_button("自由に書く", show_editor.bind(genre)))
-	if not course.is_empty() and content.has_genre_config(genre_id):
+	if not course.is_empty() and not content.get_challenges(genre_id).is_empty():
 		_add_freedev_entry(column, summary)
 	if not course.is_empty():
 		reset_course_button = _button("このコースの進捗をリセット", request_reset_course)
