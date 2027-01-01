@@ -3,31 +3,23 @@ name: C feasibility
 on: push
 permissions: { contents: read }
 jobs:
-  native:
+  native2:
     strategy: { fail-fast: false, matrix: { os: [windows-latest, ubuntu-latest] } }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 30
+    env: { PYTHONUTF8: "1" }
+    defaults: { run: { shell: bash } }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.13" }
       - run: pip install wasmtime==51.0.0
       - run: cd feas && npm pack @yowasp/clang@22.0.0-git20695-13 && tar xzf yowasp-clang-*.tgz
-        shell: bash
-      - run: python -u feas/feas.py
-        env: { PYTHONUTF8: "1" }
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: "feas-${{ matrix.os }}", path: feas/out, retention-days: 7 }
-  web:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 24 }
-      - run: cd feas && npm pack @yowasp/clang@22.0.0-git20695-13 && tar xzf yowasp-clang-*.tgz
-      - run: node feas/feas.mjs
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: feas-web, path: feas/out, retention-days: 7 }
+      - run: python -c "import os,platform;print('CPU', os.cpu_count(), platform.processor())"
+      - run: python -u feas/feas2.py
+      - if: always()
+        run: python -u feas/prec.py make none - n && python -u feas/prec.py use none - n && python -u feas/prec.py use none - n
+      - if: always()
+        run: python -u feas/prec.py make speed_and_size - s xz && python -u feas/prec.py use speed_and_size - s
+      - if: always()
+        run: T=x86_64-unknown-linux-gnu; [ "$RUNNER_OS" = Windows ] && T=x86_64-pc-windows-msvc; python -u feas/prec.py make speed $T b && python -u feas/prec.py use speed $T b && python -u feas/prec.py use speed - b
