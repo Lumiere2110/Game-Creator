@@ -163,7 +163,14 @@ def main(argv: list | None = None) -> None:
     parser = argparse.ArgumentParser(description="Game Creator の C ランナー")
     parser.add_argument("--request-file", help="依頼の JSON ファイル（省略すると標準入力から読む）")
     parser.add_argument("--response-file", help="結果を書く JSON ファイル（省略すると標準出力に書く）")
+    parser.add_argument("--session", action="store_true", help="盤面を動かし続ける形。段階11-H で作るまでは、動かせないと答える")
+    parser.add_argument("--code-file")
+    parser.add_argument("--work-dir")
     args = parser.parse_args(argv)
+    if args.session:
+        if sys.stdin.buffer.readline():
+            sys.stdout.buffer.write(json.dumps({**core.environment(), "op": "init", "elapsed_ms": 0}).encode("ascii") + b"\n")
+        return
     request = None
     try:
         text = Path(args.request_file).read_bytes() if args.request_file else sys.stdin.buffer.read()

@@ -86,6 +86,11 @@ class RequestTest(unittest.TestCase):
         self.assertEqual(result["error"]["name"], "Timeout")
         self.assertLess(time.monotonic() - begin, 15)
 
+    def test_session_is_not_ready_yet(self):
+        done = subprocess.run([sys.executable, runner.HERE / "runner.py", "--session"], input=b'{"op": "init", "code": ""}\n', capture_output=True, check=True)
+        answer = json.loads(done.stdout)
+        self.assertEqual((answer["op"], answer["ok"], answer["error"]["name"]), ("init", False, "LanguageNotReady"))
+
     def test_command_line(self):
         with tempfile.TemporaryDirectory(prefix="日本 語 ") as folder:
             asked, answered = Path(folder) / "依頼.json", Path(folder) / "結果.json"

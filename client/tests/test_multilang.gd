@@ -86,7 +86,11 @@ static func _test_runner_client(check_fn: Callable) -> void:
 		"知らない runner は crash / BadRequest を返す")
 
 	# 4) C の runner.py がないときは environment / LanguageNotReady
-	var c_res: Dictionary = client.run({"runner": "c", "code": "int main(void) { return 0; }"})
+	var no_c_dir: String = ProjectSettings.globalize_path(TEST_RUNNERS + "_without_c")
+	_write_text(no_c_dir.path_join("python/runner.py"), "# dummy\n")
+	var no_c_client := RunnerClient.new()
+	no_c_client.runner_dir = no_c_dir
+	var c_res: Dictionary = no_c_client.run({"runner": "c", "code": "int main(void) { return 0; }"})
 	var c_err_var: Variant = c_res.get("error")
 	var c_err: Dictionary = c_err_var if c_err_var is Dictionary else {}
 	check_fn.call(not bool(c_res.get("ok", true))
