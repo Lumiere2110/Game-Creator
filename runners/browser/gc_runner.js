@@ -147,6 +147,7 @@
 
   function openPreview(files) {
     if (previewBox) closePreview();
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});  // ゲームだけの全画面のままだと、ページが後ろに隠れる
     holdGame(true);
     previewBox = document.createElement("div");
     previewBox.style.cssText = "position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;background:#0b1220";

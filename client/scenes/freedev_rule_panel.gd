@@ -254,6 +254,10 @@ func add_drone() -> void:
 	drones.append({"pos": [2, 2], "dir": "right", "behavior": "patrol_h"})
 	config = FreeDevConfig.sanitize(config, genre_config)
 	_show_config()
+	if is_inside_tree() and not drone_rows.is_empty():
+		var last_name: LineEdit = drone_rows[drone_rows.size() - 1]["name"] as LineEdit
+		if last_name != null:
+			last_name.grab_focus()
 
 
 func remove_drone(index: int) -> void:
@@ -262,6 +266,11 @@ func remove_drone(index: int) -> void:
 	drones.remove_at(index)
 	config = FreeDevConfig.sanitize(config, genre_config)
 	_show_config()
+	if is_inside_tree():
+		if add_drone_button != null and not add_drone_button.disabled:
+			add_drone_button.grab_focus()
+		elif apply_button != null:
+			apply_button.grab_focus()
 
 
 func reset_to_default() -> void:

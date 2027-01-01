@@ -11,7 +11,7 @@ const PAGE_COUNT := 3
 const PAGES: Array = [
 	{
 		"title": "ようこそ Game Creator へ",
-		"body": "プログラミングを学びながら、自分のコードでゲームを動かせる学習ゲームです。\n\n"
+		"body": "プログラミングを学びながら、自分のコードでゲームやウェブサイトを作れる学習ゲームです。\n\n"
 			+ "■ 学習の進め方\n"
 			+ "1. コース画面からレッスンを開き、左の解説と課題を読みます。\n"
 			+ "2. 真ん中のエディタにコードを書いて「実行」や「採点」で動かします。\n"
@@ -32,10 +32,11 @@ const PAGES: Array = [
 		"title": "便利なキーボード操作",
 		"body": "マウスだけでなく、キーボードだけでも快適に操作できます。\n\n"
 			+ "・F5 / Ctrl+Enter ：コードを実行 ／ ゲームを開始\n"
-			+ "・F6 ：ゲームの一時停止 ／ 再開\n"
+			+ "・F6 ：ゲームの一時停止・再開 ／ ブラウザーで見る（ウェブ）\n"
 			+ "・Shift+F5 ：ゲームを停止\n"
 			+ "・Ctrl+S ：コードを保存\n"
 			+ "・Ctrl+Space ：コード補完の候補を出す\n"
+			+ "・Alt+T / Alt+E ：ツールバーとエディタを行き来する\n"
 			+ "・Esc ：前の画面に戻る ／ パネルを閉じる\n"
 			+ "・F1 ：いつでもこの操作一覧を開く\n"
 			+ "・Alt+Enter ：全画面表示を切り替え\n\n"
@@ -52,8 +53,10 @@ const SHORTCUTS_TEXT := (
 	+ "  Alt+Enter         ：全画面表示の切り替え\n\n"
 	+ "■ コードエディタ\n"
 	+ "  F5 / Ctrl+Enter   ：コードを実行 ／ ゲーム開始\n"
+	+ "  F6                ：ブラウザーで見る（ウェブ）\n"
 	+ "  Ctrl+S            ：コードを保存\n"
 	+ "  Ctrl+Space        ：入力補完の候補を表示\n"
+	+ "  Alt+T / Alt+E     ：ツールバーへ移動 ／ エディタへ戻る\n"
 	+ "  Ctrl++ / Ctrl+-   ：コードの文字サイズを拡大・縮小\n"
 	+ "  Ctrl+0            ：コードの文字サイズを 18 px に戻す\n\n"
 	+ "■ ゲーム実行中\n"
@@ -89,6 +92,11 @@ func setup(p_mode: String = MODE_ONBOARDING) -> void:
 	_emitted_closed = false
 	_ensure_built()
 	_render()
+
+
+func apply_ui_scale(ui_scale: float) -> void:
+	if title_label != null:
+		title_label.add_theme_font_size_override("font_size", SFTheme.scaled_size(24, ui_scale))
 
 
 func _ready() -> void:
@@ -161,6 +169,7 @@ func _ensure_built() -> void:
 	scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	scroll.follow_focus = true
 	add_child(scroll)
 
 	var margin := MarginContainer.new()
@@ -249,7 +258,10 @@ func _render() -> void:
 	var page: Dictionary = PAGES[idx]
 	title_label.text = str(page.get("title", ""))
 	page_indicator_label.text = "%d / %d" % [idx + 1, PAGE_COUNT]
-	body_label.add_text(str(page.get("body", "")))
+	var page_body: String = str(page.get("body", ""))
+	if OS.has_feature("web"):
+		page_body = page_body.replace("お使いの PC の中にだけ", "このブラウザーの中にだけ")
+	body_label.add_text(page_body)
 
 	skip_button.visible = true
 	prev_button.visible = true

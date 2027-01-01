@@ -141,6 +141,7 @@ func choose_fix(index: int) -> bool:
 	choice_buttons[index].disabled = true
 	feedback_label.text = "▲ 違います。その直し方では、まだエラーが出るか、結果が変わってしまいます。"
 	feedback_label.add_theme_color_override("font_color", SFTheme.WARN)
+	_focus_current_step()
 	return false
 
 
@@ -154,6 +155,7 @@ func _build(highlighter: SyntaxHighlighter) -> void:
 	scroll_container.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	scroll_container.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll_container.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	scroll_container.follow_focus = true
 	add_child(scroll_container)
 	var margin := MarginContainer.new()
 	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -167,6 +169,7 @@ func _build(highlighter: SyntaxHighlighter) -> void:
 	margin.add_child(center)
 	panel_container = PanelContainer.new()
 	panel_container.custom_minimum_size = Vector2(760, 0)
+	panel_container.add_theme_stylebox_override("panel", SFTheme.box(Color(SFTheme.PANEL, 0.96), SFTheme.ACCENT))
 	center.add_child(panel_container)
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 10)

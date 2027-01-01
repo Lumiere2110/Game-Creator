@@ -61,7 +61,7 @@
       "answer": 0,
       "verify_fix": "print(\"START\")\n",
       "expect_output": "START\n",
-      "explanation": "文字列は \"START\" や 'START' のように引用符で囲みます。囲まないと変数などの名前として探され、見つからないため NameError になります。"
+      "explanation": "文字列は \"START\" や 'START' のように引用符で囲みます。囲まないとプログラムの中で使う名前として探され、見つからないため NameError になります。"
     },
     {
       "id": "q4-reorder",

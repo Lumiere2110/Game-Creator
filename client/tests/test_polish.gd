@@ -440,6 +440,17 @@ static func _test_editor_polish_and_sample_confirm(tree: SceneTree, check_fn: Ca
 	screen._shortcut_input(_make_key_event(KEY_F5, false, true))
 	check_fn.call(not screen.is_running, "EditorScreen：Shift+F5 でゲームを停止できる")
 
+	# キーボードだけでエディタとツールバーを行き来できる
+	var alt_t: InputEventKey = _make_key_event(KEY_T)
+	alt_t.alt_pressed = true
+	var alt_e: InputEventKey = _make_key_event(KEY_E)
+	alt_e.alt_pressed = true
+	screen._shortcut_input(alt_e)
+	check_fn.call(screen.editor.has_focus(), "EditorScreen：Alt+E でエディタへ移れる")
+	screen._shortcut_input(alt_t)
+	var focused: Control = screen.get_viewport().gui_get_focus_owner()
+	check_fn.call(focused != null and focused.get_parent() == screen._toolbar, "EditorScreen：Alt+T でツールバーへ移れる")
+
 	# Esc で戻る
 	screen._shortcut_input(_make_key_event(KEY_ESCAPE))
 	check_fn.call(int(back_count["n"]) == 1, "EditorScreen：Esc で戻るシグナルが出る")

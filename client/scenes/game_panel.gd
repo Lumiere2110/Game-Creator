@@ -77,7 +77,7 @@ func _build_ui() -> void:
 	var canvas_frame := PanelContainer.new()
 	canvas_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	canvas_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	canvas_frame.add_theme_stylebox_override("panel", SFTheme.box(SFTheme.BG, SFTheme.ACCENT_DIM, 1))
+	canvas_frame.add_theme_stylebox_override("panel", SFTheme.box(SFTheme.BG, SFTheme.ACCENT_DIM, 1, 4))
 	add_child(canvas_frame)
 
 	canvas = ScoutCanvas.new() if game is ScoutGame else SnakeCanvas.new()

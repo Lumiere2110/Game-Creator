@@ -71,7 +71,7 @@
     }
   ],
   "task": {
-    "prompt": "星の図鑑のカード一覧を CSS Grid で配置し、狭い画面への切り替え・フォーカス表示・動きを減らす設定への対応を仕上げてください。index.html と style.css を編集します。\n\n1. index.html の <head> に <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"> を追加する\n2. style.css の .star-grid に display: grid; を書き、広い画面では均等な3列（repeat(3, 1fr) または 1fr 1fr 1fr）と、0 より大きい gap（例：gap: 1rem;）を設定する\n3. 画面の幅が狭いとき（例：@media (max-width: 600px)）に、.star-grid が1列（grid-template-columns: 1fr;）になるようにする\n4. a:focus-visible に見える輪郭（outline）を設定する（例：outline: 3px solid #1d4ed8;）。outline: none; や outline: 0; で消さない\n5. @media (prefers-reduced-motion: reduce) の中で、.star-card に transition: none; を書く（元の .star-card の transition は残す）\n\n「ブラウザーで見る」を押したら、ウィンドウの幅を狭くしたり、Tab キーでリンクを移動したりして確かめてみてください。",
+    "prompt": "星の図鑑のカード一覧を CSS Grid で配置し、狭い画面への切り替え・フォーカス表示・動きを減らす設定への対応を仕上げてください。index.html と style.css を編集します。\n\n1. index.html の <head> に <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"> を追加する\n2. style.css の .star-grid に display: grid; を書き、広い画面では均等な3列（repeat(3, 1fr) または 1fr 1fr 1fr）と、0 より大きい gap（例：gap: 1rem;）を設定する\n3. 画面の幅が狭いとき（例：@media (max-width: 600px)。幅 480px の画面で確かめます）に、.star-grid が1列（grid-template-columns: 1fr;）になるようにする\n4. a:focus-visible に見える輪郭（outline）を設定する（例：outline: 3px solid #1d4ed8;）。outline: none; や outline: 0; で消さない\n5. @media (prefers-reduced-motion: reduce) の中で、.star-card に transition: none; を書く（元の .star-card の transition は残す）\n\n「ブラウザーで見る」を押したら、ウィンドウの幅を狭くしたり、Tab キーでリンクを移動したりして確かめてみてください。",
     "files": [
       "index.html",
       "style.css"

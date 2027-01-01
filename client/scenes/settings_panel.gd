@@ -31,6 +31,7 @@ var reset_button: Button = null
 var close_button: Button = null
 var notice_label: Label = null
 
+var _title_label: Label = null
 var _built: bool = false
 var _updating_controls: bool = false
 var _emitted_closed: bool = false
@@ -41,6 +42,11 @@ func setup(p_store: SettingsStore) -> void:
 	_emitted_closed = false
 	_ensure_built()
 	_sync_from_store()
+
+
+func apply_ui_scale(ui_scale: float) -> void:
+	if _title_label != null:
+		_title_label.add_theme_font_size_override("font_size", SFTheme.scaled_size(24, ui_scale))
 
 
 func _ready() -> void:
@@ -130,6 +136,7 @@ func _ensure_built() -> void:
 	scroll_container.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	scroll_container.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll_container.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	scroll_container.follow_focus = true
 	add_child(scroll_container)
 
 	var margin := MarginContainer.new()
@@ -154,6 +161,7 @@ func _ensure_built() -> void:
 	panel_container.add_child(col)
 
 	var title := Label.new()
+	_title_label = title
 	title.text = "設定"
 	title.add_theme_font_size_override("font_size", 24)
 	title.add_theme_color_override("font_color", SFTheme.ACCENT)
@@ -262,6 +270,7 @@ func _sync_from_store() -> void:
 	_updating_controls = true
 	var read_only: bool = settings_store.is_read_only()
 	var current_scale: float = settings_store.get_ui_scale()
+	apply_ui_scale(current_scale)
 	var current_pct: int = int(round(current_scale * 100.0))
 	for opt_var: Variant in SCALE_OPTIONS:
 		var opt: Dictionary = opt_var
@@ -353,6 +362,12 @@ func _update_panel_width() -> void:
 func _focus_initial() -> void:
 	if not is_inside_tree():
 		return
+	if settings_store != null:
+		var current_pct: int = int(round(settings_store.get_ui_scale() * 100.0))
+		var current_btn: Button = scale_buttons.get(current_pct) as Button
+		if current_btn != null and not current_btn.disabled:
+			current_btn.grab_focus()
+			return
 	for opt_var: Variant in SCALE_OPTIONS:
 		var opt: Dictionary = opt_var
 		var btn: Button = scale_buttons.get(int(opt["percent"])) as Button

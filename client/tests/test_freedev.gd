@@ -429,6 +429,12 @@ static func _test_screens(tree: SceneTree, check_fn: Callable) -> void:
 	check_fn.call(str(hub.store.list_projects()[0]["title"]) == "別の名前", "一覧で名前を変えられる")
 	hub.start_delete(project_id)
 	check_fn.call(hub.store.has_project(project_id), "確認するまでは削除しない")
+	var esc := InputEventKey.new()
+	esc.keycode = KEY_ESCAPE
+	esc.pressed = true
+	hub._shortcut_input(esc)
+	check_fn.call(hub.deleting_id == "" and hub.store.has_project(project_id), "削除の確認は Esc でやめられる")
+	hub.start_delete(project_id)
 	hub.confirm_delete()
 	check_fn.call(not hub.store.has_project(project_id) and hub.undo_button.visible, "削除すると、元に戻すボタンが出る")
 	hub.undo_delete()

@@ -73,10 +73,7 @@
         "name": "外部の CSS ファイルを読み込んでいる",
         "checks": [
           {
-            "select": "head link[rel=\"stylesheet\"]",
-            "attr": {
-              "href": "style.css"
-            },
+            "select": "head link[rel=\"stylesheet\"][href=\"style.css\"], head link[rel=\"stylesheet\"][href=\"./style.css\"]",
             "say": "<head> の中に <link rel=\"stylesheet\" href=\"style.css\"> を書きます。"
           }
         ]

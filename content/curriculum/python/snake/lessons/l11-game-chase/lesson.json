@@ -9,7 +9,7 @@
     {"type": "code", "code": "print(abs(3 - 8))\nprint(abs(8 - 3))\n", "output": "5\n5\n"},
     {"type": "text", "body": "このゲームでは斜めに動けません。障害物がなければ、(x1, y1) から (x2, y2) までの最短の手数は、横の差と縦の差を足した abs(x1 - x2) + abs(y1 - y2) です。これをマンハッタン距離といいます。"},
     {"type": "code", "code": "x, y = (2, 3)\ntx, ty = (6, 1)\nprint(abs(x - tx) + abs(y - ty))\n", "output": "6\n"},
-    {"type": "text", "body": "いくつかの候補から最も小さいものを選ぶには、「いままでで一番小さい値」と「そのときの候補」を変数に覚えておき、もっと小さい値が見つかるたびに書き換えます。最初はまだ何も見ていないので None にしておきます。ループの前に変数を用意し忘れると、最初に比べるところでエラーになります。"},
+    {"type": "text", "body": "いくつかの候補から最も小さいものを選ぶには、「いままでで一番小さい値」と「そのときの候補」を変数に覚えておき、もっと小さい値が見つかるたびに書き換えます。最初はまだ何も見ていないので None にしておきます。or は左側が True なら右側を計算しないので、best_distance is None を左に置けば、最初の回に None と数を比べてエラーになるのを防げます。ループの前に変数を用意し忘れると、最初に比べるところでエラーになります。"},
     {"type": "code", "code": "distances = {\"up\": 5, \"down\": 7, \"left\": 3}\nbest_distance = None\nbest_direction = None\nfor d in [\"up\", \"down\", \"left\"]:\n    if best_distance is None or distances[d] < best_distance:\n        best_distance = distances[d]\n        best_direction = d\nprint(best_direction, best_distance)\n", "output": "left 3\n"},
     {"type": "text", "body": "「いまの1手だけを見て、一番よさそうなものを選ぶ」やり方を貪欲法（どんよくほう）といいます。書きやすくて速い方法ですが、先のことは考えません。そのため、障害物の裏へ回り込んだり、長くなった自分の体を避けたりするのは苦手です。この弱点は、次のレッスンから直していきます。"}
   ],
