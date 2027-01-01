@@ -1,0 +1,126 @@
+{
+  "id": "s04-line-of-sight",
+  "title": "壁の遮蔽を考えたドローンの視界判定",
+  "concepts": ["視界判定（レイキャスト）", "壁の遮蔽（break）", "集合（set）", "range()"],
+  "review": {"status": "unreviewed"},
+  "sections": [
+    {"type": "text", "body": "セクター探索の監視ドローンには、スカウトを見つけられる範囲（視界）があります。実際のルールでは、動ける状態（state が \"stunned\" 以外）のドローンは、次の2つを合わせたマスを見張っています。\n\n- 自分の上下左右の隣4マス（盤面の外と壁 \"#\" を除く）\n- 正面（dir の向き）へ 1〜vision_range マス先まで。途中で盤面の外か壁 \"#\" に当たったら、その先のマスは見えなくなる（遮蔽）\n\nドローン自身のマスは視界には含めません。また、高重力帯 \"=\" や高負荷帯 \"!\" は壁ではないので視界を遮らず、state が \"stunned\"（スタン中）のドローンは視界が空になります。"},
+    {"type": "text", "body": "視界に入る座標をまとめるには、集合（set）が便利です。集合は同じ値を1つしか持たない入れ物で、順番はありません。空の集合は set() で作り（{} は空の辞書になるので注意）、add() で要素を足し、in で含まれているかを調べます。正面の1マス目は隣の4マスと重なりますが、集合なら自動で1つにまとまります。"},
+    {"type": "code", "code": "cells = set()\ncells.add((3, 2))\ncells.add((4, 2))\ncells.add((3, 2))\nprint(len(cells))\nprint((4, 2) in cells)\nprint(cells == {(3, 2), (4, 2)})\n", "output": "2\nTrue\nTrue\n"},
+    {"type": "text", "body": "正面のマスを1マスずつ遠くへたどる処理を、グリッド上のレイキャスト（光線を飛ばす探索）といいます。向きごとの1マスの変化 (dx, dy) を辞書にしておくと、距離 step のマスは (x + dx * step, y + dy * step) で求められます。range(1, vision_range + 1) は 1 から vision_range までの整数を順に出します（終わりの数は含まれないので + 1 を付けます）。"},
+    {"type": "text", "body": "壁 \"#\" や盤面の外に当たったときは、そこで break を使ってループを打ち切ります。もし間違えて continue を書くと、壁のマスだけを飛ばしてその奥まで調べてしまい、壁越しに透視するバグになります。"},
+    {"type": "code", "code": "row = \"..#..\"\nx = 0\nseen = set()\nfor step in range(1, 5):\n    nx = x + step\n    if nx >= len(row) or row[nx] == \"#\":\n        break\n    seen.add(nx)\nprint(sorted(seen))\n", "output": "[1]\n"},
+    {"type": "text", "body": "盤面の範囲を確かめずに terrain[ny][nx] を読むと、盤面の外に出たときに IndexError になります。さらに、負の添字はエラーにならず反対側の端を読んでしまいます。必ず 0 <= nx < width and 0 <= ny < height を先に確かめてから terrain[ny][nx] にアクセスしましょう。"},
+    {"type": "code", "code": "terrain = [\"...\", \"...\"]\nx, y = (2, 0)\nnx = x + 1\nprint(terrain[y][nx])\n", "error": "IndexError", "error_line": 4}
+  ],
+  "task": {
+    "prompt": "関数 drone_visible_cells(drone, terrain) を完成させよう。監視ドローン1体が見張っているマスの座標タプル (x, y) を、集合（set）で return します。\n\n- drone は {\"pos\": (x, y), \"dir\": 向き, \"state\": 状態, \"vision_range\": 距離, ...} の辞書\n- terrain は文字列のリストで、terrain[y][x] が座標 (x, y) の地形\n- drone[\"state\"] が \"stunned\" なら空の集合 set() を返す（\"patrol\" と \"alert\" はどちらも視界がある）\n- 視界に入るのは、上下左右の隣4マスのうち通れるマスと、正面 dir へ 1〜vision_range マス先までのうち最初の壁 \"#\" か盤面の外の手前までのマス\n- ドローン自身のマス drone[\"pos\"] は含めない\n- 通れるマスは、盤面の範囲内（0 <= x < width かつ 0 <= y < height）で terrain[y][x] != \"#\" のマス（\"=\" や \"!\" は壁ではない）。外周に \"#\" がない盤面が渡されることもあるので、範囲判定を先に行うこと",
+    "starter": "starter.py",
+    "solution": "solution.py",
+    "tests": [
+      {
+        "name": "遮蔽なしの正面と隣接4マス",
+        "call": "drone_visible_cells",
+        "args": "{'id': 'd1', 'pos': (2, 2), 'dir': 'right', 'state': 'patrol', 'stun_ticks': 0, 'alert_ticks': 0, 'vision_range': 3}, ['#######', '#.....#', '#..=!.#', '#.....#', '#######']",
+        "expect": "{(2, 1), (2, 3), (1, 2), (3, 2), (4, 2), (5, 2)}"
+      },
+      {
+        "name": "途中の壁で視界が遮られる",
+        "call": "drone_visible_cells",
+        "args": "{'id': 'd1', 'pos': (2, 2), 'dir': 'right', 'state': 'patrol', 'stun_ticks': 0, 'alert_ticks': 0, 'vision_range': 4}, ['########', '#......#', '#...#..#', '#......#', '########']",
+        "expect": "{(2, 1), (2, 3), (1, 2), (3, 2)}"
+      },
+      {
+        "name": "盤面の端で止まる",
+        "call": "drone_visible_cells",
+        "args": "{'id': 'd2', 'pos': (1, 1), 'dir': 'left', 'state': 'alert', 'stun_ticks': 0, 'alert_ticks': 2, 'vision_range': 3}, ['.....', '.....', '.....', '.....']",
+        "expect": "{(1, 0), (1, 2), (0, 1), (2, 1)}"
+      },
+      {
+        "name": "スタン中は視界が空",
+        "call": "drone_visible_cells",
+        "args": "{'id': 'd1', 'pos': (2, 2), 'dir': 'up', 'state': 'stunned', 'stun_ticks': 3, 'alert_ticks': 0, 'vision_range': 4}, ['#####', '#...#', '#...#', '#...#', '#####']",
+        "expect": "set()"
+      },
+      {
+        "name": "上向きで壁に囲まれた角",
+        "call": "drone_visible_cells",
+        "args": "{'id': 'd1', 'pos': (2, 4), 'dir': 'up', 'state': 'patrol', 'stun_ticks': 0, 'alert_ticks': 0, 'vision_range': 4}, ['#####', '#...#', '#...#', '#...#', '#..##', '#####']",
+        "expect": "{(2, 3), (1, 4), (2, 2), (2, 1)}"
+      },
+      {
+        "name": "下向きで壁の奥が見えない",
+        "call": "drone_visible_cells",
+        "args": "{'id': 'd3', 'pos': (2, 1), 'dir': 'down', 'state': 'patrol', 'stun_ticks': 0, 'alert_ticks': 0, 'vision_range': 4}, ['#####', '#...#', '#...#', '#.#.#', '#...#', '#...#', '#####']",
+        "expect": "{(2, 2), (1, 1), (3, 1)}",
+        "hidden": true
+      }
+    ],
+    "wrong_solutions": [
+      {
+        "file": "wrong_continue_through_wall.py",
+        "why": "壁に当たったときに break ではなく continue を使うと、壁の奥のマスまで透視してしまう",
+        "fails": ["途中の壁で視界が遮られる", "下向きで壁の奥が見えない"]
+      },
+      {
+        "file": "wrong_ignore_stunned.py",
+        "why": "state が stunned のドローンを省かないと、無力化中でも視界があることになってしまう",
+        "fails": ["スタン中は視界が空"]
+      },
+      {
+        "file": "wrong_no_adjacent.py",
+        "why": "正面の直線だけを調べると、横や後ろの隣4マスが視界から抜けてしまう",
+        "fails": ["遮蔽なしの正面と隣接4マス", "途中の壁で視界が遮られる", "盤面の端で止まる", "上向きで壁に囲まれた角", "下向きで壁の奥が見えない"]
+      },
+      {
+        "file": "wrong_no_bounds.py",
+        "why": "盤面の範囲を確かめずに terrain を読むと、負の添字で反対側の端を読んでしまう",
+        "fails": ["盤面の端で止まる"]
+      }
+    ]
+  },
+  "quiz": [
+    {
+      "id": "q1-output",
+      "type": "predict_output",
+      "question": "このプログラムの実行結果は？",
+      "code": "row = \"..#..\"\nseen = []\nfor step in range(1, 5):\n    if row[step] == \"#\":\n        break\n    seen.append(step)\nprint(seen)\n",
+      "answer": "[1]\n",
+      "explanation": "step が 1 のときは \".\" なので追加されます。step が 2 のとき row[2] が \"#\" になり、break でループが終わるため [1] です。"
+    },
+    {
+      "id": "q2-fill",
+      "type": "fill_blank",
+      "question": "壁 \"#\" に当たったところで正面の視界を止めたい。空欄に入るものは？",
+      "code": "row = \"...#..\"\nseen = []\nfor step in range(1, len(row)):\n    if row[step] == \"#\":\n        ___\n    seen.append(step)\nprint(seen)\n",
+      "blank": "___",
+      "choices": ["break", "continue", "pass", "seen.clear()"],
+      "answer": 0,
+      "expect_output": "[1, 2]\n",
+      "explanation": "break はループ自体を終了するので壁より奥を見ません。continue だと壁だけ飛ばして 4 と 5 まで追加してしまいます。"
+    },
+    {
+      "id": "q3-choice",
+      "type": "choice",
+      "question": "ドローンが (1, 1) にいて右向き（\"right\"）、vision_range は 4 です。地形が [\"#######\", \"#..#..#\", \"#######\"] のとき、視界に入るマスの数はいくつ？",
+      "choices": ["1", "2", "3", "4"],
+      "answer": 0,
+      "verify_code": "terrain = [\"#######\", \"#..#..#\", \"#######\"]\nx, y = (1, 1)\ncells = set()\nfor dx, dy in [(0, -1), (0, 1), (-1, 0), (1, 0)]:\n    nx, ny = x + dx, y + dy\n    if terrain[ny][nx] != \"#\":\n        cells.add((nx, ny))\nfor step in range(1, 5):\n    nx = x + step\n    if terrain[y][nx] == \"#\":\n        break\n    cells.add((nx, y))\nprint(len(cells))\n",
+      "explanation": "上下左は壁で、右隣の (2, 1) だけが通れます。その先の (3, 1) が壁 \"#\" なので正面の視界もここで止まり、視界は {(2, 1)} の 1 マスだけです。"
+    },
+    {
+      "id": "q4-error",
+      "type": "error_cause",
+      "question": "このコードを実行すると IndexError になります。原因として正しいものはどれ？",
+      "code": "terrain = [\"...\", \"...\"]\nx, y = (2, 0)\nfor step in range(1, 3):\n    if terrain[y][x + step] == \"#\":\n        break\n",
+      "expected_error": "IndexError",
+      "expected_line": 4,
+      "show_error_name": true,
+      "choices": ["盤面の範囲内かを確かめずに terrain[y][x + step] を読んでいる", "range(1, 3) は 0 から始めないといけない", "文字列に対して == \"#\" で比べることはできない", "for ループの中で break は使えない"],
+      "answer": 0,
+      "verify_fix": "terrain = [\"...\", \"...\"]\nx, y = (2, 0)\nwidth = len(terrain[0])\nseen = []\nfor step in range(1, 3):\n    nx = x + step\n    if nx >= width or terrain[y][nx] == \"#\":\n        break\n    seen.append(nx)\nprint(seen)\n",
+      "expect_output": "[]\n",
+      "explanation": "行の長さは 3（添字は 0〜2）なのに、step が 1 のとき x + step が 3 になり範囲外です。or の左側で範囲外を先に判定すれば安全に止められます。"
+    }
+  ]
+}

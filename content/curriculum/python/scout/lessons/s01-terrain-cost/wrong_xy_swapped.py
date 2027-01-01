@@ -1,0 +1,10 @@
+def move_cost(pos, terrain, terrain_costs):
+    x, y = pos
+    height = len(terrain)
+    width = len(terrain[0])
+    if not (0 <= x < width and 0 <= y < height):
+        return None
+    tile = terrain[x][y]
+    if tile == "#":
+        return None
+    return terrain_costs.get(tile)

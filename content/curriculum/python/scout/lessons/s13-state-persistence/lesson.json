@@ -1,0 +1,228 @@
+{
+  "id": "s13-state-persistence",
+  "title": "ティックをまたぐ記憶とループ検知を作る",
+  "concepts": ["常駐セッションでの状態保持", "tick == 0 でのリセット", "インスタンス属性と参照共有", "末尾スライス（[-window:]）", "ループ検知"],
+  "review": {"status": "unreviewed"},
+  "sections": [
+    {"type": "text", "body": "セクター探索の update(state) は、1 ティックごとに Python を起動し直すのではなく、1 つの常駐プロセスの中でくり返し呼ばれます。そのため、関数の外に作っておいたクラスのインスタンスなどの属性は、次のティックにもそのまま残ります。毎ティック渡される state には「いまの座標」しか入っていませんが、これまでの移動履歴を覚えておけば、「何度も同じ場所を行き来して行き詰まっている（ループ）」ことに気づいて別の行動へ切り替えられます。"},
+    {"type": "text", "body": "ティックをまたぐ記憶は、グローバル変数をいくつも並べるより、1 つのクラスにまとめる方が安全です。memory = ScoutMemory() を update(state) の外に 1 つだけ置いておけば、関数の中では memory.record(state) のようにメソッドを呼ぶだけで中身を更新できます（memory 自体に代入しないので UnboundLocalError も起きません）。\n\nここで大切なのが、やり直し（リスタート）のときの初期化です。新しい探索が始まると state[\"tick\"] が 0 に戻ります。tick == 0 のときに古い履歴と訪問回数をリセットし忘れると、前回のプレイの記録が混ざって最初からループ中と誤判定してしまいます。また、リセットしたあと、その tick == 0 の座標自体を記録し忘れないように注意しましょう。"},
+    {"type": "code", "code": "class StepLog:\n    def __init__(self):\n        self.history = []\n\n    def record(self, tick, pos):\n        if tick == 0:\n            self.history = []\n        self.history.append(pos)\n\nlog = StepLog()\nlog.record(0, (1, 1))\nlog.record(1, (2, 1))\nprint(log.history)\nlog.record(0, (3, 2))\nprint(log.history)\n", "output": "[(1, 1), (2, 1)]\n[(3, 2)]\n"},
+    {"type": "text", "body": "リストや辞書のような中身を書き換えられる値は、必ず __init__ の中で self.history = [] のようにインスタンス属性として作ります。class の直下に history = [] とクラス属性で書くと、別のインスタンスどうしが同じ 1 つのリストを共有してしまい、片方に記録した座標がもう片方にも混ざります。"},
+    {"type": "code", "code": "class SharedBug:\n    history = []\n\n    def add(self, pos):\n        self.history.append(pos)\n\na = SharedBug()\nb = SharedBug()\na.add((1, 1))\nb.add((2, 1))\nprint(a.history)\nprint(a.history is b.history)\n", "output": "[(1, 1), (2, 1)]\nTrue\n"},
+    {"type": "text", "body": "また、__init__ で属性を用意せず tick == 0 のときだけ self.history = [] を作る書き方も危険です。record を呼ぶ前に他のメソッドを呼んだり、tick が 0 以外から記録を始めたりしたときに AttributeError になります。"},
+    {"type": "code", "code": "class BadMemory:\n    def record(self, tick, pos):\n        if tick == 0:\n            self.history = []\n        self.history.append(pos)\n\nm = BadMemory()\nm.record(1, (1, 1))\n", "error": "AttributeError", "error_line": 5},
+    {"type": "text", "body": "長い探索では、行きと帰りで同じ通路を合計 3 回通ること自体は珍しくありません。そのため、ループ検知では全履歴ではなく「直近 window 回の履歴」だけを取り出して調べます。リストの後ろから window 件を取り出すには、負の添字を使ったスライス history[-window:] を使います（window が 1 以上の整数のとき、履歴が window 件未満でもエラーにならず全件が返ります）。直近の履歴の中で同じ座標が 3 回以上出ていればループと判断できます。"},
+    {"type": "code", "code": "history = [(1, 1), (2, 1), (2, 2), (1, 2), (1, 1), (1, 1)]\nrecent = history[-5:]\nprint(len(recent), recent[0])\ncounts = {}\nfor pos in recent:\n    counts[pos] = counts.get(pos, 0) + 1\nprint(counts[(1, 1)])\nshort = [(1, 1), (2, 1)]\nprint(short[-5:])\n", "output": "5 (2, 1)\n2\n[(1, 1), (2, 1)]\n"},
+    {"type": "text", "body": "このように移動履歴の記録・自動リセット・ループ検知を ScoutMemory クラスに分離しておくと、次の卒業課題で作る完成版 AI にもそのまま組み込めます。渡された state 辞書を書き換えないようにしながら実装しましょう。"}
+  ],
+  "task": {
+    "prompt": "スカウトの移動履歴と訪問回数を記録し、ループを検知するクラス ScoutMemory を完成させよう。\n\n- __init__(self)：移動履歴と訪問回数を空の状態で初期化する\n- record(self, state)：\n  - state[\"tick\"] == 0 のときは、それまでの移動履歴と訪問回数をすべて初期化する\n  - そのあと、現在の座標 state[\"player\"][\"pos\"] を移動履歴の末尾に追加し、その座標の訪問回数を 1 増やす\n  - 引数 state は書き換えない\n- visit_count(self, pos)：現在の実行中（インスタンス作成後、または直前の tick == 0 リセット以降）に座標 pos を訪れた合計回数を整数で返す。まだ訪れていない座標なら 0 を返す\n- is_looping(self, window)：直近 window 回の移動履歴の中に、同じ座標が 3 回以上含まれていれば True、そうでなければ False を返す（window は 1 以上の整数。履歴が window 件未満のときは、ある分だけの履歴で調べる）\n\n採点では ScoutMemory の各メソッドと、最初のコードにある補助関数 run_memory_trace(states, query_pos, window)（states を順に record して (visit_count(query_pos), is_looping(window)) を返す関数）を呼び出します。run_memory_trace はそのまま残してください。",
+    "starter": "starter.py",
+    "solution": "solution.py",
+    "tests": [
+      {
+        "name": "初期状態の訪問回数は 0",
+        "class": "ScoutMemory",
+        "init_args": "",
+        "method": "visit_count",
+        "args": "(1, 1)",
+        "expect": "0"
+      },
+      {
+        "name": "初期状態はループしていない",
+        "class": "ScoutMemory",
+        "init_args": "",
+        "method": "is_looping",
+        "args": "6",
+        "expect": "False"
+      },
+      {
+        "name": "同じマスを2回までならループではない",
+        "call": "run_memory_trace",
+        "keep_args": true,
+        "args": "[{'width': 5, 'height': 4, 'tick': 0, 'score': 0, 'phase': 'collect', 'player': {'pos': (1, 1), 'energy': 30, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['#####', '#...#', '#...#', '#####'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(3, 1)], 'exit': (3, 2), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}, {'width': 5, 'height': 4, 'tick': 1, 'score': 0, 'phase': 'collect', 'player': {'pos': (2, 1), 'energy': 29, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['#####', '#...#', '#...#', '#####'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(3, 1)], 'exit': (3, 2), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}, {'width': 5, 'height': 4, 'tick': 2, 'score': 0, 'phase': 'collect', 'player': {'pos': (1, 1), 'energy': 28, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['#####', '#...#', '#...#', '#####'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(3, 1)], 'exit': (3, 2), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}, {'width': 5, 'height': 4, 'tick': 3, 'score': 0, 'phase': 'collect', 'player': {'pos': (2, 1), 'energy': 27, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['#####', '#...#', '#...#', '#####'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(3, 1)], 'exit': (3, 2), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}], (1, 1), 6",
+        "expect": "(2, False)"
+      },
+      {
+        "name": "直近 window 内で同じ座標が3回出るとループ",
+        "call": "run_memory_trace",
+        "keep_args": true,
+        "args": "[{'width': 5, 'height': 4, 'tick': 0, 'score': 0, 'phase': 'collect', 'player': {'pos': (1, 1), 'energy': 30, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['#####', '#...#', '#...#', '#####'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(3, 1)], 'exit': (3, 2), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}, {'width': 5, 'height': 4, 'tick': 1, 'score': 0, 'phase': 'collect', 'player': {'pos': (2, 1), 'energy': 29, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['#####', '#...#', '#...#', '#####'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(3, 1)], 'exit': (3, 2), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}, {'width': 5, 'height': 4, 'tick': 2, 'score': 0, 'phase': 'collect', 'player': {'pos': (1, 1), 'energy': 28, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['#####', '#...#', '#...#', '#####'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(3, 1)], 'exit': (3, 2), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}, {'width': 5, 'height': 4, 'tick': 3, 'score': 0, 'phase': 'collect', 'player': {'pos': (2, 1), 'energy': 27, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['#####', '#...#', '#...#', '#####'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(3, 1)], 'exit': (3, 2), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}, {'width': 5, 'height': 4, 'tick': 4, 'score': 0, 'phase': 'collect', 'player': {'pos': (1, 1), 'energy': 26, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['#####', '#...#', '#...#', '#####'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(3, 1)], 'exit': (3, 2), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}], (1, 1), 5",
+        "expect": "(3, True)"
+      },
+      {
+        "name": "古い履歴で3回訪れていても直近 window 内が2回ならループではない",
+        "call": "run_memory_trace",
+        "keep_args": true,
+        "args": "[{'width': 5, 'height': 4, 'tick': 0, 'score': 0, 'phase': 'collect', 'player': {'pos': (1, 1), 'energy': 30, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['#####', '#...#', '#...#', '#####'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(3, 1)], 'exit': (3, 2), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}, {'width': 5, 'height': 4, 'tick': 1, 'score': 0, 'phase': 'collect', 'player': {'pos': (2, 1), 'energy': 29, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['#####', '#...#', '#...#', '#####'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(3, 1)], 'exit': (3, 2), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}, {'width': 5, 'height': 4, 'tick': 2, 'score': 0, 'phase': 'collect', 'player': {'pos': (2, 2), 'energy': 28, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['#####', '#...#', '#...#', '#####'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(3, 1)], 'exit': (3, 2), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}, {'width': 5, 'height': 4, 'tick': 3, 'score': 0, 'phase': 'collect', 'player': {'pos': (1, 2), 'energy': 27, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['#####', '#...#', '#...#', '#####'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(3, 1)], 'exit': (3, 2), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}, {'width': 5, 'height': 4, 'tick': 4, 'score': 0, 'phase': 'collect', 'player': {'pos': (1, 1), 'energy': 26, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['#####', '#...#', '#...#', '#####'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(3, 1)], 'exit': (3, 2), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}, {'width': 5, 'height': 4, 'tick': 5, 'score': 0, 'phase': 'collect', 'player': {'pos': (1, 1), 'energy': 25, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['#####', '#...#', '#...#', '#####'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(3, 1)], 'exit': (3, 2), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}], (1, 1), 5",
+        "expect": "(3, False)"
+      },
+      {
+        "name": "後半で始まったループを直近 window で検知する",
+        "call": "run_memory_trace",
+        "keep_args": true,
+        "args": "[{'width': 5, 'height': 4, 'tick': 0, 'score': 0, 'phase': 'collect', 'player': {'pos': (1, 1), 'energy': 30, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['#####', '#...#', '#...#', '#####'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(3, 1)], 'exit': (3, 2), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}, {'width': 5, 'height': 4, 'tick': 1, 'score': 0, 'phase': 'collect', 'player': {'pos': (1, 2), 'energy': 29, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['#####', '#...#', '#...#', '#####'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(3, 1)], 'exit': (3, 2), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}, {'width': 5, 'height': 4, 'tick': 2, 'score': 0, 'phase': 'collect', 'player': {'pos': (2, 2), 'energy': 28, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['#####', '#...#', '#...#', '#####'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(3, 1)], 'exit': (3, 2), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}, {'width': 5, 'height': 4, 'tick': 3, 'score': 0, 'phase': 'collect', 'player': {'pos': (2, 1), 'energy': 27, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['#####', '#...#', '#...#', '#####'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(3, 1)], 'exit': (3, 2), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}, {'width': 5, 'height': 4, 'tick': 4, 'score': 0, 'phase': 'collect', 'player': {'pos': (3, 1), 'energy': 26, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['#####', '#...#', '#...#', '#####'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(3, 1)], 'exit': (3, 2), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}, {'width': 5, 'height': 4, 'tick': 5, 'score': 0, 'phase': 'collect', 'player': {'pos': (2, 1), 'energy': 25, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['#####', '#...#', '#...#', '#####'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(3, 1)], 'exit': (3, 2), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}, {'width': 5, 'height': 4, 'tick': 6, 'score': 0, 'phase': 'collect', 'player': {'pos': (2, 1), 'energy': 24, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['#####', '#...#', '#...#', '#####'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(3, 1)], 'exit': (3, 2), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}], (3, 2), 4",
+        "expect": "(0, True)"
+      },
+      {
+        "name": "tick == 0 で前の実行の履歴と訪問回数がリセットされる",
+        "call": "run_memory_trace",
+        "keep_args": true,
+        "args": "[{'width': 5, 'height': 4, 'tick': 0, 'score': 0, 'phase': 'collect', 'player': {'pos': (1, 1), 'energy': 30, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['#####', '#...#', '#...#', '#####'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(3, 1)], 'exit': (3, 2), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}, {'width': 5, 'height': 4, 'tick': 1, 'score': 0, 'phase': 'collect', 'player': {'pos': (1, 1), 'energy': 32, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['#####', '#...#', '#...#', '#####'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(3, 1)], 'exit': (3, 2), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}, {'width': 5, 'height': 4, 'tick': 2, 'score': 0, 'phase': 'collect', 'player': {'pos': (1, 1), 'energy': 34, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['#####', '#...#', '#...#', '#####'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(3, 1)], 'exit': (3, 2), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}, {'width': 5, 'height': 4, 'tick': 3, 'score': 0, 'phase': 'collect', 'player': {'pos': (2, 1), 'energy': 33, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['#####', '#...#', '#...#', '#####'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(3, 1)], 'exit': (3, 2), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}, {'width': 5, 'height': 4, 'tick': 0, 'score': 0, 'phase': 'collect', 'player': {'pos': (2, 2), 'energy': 30, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['#####', '#...#', '#...#', '#####'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(3, 1)], 'exit': (3, 2), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}, {'width': 5, 'height': 4, 'tick': 1, 'score': 0, 'phase': 'collect', 'player': {'pos': (3, 2), 'energy': 29, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['#####', '#...#', '#...#', '#####'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(3, 1)], 'exit': (3, 2), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}], (1, 1), 6",
+        "expect": "(0, False)"
+      },
+      {
+        "name": "tick == 0 のマス自体もリセット後に記録される",
+        "call": "run_memory_trace",
+        "keep_args": true,
+        "args": "[{'width': 5, 'height': 4, 'tick': 0, 'score': 0, 'phase': 'collect', 'player': {'pos': (1, 1), 'energy': 30, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['#####', '#...#', '#...#', '#####'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(3, 1)], 'exit': (3, 2), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}, {'width': 5, 'height': 4, 'tick': 1, 'score': 0, 'phase': 'collect', 'player': {'pos': (1, 1), 'energy': 32, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['#####', '#...#', '#...#', '#####'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(3, 1)], 'exit': (3, 2), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}, {'width': 5, 'height': 4, 'tick': 2, 'score': 0, 'phase': 'collect', 'player': {'pos': (1, 1), 'energy': 34, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['#####', '#...#', '#...#', '#####'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(3, 1)], 'exit': (3, 2), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}, {'width': 5, 'height': 4, 'tick': 0, 'score': 0, 'phase': 'collect', 'player': {'pos': (2, 2), 'energy': 30, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['#####', '#...#', '#...#', '#####'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(3, 1)], 'exit': (3, 2), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}], (2, 2), 4",
+        "expect": "(1, False)"
+      },
+      {
+        "name": "tick が 0 以外から始まっても記録できる",
+        "call": "run_memory_trace",
+        "keep_args": true,
+        "args": "[{'width': 5, 'height': 4, 'tick': 5, 'score': 0, 'phase': 'collect', 'player': {'pos': (1, 2), 'energy': 25, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['#####', '#...#', '#...#', '#####'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(3, 1)], 'exit': (3, 2), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}, {'width': 5, 'height': 4, 'tick': 6, 'score': 0, 'phase': 'collect', 'player': {'pos': (2, 2), 'energy': 24, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['#####', '#...#', '#...#', '#####'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(3, 1)], 'exit': (3, 2), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}, {'width': 5, 'height': 4, 'tick': 7, 'score': 0, 'phase': 'collect', 'player': {'pos': (1, 2), 'energy': 23, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['#####', '#...#', '#...#', '#####'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(3, 1)], 'exit': (3, 2), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}, {'width': 5, 'height': 4, 'tick': 8, 'score': 0, 'phase': 'collect', 'player': {'pos': (1, 2), 'energy': 22, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['#####', '#...#', '#...#', '#####'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(3, 1)], 'exit': (3, 2), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}], (1, 2), 4",
+        "expect": "(3, True)"
+      },
+      {
+        "name": "リセット後の再ループと古い座標の混入なしを確認する",
+        "call": "run_memory_trace",
+        "keep_args": true,
+        "hidden": true,
+        "args": "[{'width': 5, 'height': 4, 'tick': 0, 'score': 0, 'phase': 'collect', 'player': {'pos': (1, 1), 'energy': 30, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['#####', '#...#', '#...#', '#####'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(3, 1)], 'exit': (3, 2), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}, {'width': 5, 'height': 4, 'tick': 1, 'score': 0, 'phase': 'collect', 'player': {'pos': (1, 1), 'energy': 32, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['#####', '#...#', '#...#', '#####'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(3, 1)], 'exit': (3, 2), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}, {'width': 5, 'height': 4, 'tick': 0, 'score': 0, 'phase': 'collect', 'player': {'pos': (1, 1), 'energy': 30, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['#####', '#...#', '#...#', '#####'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(3, 1)], 'exit': (3, 2), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}, {'width': 5, 'height': 4, 'tick': 1, 'score': 0, 'phase': 'collect', 'player': {'pos': (2, 1), 'energy': 29, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['#####', '#...#', '#...#', '#####'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(3, 1)], 'exit': (3, 2), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}, {'width': 5, 'height': 4, 'tick': 2, 'score': 0, 'phase': 'collect', 'player': {'pos': (3, 1), 'energy': 28, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['#####', '#...#', '#...#', '#####'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(3, 1)], 'exit': (3, 2), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}, {'width': 5, 'height': 4, 'tick': 3, 'score': 0, 'phase': 'collect', 'player': {'pos': (2, 1), 'energy': 27, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['#####', '#...#', '#...#', '#####'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(3, 1)], 'exit': (3, 2), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}, {'width': 5, 'height': 4, 'tick': 4, 'score': 0, 'phase': 'collect', 'player': {'pos': (3, 1), 'energy': 26, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['#####', '#...#', '#...#', '#####'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(3, 1)], 'exit': (3, 2), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}, {'width': 5, 'height': 4, 'tick': 5, 'score': 0, 'phase': 'collect', 'player': {'pos': (3, 1), 'energy': 25, 'max_energy': 40, 'pulse_cooldown': 0}, 'terrain': ['#####', '#...#', '#...#', '#####'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(3, 1)], 'exit': (3, 2), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}], (1, 1), 4",
+        "expect": "(1, True)"
+      }
+    ],
+    "wrong_solutions": [
+      {
+        "file": "wrong_no_reset.py",
+        "why": "tick == 0 のときに履歴と訪問回数をリセットしないと、前の実行の記録が残って混ざってしまう",
+        "fails": [
+          "tick == 0 で前の実行の履歴と訪問回数がリセットされる",
+          "tick == 0 のマス自体もリセット後に記録される",
+          "リセット後の再ループと古い座標の混入なしを確認する"
+        ]
+      },
+      {
+        "file": "wrong_reset_history_only.py",
+        "why": "tick == 0 で履歴だけをリセットし訪問回数の辞書をリセットし忘れると、前の実行の訪問回数が残る",
+        "fails": [
+          "tick == 0 で前の実行の履歴と訪問回数がリセットされる",
+          "リセット後の再ループと古い座標の混入なしを確認する"
+        ]
+      },
+      {
+        "file": "wrong_reset_skip_record.py",
+        "why": "tick == 0 でリセットした直後に return すると、そのティックの座標が履歴にも訪問回数にも記録されない",
+        "fails": [
+          "同じマスを2回までならループではない",
+          "直近 window 内で同じ座標が3回出るとループ",
+          "古い履歴で3回訪れていても直近 window 内が2回ならループではない",
+          "tick == 0 のマス自体もリセット後に記録される",
+          "リセット後の再ループと古い座標の混入なしを確認する"
+        ]
+      },
+      {
+        "file": "wrong_no_window_slice.py",
+        "why": "直近 window 件ではなく全履歴の訪問回数で判定すると、古い訪問まで数えてループと誤判定する",
+        "fails": [
+          "古い履歴で3回訪れていても直近 window 内が2回ならループではない"
+        ]
+      },
+      {
+        "file": "wrong_slice_too_short.py",
+        "why": "スライス範囲が -(window - 1) だと直近 window 件より 1 件短くなり、境界にある 3 回目を見落とす",
+        "fails": [
+          "直近 window 内で同じ座標が3回出るとループ",
+          "後半で始まったループを直近 window で検知する",
+          "tick が 0 以外から始まっても記録できる",
+          "リセット後の再ループと古い座標の混入なしを確認する"
+        ]
+      },
+      {
+        "file": "wrong_slice_from_start.py",
+        "why": "history[:window] のように先頭から切り出すと、後半に起きたループを検知できない",
+        "fails": [
+          "後半で始まったループを直近 window で検知する",
+          "リセット後の再ループと古い座標の混入なしを確認する"
+        ]
+      },
+      {
+        "file": "wrong_threshold_two.py",
+        "why": "同じ座標が 2 回出ただけでループとみなすと、往復 1 回でも誤ってループ扱いになる",
+        "fails": [
+          "同じマスを2回までならループではない",
+          "古い履歴で3回訪れていても直近 window 内が2回ならループではない"
+        ]
+      },
+      {
+        "file": "wrong_no_init_attrs.py",
+        "why": "__init__ で属性を作らず tick == 0 のときだけ初期化すると、記録前や tick != 0 開始時に AttributeError になる",
+        "fails": [
+          "初期状態の訪問回数は 0",
+          "初期状態はループしていない",
+          "tick が 0 以外から始まっても記録できる"
+        ]
+      }
+    ]
+  },
+  "quiz": [
+    {
+      "id": "q1-restart",
+      "type": "predict_output",
+      "question": "このプログラムの実行結果は？",
+      "code": "class Tracker:\n    def __init__(self):\n        self.history = []\n\n    def record(self, tick, pos):\n        if tick == 0:\n            self.history = []\n        self.history.append(pos)\n\nt = Tracker()\nt.record(0, (1, 1))\nt.record(1, (2, 1))\nt.record(2, (1, 1))\nt.record(0, (3, 2))\nt.record(1, (3, 2))\nprint(len(t.history), t.history.count((1, 1)), t.history.count((3, 2)))\n",
+      "answer": "2 0 2\n",
+      "explanation": "4回目の呼び出しで tick == 0 になるため、それまでの履歴 3 件がリセットされ、(3, 2) が 2 回記録されます。長さは 2、(1, 1) は 0 回、(3, 2) は 2 回です。"
+    },
+    {
+      "id": "q2-slice",
+      "type": "fill_blank",
+      "question": "移動履歴の直近 window 件（後ろから 4 件）を取り出し、\"4 3\" と出力されるようにしたい。空欄に入る式は？",
+      "code": "history = [(2, 1), (2, 2), (1, 1), (3, 1), (1, 1), (1, 1)]\nwindow = 4\nrecent = ___\nprint(len(recent), recent.count((1, 1)))\n",
+      "blank": "___",
+      "choices": [
+        "history[-window:]",
+        "history[:window]",
+        "history[:-window]",
+        "history[window:]"
+      ],
+      "answer": 0,
+      "expect_output": "4 3\n",
+      "explanation": "history[-window:] は末尾から window 件を取り出すので [(1, 1), (3, 1), (1, 1), (1, 1)] となり、長さ 4、(1, 1) の回数は 3 です。history[:window] は先頭から 4 件、history[:-window] は末尾 4 件を除いた残りになります。"
+    },
+    {
+      "id": "q3-persistent",
+      "type": "choice",
+      "question": "常駐セッションで動く AI が移動履歴をクラスに保持しているとき、tick == 0 でのリセットを忘れると何が起きる？",
+      "choices": [
+        "前のプレイの移動履歴や訪問回数が残り、やり直した直後に誤ってループ判定されたり回数がずれたりする",
+        "tick が 0 のときに Python が自動で SyntaxError を出す",
+        "1 ティックごとにプロセスが作り直されるため、何も影響しない",
+        "state[\"player\"][\"pos\"] がタプルではなくリストに変わってしまう"
+      ],
+      "answer": 0,
+      "explanation": "常駐セッションでは同じクラスのインスタンスが生き続けるため、新しい探索（tick == 0）が始まっても中身は自動で消えません。tick == 0 で履歴と訪問回数を初期化しないと、前回の記録が混ざります。"
+    },
+    {
+      "id": "q4-error",
+      "type": "error_cause",
+      "question": "このコードを実行すると AttributeError になります。原因として正しいものはどれ？",
+      "code": "class ScoutMemory:\n    def record(self, tick, pos):\n        if tick == 0:\n            self.history = []\n        self.history.append(pos)\n\nmemory = ScoutMemory()\nmemory.record(1, (2, 1))\nprint(memory.history)\n",
+      "expected_error": "AttributeError",
+      "expected_line": 5,
+      "show_error_name": true,
+      "choices": [
+        "__init__ で self.history を初期化しておらず、tick が 0 以外のときに self.history が存在しない",
+        "タプル (2, 1) はリストに append() できない",
+        "record の引数 tick には 0 しか渡せない",
+        "クラスのメソッドの中で if 文は使えない"
+      ],
+      "answer": 0,
+      "verify_fix": "class ScoutMemory:\n    def __init__(self):\n        self.history = []\n\n    def record(self, tick, pos):\n        if tick == 0:\n            self.history = []\n        self.history.append(pos)\n\nmemory = ScoutMemory()\nmemory.record(1, (2, 1))\nprint(memory.history)\n",
+      "expect_output": "[(2, 1)]\n",
+      "explanation": "tick == 0 の中だけで self.history を作っていると、tick == 1 で呼び出したときに属性が存在せず 5 行目で AttributeError になります。__init__ で最初に空のリストを用意しておけば安全です。"
+    }
+  ]
+}

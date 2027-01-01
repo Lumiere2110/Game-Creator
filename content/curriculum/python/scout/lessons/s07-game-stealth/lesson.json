@@ -1,0 +1,79 @@
+{
+  "id": "s07-game-stealth",
+  "title": "視界を避けてコアを回収するステルス AI",
+  "concepts": ["動的脅威の回避", "視界と隣接マスの危険集合", "FSM と行動選択の統合", "候補が空のときの備え"],
+  "review": {"status": "unreviewed"},
+  "game_mode": true,
+  "sections": [
+    {"type": "text", "body": "前の3つのレッスンで作った「視界の判定」「電磁パルスの判断」「行動モードの切り替え」を1つの update(state) にまとめ、監視ドローンを避けながらコアを集めて脱出するステルス AI を作ります。"},
+    {"type": "text", "body": "動かない壁だけを避ける場面と違い、セクター探索では監視ドローンの位置・向き・スタン状態がティックごとに変わります。スタンしていないドローンのいるマスへ入ると即座に捕まり、視界（隣接4マスと正面の壁までのマス）へ入ると警戒状態（\"alert\"）になって追いかけてきます。そのため、毎ティック「スタンしていない全ドローンの位置と視界」を危険マスの集合に作り直します。"},
+    {"type": "code", "code": "MOVES = {\"up\": (0, -1), \"down\": (0, 1), \"left\": (-1, 0), \"right\": (1, 0)}\n\ndef drone_danger(drone, terrain):\n    if drone[\"state\"] == \"stunned\":\n        return set()\n    x, y = drone[\"pos\"]\n    cells = {(x, y)}\n    for dx, dy in MOVES.values():\n        nx, ny = x + dx, y + dy\n        if terrain[ny][nx] != \"#\":\n            cells.add((nx, ny))\n    dx, dy = MOVES[drone[\"dir\"]]\n    for step in range(1, drone[\"vision_range\"] + 1):\n        nx, ny = x + dx * step, y + dy * step\n        if terrain[ny][nx] == \"#\":\n            break\n        cells.add((nx, ny))\n    return cells\n\nterrain = [\"######\", \"#..#.#\", \"#....#\", \"######\"]\nd = {\"pos\": (4, 1), \"dir\": \"left\", \"state\": \"patrol\", \"vision_range\": 4}\nprint(sorted(drone_danger(d, terrain)))\n", "output": "[(4, 1), (4, 2)]\n"},
+    {"type": "text", "body": "行動を決める優先順位を整理しましょう。\n1. 緊急回避：パルスを使える（pulse_cooldown == 0 かつ energy >= pulse_cost）ときに、スタンしていないドローンが pulse_radius 以内にいれば \"pulse\" を返す\n2. 回復：安全な通常床 \".\" にいてエネルギーが少なくなったら、\"wait\" で回復する\n3. 移動：目標（phase == \"collect\" なら残りのコア、\"extract\" なら出口）へ近づく安全な向きを選ぶ\n\n移動候補は (目標までのマンハッタン距離, 向き) のタプルにしてリストへ集めると便利です。タプルどうしは先頭の値から順に比べられるので、min(candidates)[1] で距離が一番小さい向きを取り出せます。"},
+    {"type": "code", "code": "candidates = [(5, \"up\"), (2, \"right\"), (5, \"down\")]\nprint(min(candidates))\nprint(min(candidates)[1])\n", "output": "(2, 'right')\nright\n"},
+    {"type": "text", "body": "周囲の進めるマスがすべて危険マスのときは、安全な候補のリストが空になります。空のリストに対して candidates[0] を読むと IndexError、min(candidates) を呼ぶと ValueError になります。必ず if safe_candidates: で空でないかを確かめ、空のときも \"wait\" などの有効な行動を返すように備えましょう。"},
+    {"type": "code", "code": "safe_candidates = []\nbest = safe_candidates[0]\nprint(best)\n", "error": "IndexError", "error_line": 2}
+  ],
+  "task": {
+    "prompt": "監視ドローンの視界と接触を避けながら、コアを集めて出口へ脱出する update(state) を完成させよう。\n\n1. スタンしていないドローンのいるマスと、その視界（隣接4マスの開いているマス、および正面方向 1〜vision_range の最初の壁 \"#\" の手前までのマス）を危険マスとして集める\n2. パルスを使える（pulse_cooldown == 0 かつ energy >= pulse_cost）ときに、スタンしていないドローンがマンハッタン距離 pulse_radius 以内にいるなら \"pulse\" を返す\n3. 目標（phase == \"collect\" なら残りのコア、\"extract\" なら出口）へ向けて、壁と危険マスを避けた安全な移動先のうち、目標に最も近い向きを選ぶ\n4. 安全な移動先が1つもないときもエラーにせず、有効な行動（\"wait\" やドローン本体以外の開いている向き）を返す。安全な \".\" マスでエネルギーが少なくなったら \"wait\" で回復してもよい\n\n同じ距離の安全な向きが複数あるときは、どれを返しても正解です。",
+    "starter": "starter.py",
+    "solution": "solution.py",
+    "tests": [
+      {"name": "正面の視界を避けて安全な向きへ進む", "call": "update", "args": "{'width': 6, 'height': 5, 'tick': 0, 'score': 0, 'phase': 'collect', 'player': {'pos': (1, 2), 'energy': 30, 'max_energy': 50, 'pulse_cooldown': 0}, 'terrain': ['######', '#....#', '#....#', '#....#', '######'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(4, 2)], 'exit': (4, 3), 'caches': [], 'drones': [{'id': 'd1', 'pos': (4, 2), 'dir': 'left', 'state': 'patrol', 'stun_ticks': 0, 'alert_ticks': 0, 'vision_range': 3}], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}", "expect_in": "('up', 'down')"},
+      {"name": "壁の向こうは視界が届かないので進める", "call": "update", "args": "{'width': 6, 'height': 4, 'tick': 0, 'score': 0, 'phase': 'collect', 'player': {'pos': (1, 1), 'energy': 30, 'max_energy': 50, 'pulse_cooldown': 0}, 'terrain': ['######', '#..#.#', '#....#', '######'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(2, 1)], 'exit': (4, 2), 'caches': [], 'drones': [{'id': 'd1', 'pos': (4, 1), 'dir': 'left', 'state': 'patrol', 'stun_ticks': 0, 'alert_ticks': 0, 'vision_range': 4}], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}", "expect": "'right'"},
+      {"name": "ドローンの隣接マスを避ける", "call": "update", "args": "{'width': 6, 'height': 5, 'tick': 2, 'score': 0, 'phase': 'collect', 'player': {'pos': (2, 2), 'energy': 30, 'max_energy': 50, 'pulse_cooldown': 3}, 'terrain': ['######', '#....#', '#....#', '#....#', '######'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(4, 2)], 'exit': (4, 3), 'caches': [], 'drones': [{'id': 'd1', 'pos': (4, 2), 'dir': 'right', 'state': 'patrol', 'stun_ticks': 0, 'alert_ticks': 0, 'vision_range': 4}], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}", "expect_in": "('up', 'down', 'left')"},
+      {"name": "近くのドローンに電磁パルスを使う", "call": "update", "args": "{'width': 6, 'height': 4, 'tick': 1, 'score': 0, 'phase': 'collect', 'player': {'pos': (2, 1), 'energy': 20, 'max_energy': 50, 'pulse_cooldown': 0}, 'terrain': ['######', '#....#', '#....#', '######'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(4, 1)], 'exit': (4, 2), 'caches': [], 'drones': [{'id': 'd1', 'pos': (3, 1), 'dir': 'left', 'state': 'patrol', 'stun_ticks': 0, 'alert_ticks': 0, 'vision_range': 3}], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}", "expect": "'pulse'"},
+      {"name": "安全な移動先がなくてもエラーにならない", "call": "update", "args": "{'width': 5, 'height': 3, 'tick': 3, 'score': 0, 'phase': 'collect', 'player': {'pos': (1, 1), 'energy': 20, 'max_energy': 50, 'pulse_cooldown': 4}, 'terrain': ['#####', '#...#', '#####'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(3, 1)], 'exit': (3, 1), 'caches': [], 'drones': [{'id': 'd1', 'pos': (3, 1), 'dir': 'left', 'state': 'patrol', 'stun_ticks': 0, 'alert_ticks': 0, 'vision_range': 3}], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}", "expect_in": "('up', 'down', 'left', 'right', 'wait')"},
+      {"name": "ドローンの視界を避けて脱出する", "sim": {"genre": "scout", "ticks": 45, "board": {"width": 14, "height": 4, "terrain": ["##############", "#............#", "#............#", "##############"], "initial_pos": [1, 2], "exit": [12, 1], "cores": [[12, 2]], "caches": [], "drones": [{"id": "d1", "vision_range": 3, "dir": "left", "route": [[4, 2]]}, {"id": "d2", "vision_range": 8, "dir": "left", "route": [[11, 2]]}]}, "rules": {"initial_energy": 40, "max_energy": 50}, "require": {"escaped": true, "no_capture": true, "min_cores": 1}}},
+      {"name": "別の向きの盤面で2つのコアを回収して脱出する", "hidden": true, "sim": {"genre": "scout", "ticks": 50, "board": {"width": 4, "height": 15, "terrain": ["####", "#..#", "#..#", "#=.#", "#..#", "#..#", "#=.#", "#..#", "#..#", "#..#", "#..#", "#..#", "#..#", "#..#", "####"], "initial_pos": [2, 1], "exit": [2, 13], "cores": [[2, 12], [1, 13]], "caches": [], "drones": [{"id": "d1", "vision_range": 3, "dir": "up", "route": [[2, 4]]}, {"id": "d2", "vision_range": 8, "dir": "up", "route": [[2, 11]]}]}, "rules": {"initial_energy": 50, "max_energy": 60}, "require": {"escaped": true, "no_capture": true, "min_cores": 2}}}
+    ],
+    "wrong_solutions": [
+      {"file": "wrong_no_vision.py", "why": "ドローンの視界と隣接マスを避けないと、警戒状態のドローンに追われて捕まってしまう", "fails": ["正面の視界を避けて安全な向きへ進む", "ドローンの隣接マスを避ける", "ドローンの視界を避けて脱出する", "別の向きの盤面で2つのコアを回収して脱出する"]},
+      {"file": "wrong_no_pulse.py", "why": "電磁パルスを使わないと、通路をふさぐドローンを突破できず脱出できない", "fails": ["近くのドローンに電磁パルスを使う", "ドローンの視界を避けて脱出する", "別の向きの盤面で2つのコアを回収して脱出する"]},
+      {"file": "wrong_empty_crash.py", "why": "安全な移動先が空のときにそのまま先頭要素を取り出すと IndexError になる", "fails": ["安全な移動先がなくてもエラーにならない"]},
+      {"file": "wrong_ignore_wall_los.py", "why": "壁に当たったときに break ではなく continue すると、壁の向こうまで危険と誤判定してしまう", "fails": ["壁の向こうは視界が届かないので進める"]}
+    ]
+  },
+  "quiz": [
+    {
+      "id": "q1-output",
+      "type": "predict_output",
+      "question": "このプログラムの実行結果は？",
+      "code": "danger = {(3, 2), (4, 2)}\ncandidates = []\nfor d, pos in [(\"up\", (2, 1)), (\"right\", (3, 2)), (\"down\", (2, 3))]:\n    if pos not in danger:\n        dist = abs(pos[0] - 5) + abs(pos[1] - 2)\n        candidates.append((dist, d))\nprint(len(candidates))\nprint(min(candidates)[1])\n",
+      "answer": "2\ndown\n",
+      "explanation": "(3, 2) は danger にあるので除かれ、残る候補は (4, \"up\") と (4, \"down\") の2つです。距離が同じ 4 なので文字列を比べ、\"down\" が選ばれます。"
+    },
+    {
+      "id": "q2-fill",
+      "type": "fill_blank",
+      "question": "安全な移動先が1つもないときは \"wait\" を返し、あるときは距離が一番小さい向きを返したい。空欄に入る条件は？",
+      "code": "def pick_move(safe_candidates):\n    if ___:\n        return \"wait\"\n    return min(safe_candidates)[1]\n\nprint(pick_move([]))\nprint(pick_move([(3, \"up\"), (1, \"left\")]))\n",
+      "blank": "___",
+      "choices": ["not safe_candidates", "safe_candidates", "safe_candidates is None", "len(safe_candidates) > 0"],
+      "answer": 0,
+      "expect_output": "wait\nleft\n",
+      "explanation": "空のリストは条件として False と同じ扱いになるため、not safe_candidates が True になります。空のリストは None ではないので is None では判定できません。"
+    },
+    {
+      "id": "q3-choice",
+      "type": "choice",
+      "question": "動かない壁だけを避ける AI と比べて、監視ドローンのいるセクター探索で「毎ティック危険マスを作り直す」必要がある一番の理由は？",
+      "choices": ["ドローンの位置・向き・スタン状態がティックごとに変わるから", "壁の座標がティックごとにランダムに動くから", "set は1ティックたつと自動で空になるから", "update(state) の中では変数を1つしか作れないから"],
+      "answer": 0,
+      "explanation": "壁は固定ですが、ドローンは移動・回転・警戒・スタンによって危険な範囲が毎ティック変化します。そのため毎回 state[\"drones\"] から計算し直す必要があります。"
+    },
+    {
+      "id": "q4-error",
+      "type": "error_cause",
+      "question": "このコードを実行すると IndexError になります。原因として正しいものはどれ？",
+      "code": "safe_candidates = []\nsafe_candidates.sort()\nbest = safe_candidates[0]\nprint(best)\n",
+      "expected_error": "IndexError",
+      "expected_line": 3,
+      "show_error_name": true,
+      "choices": ["空のリストの 0 番目を取り出そうとしている", "空のリストに sort() は使えない", "リストの番号は 1 から始まる", "best という変数を先に作っていない"],
+      "answer": 0,
+      "verify_fix": "safe_candidates = []\nsafe_candidates.sort()\nif safe_candidates:\n    best = safe_candidates[0]\nelse:\n    best = \"wait\"\nprint(best)\n",
+      "expect_output": "wait\n",
+      "explanation": "要素が 0 個のリストに [0] でアクセスすると IndexError になります。先に if safe_candidates: で中身があるか確かめます。"
+    }
+  ]
+}

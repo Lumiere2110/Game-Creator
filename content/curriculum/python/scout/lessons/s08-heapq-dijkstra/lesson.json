@@ -1,0 +1,170 @@
+{
+  "id": "s08-heapq-dijkstra",
+  "title": "優先度付きキュー（heapq）とダイクストラ法",
+  "concepts": ["優先度付きキュー（heapq）", "重み付きグラフ", "ダイクストラ法", "古いエントリのスキップ"],
+  "review": {"status": "unreviewed"},
+  "sections": [
+    {"type": "text", "body": "セクター探索の盤面では、通常床 \".\" はコスト 1、高重力帯 \"=\" は 2、高負荷帯 \"!\" は 3 のように、マスごとに移動エネルギーが違います。このような重み付きの盤面では、歩数の少ない順に広げる幅優先探索（BFS）を使うと、歩数は短くても高負荷帯を通る高いコストの道を先に選んでしまいます。エネルギー消費の合計が最小の道を見つけるには、歩数ではなく「これまでの合計コストが小さいマス」から順に広げるダイクストラ法を使います。"},
+    {"type": "text", "body": "ダイクストラ法では、候補の中から毎回いちばん小さい値を素早く取り出すために、優先度付きキュー（最小ヒープ）を使います。Python の標準モジュール heapq を使うと、普通のリストを最小ヒープとして扱えます。heapq.heappush(heap, 値) で要素を入れ、heapq.heappop(heap) で最小の要素を取り出します。while 条件: は条件が成り立つあいだくり返すループで、while heap: と書くと heap に中身があるあいだくり返せます。"},
+    {"type": "code", "code": "import heapq\n\nheap = []\nheapq.heappush(heap, (5, \"B\"))\nheapq.heappush(heap, (2, \"A\"))\nheapq.heappush(heap, (4, \"C\"))\nwhile heap:\n    cost, name = heapq.heappop(heap)\n    print(cost, name)\n", "output": "2 A\n4 C\n5 B\n"},
+    {"type": "text", "body": "タプル (cost, pos) を heap に入れると、Python は先頭の cost が小さい順に比べ、cost が同じときだけ次の pos を比べます。そのため、必ず合計コストを先頭に置きます（(pos, cost) の順にすると座標順になってしまいます）。"},
+    {"type": "text", "body": "ダイクストラ法の手順は次のとおりです。\n1. 各マスまでの最小コストを記録する辞書 best_cost = {start: 0} と、heap = [(0, start)] を用意する\n2. heap から最小の (cost, pos) を heappop で取り出す\n3. もし cost > best_cost[pos] なら、あとから見つけたもっと安い道で上書きされた古いデータなので、continue（この回の残りの処理を飛ばして次のくり返しへ進む命令）で読み飛ばす\n4. pos == goal なら、そのときの cost が最小コスト確定なので返す\n5. 隣のマス nxt について new_cost = cost + 移動コスト を計算し、まだ記録がないか new_cost < best_cost[nxt] なら best_cost[nxt] = new_cost と更新して heappush する\n\n次のコードは、A から C への重み付きグラフ（直接ならコスト 10、B を経由すると 2 + 3 = 5）で、古いデータ (10, \"C\") がスキップされる流れを確かめる例です。"},
+    {"type": "code", "code": "import heapq\n\ngraph = {\n    \"A\": [(\"C\", 10), (\"B\", 2)],\n    \"B\": [(\"C\", 3)],\n    \"C\": [],\n}\nbest_cost = {\"A\": 0}\nheap = [(0, \"A\")]\nwhile heap:\n    cost, node = heapq.heappop(heap)\n    if cost > best_cost[node]:\n        print(\"skip\", cost, node)\n        continue\n    print(\"fix\", cost, node)\n    for nxt, weight in graph[node]:\n        new_cost = cost + weight\n        if nxt not in best_cost or new_cost < best_cost[nxt]:\n            best_cost[nxt] = new_cost\n            heapq.heappush(heap, (new_cost, nxt))\nprint(best_cost[\"C\"])\n", "output": "fix 0 A\nfix 2 B\nfix 5 C\nskip 10 C\n5\n"},
+    {"type": "text", "body": "空のリストに対して heapq.heappop() を呼ぶと IndexError になります。取り出す前に必ず while heap: のように空でないことを確かめましょう。また、ダイクストラ法はすべての移動コストが 0 以上のときに最小コストを保証します（セクター探索の地形コストはすべて 1 以上の整数なのでそのまま使えます）。"},
+    {"type": "code", "code": "import heapq\n\nheap = []\nheapq.heappop(heap)\n", "error": "IndexError", "error_line": 4}
+  ],
+  "task": {
+    "prompt": "関数 min_energy_cost(start, goal, terrain, terrain_costs, blocked) を完成させよう。出発点 start = (x, y) から目的地 goal = (x, y) まで上下左右に1マスずつ移動するときの、最小エネルギー総コストを整数で return します。\n\n- terrain は1行ごとの文字列が入ったリストで、terrain[y][x] が座標 (x, y) の地形\n- 通れるマス nxt に入るとき、terrain_costs[terrain[ny][nx]] のエネルギーを消費する（出発点 start 自体の地形コストは足さない）\n- 盤面の外、壁 \"#\"、および blocked（座標タプルのリストまたは集合）に含まれるマスには入れない\n- start == goal のときは 0 を返す\n- start が blocked に含まれていても、そこから動き出せる\n- goal へたどり着けないときは -1 を返す\n\n盤面の大きさや terrain_costs の値はテストごとに変わることがあるので、引数で渡された値を使って計算しよう。",
+    "starter": "starter.py",
+    "solution": "solution.py",
+    "tests": [
+      {
+        "name": "同じマスはコスト 0",
+        "call": "min_energy_cost",
+        "args": "(1, 1), (1, 1), ['#####', '#.=.#', '#####'], {'.': 1, '=': 2, '!': 3}, []",
+        "expect": "0"
+      },
+      {
+        "name": "通常床だけのまっすぐな道",
+        "call": "min_energy_cost",
+        "args": "(1, 1), (4, 1), ['######', '#....#', '######'], {'.': 1, '=': 2, '!': 3}, []",
+        "expect": "3"
+      },
+      {
+        "name": "高負荷帯を通るしかない道",
+        "call": "min_energy_cost",
+        "args": "(1, 1), (4, 1), ['######', '#.=!.#', '######'], {'.': 1, '=': 2, '!': 3}, []",
+        "expect": "6"
+      },
+      {
+        "name": "高負荷帯を迂回した方が安い",
+        "call": "min_energy_cost",
+        "args": "(1, 1), (5, 1), ['#######', '#.!!!.#', '#.....#', '#######'], {'.': 1, '=': 2, '!': 3}, []",
+        "expect": "6"
+      },
+      {
+        "name": "blocked で安い道が塞がれている",
+        "call": "min_energy_cost",
+        "args": "(1, 1), (5, 1), ['#######', '#.===.#', '#.....#', '#######'], {'.': 1, '=': 2, '!': 3}, [(3, 2)]",
+        "expect": "7"
+      },
+      {
+        "name": "たどり着けないときは -1",
+        "call": "min_energy_cost",
+        "args": "(1, 1), (4, 2), ['######', '#.#..#', '#.#..#', '######'], {'.': 1, '=': 2, '!': 3}, []",
+        "expect": "-1"
+      },
+      {
+        "name": "別の大きさとコスト表でも最小コストを求める",
+        "call": "min_energy_cost",
+        "args": "(1, 1), (4, 1), ['######', '#.==.#', '#....#', '#.##.#', '######'], {'.': 2, '=': 5, '!': 10}, [(1, 1)]",
+        "expect": "10",
+        "hidden": true
+      }
+    ],
+    "wrong_solutions": [
+      {
+        "file": "wrong_bfs_steps.py",
+        "why": "地形コストを無視して BFS で歩数だけを数えると、高重力帯や高負荷帯のコストを反映できない",
+        "fails": [
+          "高負荷帯を通るしかない道",
+          "高負荷帯を迂回した方が安い",
+          "blocked で安い道が塞がれている",
+          "別の大きさとコスト表でも最小コストを求める"
+        ]
+      },
+      {
+        "file": "wrong_queue_no_heap.py",
+        "why": "heapq を使わず普通のキューで先頭から取り出すと、歩数が短くてコストが高い道を先にゴールとして返してしまう",
+        "fails": [
+          "高負荷帯を迂回した方が安い",
+          "別の大きさとコスト表でも最小コストを求める"
+        ]
+      },
+      {
+        "file": "wrong_ignore_blocked.py",
+        "why": "blocked に含まれるマスを避けないと、塞がれている安い道を通ってしまう",
+        "fails": [
+          "blocked で安い道が塞がれている"
+        ]
+      },
+      {
+        "file": "wrong_start_cost.py",
+        "why": "出発点 start の地形コストまで初期値に足すと、すべての到達可能な盤面でコストが多くなってしまう",
+        "fails": [
+          "同じマスはコスト 0",
+          "通常床だけのまっすぐな道",
+          "高負荷帯を通るしかない道",
+          "高負荷帯を迂回した方が安い",
+          "blocked で安い道が塞がれている",
+          "別の大きさとコスト表でも最小コストを求める"
+        ]
+      },
+      {
+        "file": "wrong_return_none.py",
+        "why": "たどり着けないときに -1 を返し忘れると None になってしまう",
+        "fails": [
+          "たどり着けないときは -1"
+        ]
+      }
+    ]
+  },
+  "quiz": [
+    {
+      "id": "q1-output",
+      "type": "predict_output",
+      "question": "このプログラムの実行結果は？",
+      "code": "import heapq\n\nheap = []\nheapq.heappush(heap, (6, (1, 1)))\nheapq.heappush(heap, (2, (3, 1)))\nheapq.heappush(heap, (4, (2, 1)))\nfirst = heapq.heappop(heap)\nheapq.heappush(heap, (1, (4, 1)))\nsecond = heapq.heappop(heap)\nprint(first[0], second[0], len(heap))\n",
+      "answer": "2 1 2\n",
+      "explanation": "1回目の heappop では最小の (2, (3, 1)) が取り出されます。そのあと (1, (4, 1)) を入れるとこれが最小になるため、2回目は 1 が取り出され、残りは 2 個になります。"
+    },
+    {
+      "id": "q2-fill",
+      "type": "fill_blank",
+      "question": "すでに見つかっている最小コストより大きい古いエントリを読み飛ばし、[3] と出力したい。空欄に入る条件は？",
+      "code": "import heapq\n\nbest = {\"A\": 0, \"B\": 3}\nheap = [(3, \"B\"), (8, \"B\")]\nvisited_costs = []\nwhile heap:\n    cost, node = heapq.heappop(heap)\n    if ___:\n        continue\n    visited_costs.append(cost)\nprint(visited_costs)\n",
+      "blank": "___",
+      "choices": [
+        "cost > best[node]",
+        "cost < best[node]",
+        "cost >= best[node]",
+        "cost == best[node]"
+      ],
+      "answer": 0,
+      "expect_output": "[3]\n",
+      "explanation": "記録されている最小コスト best[node] より大きい（cost > best[node]）ものだけを古いデータとして飛ばします。>= や == にすると、正しい最小コスト 3 まで飛ばしてしまいます。"
+    },
+    {
+      "id": "q3-choice",
+      "type": "choice",
+      "question": "地形にコストの差（通常床 1、高負荷帯 3）がある盤面で、普通の幅優先探索（BFS）では最小エネルギーの経路を保証できない理由として正しいものはどれ？",
+      "choices": [
+        "BFS は歩数の少ない順に広げるため、歩数が短くてもコストが高い道を先に見つけてしまうから",
+        "BFS は壁 \"#\" を避けて探索することができないから",
+        "BFS は 2 次元の盤面ではゴールにたどり着けないから",
+        "BFS では集合（set）や辞書（dict）を使えないから"
+      ],
+      "answer": 0,
+      "explanation": "BFS はすべての1歩の重みが同じ前提で動くため、歩数が短い高負荷帯ルートを先にゴールとして取り出してしまいます。重み付き盤面では、合計コストの小さい順に取り出す最小ヒープとダイクストラ法が必要です。"
+    },
+    {
+      "id": "q4-error",
+      "type": "error_cause",
+      "question": "このコードを実行すると IndexError になります。原因として正しいものはどれ？",
+      "code": "import heapq\n\nheap = []\nheapq.heappush(heap, (1, \"A\"))\nheapq.heappop(heap)\nheapq.heappop(heap)\n",
+      "expected_error": "IndexError",
+      "expected_line": 6,
+      "show_error_name": true,
+      "choices": [
+        "空になった heap から heapq.heappop() で取り出そうとしている",
+        "heapq.heappush() にタプルを入れることはできない",
+        "heap はリストではなく集合（set）で作る必要がある",
+        "heapq.heappop() は1つのプログラムで1回しか呼べない"
+      ],
+      "answer": 0,
+      "verify_fix": "import heapq\n\nheap = []\nheapq.heappush(heap, (1, \"A\"))\nwhile heap:\n    print(heapq.heappop(heap))\n",
+      "expect_output": "(1, 'A')\n",
+      "explanation": "2回目の heappop のときには heap が空になっています。while heap: で中身がある間だけ取り出せば IndexError を防げます。"
+    }
+  ]
+}

@@ -1,0 +1,436 @@
+{
+  "id": "s14-game-final",
+  "title": "卒業課題：完成版のスカウト AI",
+  "concepts": [
+    "これまでのまとめ",
+    "役割の分担",
+    "行動の優先順位",
+    "条件の違う盤面で確かめる"
+  ],
+  "review": {
+    "status": "unreviewed"
+  },
+  "game_mode": true,
+  "sections": [
+    {
+      "type": "text",
+      "body": "セクター探索の最後のレッスンです。これまでに作った部品を組み合わせて、性質の違う4つのセクターから脱出できる AI を仕上げます。新しい文法は出てきません。"
+    },
+    {
+      "type": "text",
+      "body": "役割は4つに分けて考えます。\n1. 地形（SectorMap）：通れるか、いくらかかるか、一番安い道はどれか\n2. ドローン（ThreatMap）：どこが、どれくらい危ないか\n3. 補給（is_good_cache・choose_supply）：どのキャッシュなら取ってよいか\n4. 決定（update）：上の3つに聞いて、行動を1つ選ぶ\n\n分けておくと、うまくいかないときに「道の選び方が悪いのか、補給の判断が悪いのか」を別々に確かめられます。"
+    },
+    {
+      "type": "text",
+      "body": "update では、急ぐものから順に調べます。\n1. 近くにドローンがいて、パルスを使えるなら止める\n2. 目標（コア、なければ出口）までの道を探す\n3. 帰りまで足りなければ、取ってよいキャッシュへ向かう。なければ、安全な通常床で待って回復する\n4. どれにも当てはまらなければ、目標へ進む"
+    },
+    {
+      "type": "code",
+      "code": "def decide(near_drone, energy, need, supply):\n    if near_drone:\n        return \"pulse\"\n    if energy < need:\n        if supply is not None:\n            return supply\n        return \"wait\"\n    return \"目標へ\"\n\nprint(decide(True, 10, 27, \"left\"))\nprint(decide(False, 10, 27, \"left\"))\nprint(decide(False, 10, 27, None))\nprint(decide(False, 40, 27, \"left\"))\n",
+      "output": "pulse\nleft\nwait\n目標へ\n"
+    },
+    {
+      "type": "text",
+      "body": "待てば通常床では少しずつ回復しますが、1ティックに 2 だけです。時間の限られたセクターでは、待ちすぎると間に合いません。まず安い道を選び、次に補給し、待つのは最後の手段にします。"
+    },
+    {
+      "type": "text",
+      "body": "不安定なキャッシュは s10 の3条件で確かめます。近くにあるというだけで取ると、失敗したときにその場で尽きることがあります。"
+    },
+    {
+      "type": "text",
+      "body": "うまく動かないときは「1ステップ」で1ティックずつ進め、print() で目標・必要なエネルギー・選んだ行動を表示してみましょう。1つの盤面だけに合わせて数を調整すると、別の盤面で失敗しやすくなります。直したら、全部の盤面で確かめます。"
+    }
+  ],
+  "task": {
+    "prompt": "性質の違うセクターで、コアをすべて集めて脱出する update(state) を完成させよう。地形の迷路、ドローンの巡回、エネルギーの少ないセクター、全部が混ざったセクターで試します。\n\n最初のコードには、s11 と s12 で作った部品の一部が入っています。次の部分を完成させてください。\n- SectorMap.find_path(start, goals, penalties)：(使うエネルギー, 着いた目標, 最初の一歩) を返す。行けなければ None（s11 と同じ）\n- is_good_cache(cache, energy, max_energy, cost)：s10 の3条件（着ける・失敗しても尽きない・得をする）を満たすなら True\n- choose_supply(state, sector, penalties)：取ってよいキャッシュのうち一番近いものへの最初の一歩を返す。なければ None\n- update(state)：上の部品を使って行動を1つ選ぶ\n\n書き方や関数の分け方は自由です。テストでは update(state) だけを調べます。1ティックの制限時間は 0.2 秒です。",
+    "starter": "starter.py",
+    "solution": "solution.py",
+    "tests": [
+      {
+        "name": "高負荷帯を避けて安い道へ進む",
+        "call": "update",
+        "args": "{'width': 8, 'height': 4, 'tick': 3, 'score': 0, 'phase': 'collect', 'player': {'pos': (6, 2), 'energy': 40, 'max_energy': 60, 'pulse_cooldown': 0}, 'terrain': ['########', '#......#', '#.!!!!.#', '########'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(1, 2)], 'exit': (6, 1), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}",
+        "expect": "'up'"
+      },
+      {
+        "name": "ドローンのいる道を避けて遠い側へ回る",
+        "call": "update",
+        "args": "{'width': 10, 'height': 7, 'tick': 3, 'score': 0, 'phase': 'collect', 'player': {'pos': (8, 2), 'energy': 50, 'max_energy': 60, 'pulse_cooldown': 3}, 'terrain': ['##########', '#........#', '#.######.#', '#........#', '#.######.#', '#........#', '##########'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(1, 2)], 'exit': (1, 5), 'caches': [], 'drones': [{'id': 'd1', 'pos': (4, 1), 'dir': 'right', 'state': 'patrol', 'stun_ticks': 0, 'alert_ticks': 0, 'vision_range': 3}], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}",
+        "expect": "'down'"
+      },
+      {
+        "name": "失敗すると尽きるキャッシュを避けて補給する",
+        "call": "update",
+        "args": "{'width': 16, 'height': 7, 'tick': 3, 'score': 0, 'phase': 'collect', 'player': {'pos': (3, 1), 'energy': 11, 'max_energy': 45, 'pulse_cooldown': 0}, 'terrain': ['################', '#..............#', '#.#.##########.#', '#.#.#....#.....#', '#...#.##.#.###.#', '#.#...##...#...#', '################'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(14, 1)], 'exit': (13, 5), 'caches': [{'pos': (3, 2), 'kind': 'unstable', 'energy': 20, 'penalty': 12, 'success_prob': 0.4}, {'pos': (1, 2), 'kind': 'stable', 'energy': 24, 'penalty': 0, 'success_prob': 1.0}], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}",
+        "expect": "'left'"
+      },
+      {
+        "name": "近くのドローンを電磁パルスで止める",
+        "call": "update",
+        "args": "{'width': 7, 'height': 4, 'tick': 3, 'score': 0, 'phase': 'collect', 'player': {'pos': (5, 2), 'energy': 30, 'max_energy': 60, 'pulse_cooldown': 0}, 'terrain': ['#######', '#.....#', '#.....#', '#######'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(1, 2)], 'exit': (1, 1), 'caches': [], 'drones': [{'id': 'd1', 'pos': (3, 2), 'dir': 'right', 'state': 'patrol', 'stun_ticks': 0, 'alert_ticks': 0, 'vision_range': 3}], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}",
+        "expect": "'pulse'"
+      },
+      {
+        "name": "行ける目標がないときもエラーにしない",
+        "call": "update",
+        "args": "{'width': 7, 'height': 4, 'tick': 3, 'score': 0, 'phase': 'collect', 'player': {'pos': (1, 1), 'energy': 30, 'max_energy': 60, 'pulse_cooldown': 0}, 'terrain': ['#######', '#..#..#', '#..#..#', '#######'], 'terrain_costs': {'.': 1, '=': 2, '!': 3}, 'cores': [(5, 1)], 'exit': (5, 2), 'caches': [], 'drones': [], 'rules': {'pulse_cost': 5, 'pulse_radius': 2, 'pulse_cooldown_ticks': 6, 'pulse_stun_ticks': 3, 'wait_recover': 2, 'bump_cost': 1, 'hazard_wait_cost': 1}, 'input': None}",
+        "expect_in": "('up', 'down', 'left', 'right', 'wait')"
+      },
+      {
+        "name": "地形の迷路から時間内に脱出する",
+        "sim": {
+          "genre": "scout",
+          "ticks": 52,
+          "board": {
+            "width": 20,
+            "height": 7,
+            "terrain": [
+              "####################",
+              "#..!!!!!!!!!!!!!!..#",
+              "#.################.#",
+              "#........==........#",
+              "#.################.#",
+              "#..!!!!!!!!!!!!!!..#",
+              "####################"
+            ],
+            "initial_pos": [1, 1],
+            "exit": [1, 5],
+            "cores": [
+              [18, 1],
+              [18, 5]
+            ],
+            "caches": [],
+            "drones": []
+          },
+          "rules": {
+            "initial_energy": 56,
+            "max_energy": 60
+          },
+          "require": {
+            "escaped": true,
+            "no_capture": true,
+            "min_cores": 2
+          }
+        }
+      },
+      {
+        "name": "ドローンの巡回を抜けて脱出する",
+        "sim": {
+          "genre": "scout",
+          "ticks": 120,
+          "board": {
+            "width": 7,
+            "height": 16,
+            "terrain": [
+              "#######",
+              "#.....#",
+              "#.#.#.#",
+              "#.#.#.#",
+              "#.#.#.#",
+              "#.#.#.#",
+              "#.....#",
+              "#.#.#.#",
+              "#.#.#.#",
+              "#.....#",
+              "#.#.#.#",
+              "#.#.#.#",
+              "#.#.#.#",
+              "#.#.#.#",
+              "#.....#",
+              "#######"
+            ],
+            "initial_pos": [3, 1],
+            "exit": [3, 14],
+            "cores": [
+              [5, 8],
+              [1, 7]
+            ],
+            "caches": [],
+            "drones": [
+              {
+                "id": "d1",
+                "vision_range": 4,
+                "dir": "up",
+                "route": [
+                  [3, 12],
+                  [3, 11],
+                  [3, 10],
+                  [3, 9],
+                  [3, 8],
+                  [3, 7],
+                  [3, 6],
+                  [3, 7],
+                  [3, 8],
+                  [3, 9],
+                  [3, 10],
+                  [3, 11]
+                ]
+              },
+              {
+                "id": "d2",
+                "vision_range": 4,
+                "dir": "left",
+                "route": [
+                  [5, 6],
+                  [4, 6],
+                  [3, 6],
+                  [2, 6],
+                  [1, 6],
+                  [2, 6],
+                  [3, 6],
+                  [4, 6]
+                ]
+              }
+            ]
+          },
+          "rules": {
+            "initial_energy": 60,
+            "max_energy": 85
+          },
+          "require": {
+            "escaped": true,
+            "no_capture": true,
+            "min_cores": 2
+          }
+        }
+      },
+      {
+        "name": "少ないエネルギーを補給しながら脱出する",
+        "sim": {
+          "genre": "scout",
+          "ticks": 120,
+          "rolls": [0.99, 0.99],
+          "board": {
+            "width": 16,
+            "height": 7,
+            "terrain": [
+              "################",
+              "#..............#",
+              "#.#.##########.#",
+              "#.#.#....#.....#",
+              "#...#.##.#.###.#",
+              "#.#...##...#...#",
+              "################"
+            ],
+            "initial_pos": [5, 1],
+            "exit": [13, 5],
+            "cores": [
+              [14, 1]
+            ],
+            "caches": [
+              {
+                "pos": [3, 2],
+                "kind": "unstable",
+                "energy": 20,
+                "penalty": 12,
+                "success_prob": 0.4
+              },
+              {
+                "pos": [1, 2],
+                "kind": "stable",
+                "energy": 24,
+                "penalty": 0,
+                "success_prob": 1.0
+              }
+            ],
+            "drones": []
+          },
+          "rules": {
+            "initial_energy": 13,
+            "max_energy": 45
+          },
+          "require": {
+            "escaped": true,
+            "no_capture": true,
+            "min_cores": 1
+          }
+        }
+      },
+      {
+        "name": "全部が混ざったセクターから脱出する",
+        "hidden": true,
+        "sim": {
+          "genre": "scout",
+          "ticks": 120,
+          "rolls": [0.99, 0.99],
+          "board": {
+            "width": 16,
+            "height": 9,
+            "terrain": [
+              "################",
+              "#..!!...====...#",
+              "#.#!!.#.====.#.#",
+              "#.....#......#.#",
+              "#..##.....##...#",
+              "#.#....!!....#.#",
+              "#.#.##.!!.##.#.#",
+              "#..............#",
+              "################"
+            ],
+            "initial_pos": [14, 1],
+            "exit": [1, 7],
+            "cores": [
+              [1, 1],
+              [8, 3],
+              [14, 7]
+            ],
+            "caches": [
+              {
+                "pos": [5, 3],
+                "kind": "stable",
+                "energy": 20,
+                "penalty": 0,
+                "success_prob": 1.0
+              },
+              {
+                "pos": [12, 3],
+                "kind": "unstable",
+                "energy": 20,
+                "penalty": 14,
+                "success_prob": 0.4
+              }
+            ],
+            "drones": [
+              {
+                "id": "d1",
+                "vision_range": 4,
+                "dir": "left",
+                "route": [
+                  [12, 4],
+                  [12, 5],
+                  [11, 5],
+                  [10, 5],
+                  [9, 5],
+                  [9, 4],
+                  [9, 3],
+                  [10, 3],
+                  [11, 3],
+                  [12, 3]
+                ]
+              },
+              {
+                "id": "d2",
+                "vision_range": 4,
+                "dir": "right",
+                "route": [
+                  [5, 7],
+                  [6, 7],
+                  [7, 7],
+                  [6, 7],
+                  [5, 7],
+                  [4, 7],
+                  [3, 7],
+                  [4, 7]
+                ]
+              }
+            ]
+          },
+          "rules": {
+            "initial_energy": 50,
+            "max_energy": 70
+          },
+          "require": {
+            "escaped": true,
+            "no_capture": true,
+            "min_cores": 3
+          }
+        }
+      }
+    ],
+    "wrong_solutions": [
+      {
+        "file": "wrong_bfs.py",
+        "why": "地形のコストを数えず歩数だけで道を選ぶと、高負荷帯を通って時間内に脱出できない",
+        "fails": [
+          "高負荷帯を避けて安い道へ進む",
+          "地形の迷路から時間内に脱出する"
+        ]
+      },
+      {
+        "file": "wrong_ignore_danger.py",
+        "why": "ドローンの危険を道の点に入れないと、視界へ入って捕まってしまう",
+        "fails": [
+          "ドローンのいる道を避けて遠い側へ回る",
+          "ドローンの巡回を抜けて脱出する",
+          "全部が混ざったセクターから脱出する"
+        ]
+      },
+      {
+        "file": "wrong_no_pulse.py",
+        "why": "電磁パルスを使わないと、通路をふさぐドローンを抜けられない",
+        "fails": [
+          "近くのドローンを電磁パルスで止める",
+          "ドローンの巡回を抜けて脱出する"
+        ]
+      },
+      {
+        "file": "wrong_any_cache.py",
+        "why": "失敗したときの残りを確かめずにキャッシュを取ると、その場でエネルギーが尽きてしまう",
+        "fails": [
+          "失敗すると尽きるキャッシュを避けて補給する",
+          "少ないエネルギーを補給しながら脱出する"
+        ]
+      },
+      {
+        "file": "wrong_no_supply.py",
+        "why": "帰りのエネルギーを確かめないと、補給も待機もせずに進んで途中で尽きてしまう",
+        "fails": [
+          "失敗すると尽きるキャッシュを避けて補給する",
+          "少ないエネルギーを補給しながら脱出する"
+        ]
+      }
+    ]
+  },
+  "quiz": [
+    {
+      "id": "q1-order",
+      "type": "predict_output",
+      "question": "このプログラムの実行結果は？",
+      "code": "def decide(near_drone, cooldown, energy, need):\n    if near_drone and cooldown == 0:\n        return \"pulse\"\n    if energy < need:\n        return \"supply\"\n    return \"move\"\n\nprint(decide(True, 2, 12, 20))\nprint(decide(True, 0, 12, 20))\nprint(decide(False, 0, 30, 20))\n",
+      "answer": "supply\npulse\nmove\n",
+      "explanation": "1つ目は cooldown が 2 なのでパルスを使えず、エネルギー不足の supply になります。2つ目はパルスを使えます。3つ目はどちらにも当てはまらないので move です。"
+    },
+    {
+      "id": "q2-choice",
+      "type": "choice",
+      "question": "新しい地形「氷」（コスト 2）を足すことになりました。役割を分けたコードで、確かめたり直したりする中心になるのは？",
+      "choices": [
+        "地形を担当する SectorMap",
+        "ドローンを担当する ThreatMap",
+        "キャッシュを調べる is_good_cache",
+        "行動の順番を決める update"
+      ],
+      "answer": 0,
+      "explanation": "通れるか、いくらかかるかは SectorMap だけが知っています。ほかの部分は SectorMap に聞いているので、変更の影響を小さくできます。"
+    },
+    {
+      "id": "q3-reorder",
+      "type": "reorder",
+      "question": "取ってよい候補だけを集めて、一番近いキャッシュの向き \"up\" を表示するように、4行を正しい順に並べよう。",
+      "prefix": "caches = [(3, \"left\", False), (7, \"up\", True), (9, \"down\", True)]\ncandidates = []\n",
+      "lines": [
+        "for cost, step, is_good in caches:",
+        "    if is_good:",
+        "        candidates.append((cost, step))",
+        "print(min(candidates)[1])"
+      ],
+      "initial_order": [2, 0, 3, 1],
+      "expect_output": "up\n",
+      "explanation": "1件ずつ取り出し、取ってよいものだけを候補に入れ、最後に一番近いものを選びます。一番近い left は取ってはいけないので、候補に入りません。"
+    },
+    {
+      "id": "q4-choice",
+      "type": "choice",
+      "question": "ある盤面で失敗したので、その盤面でだけ通るように数を調整しました。次にすることとして一番よいのは？",
+      "choices": [
+        "ほかの盤面でも、もう一度全部試す",
+        "通ったので、そのまま完成にする",
+        "ほかの盤面のテストを減らす",
+        "失敗した盤面を使わないことにする"
+      ],
+      "answer": 0,
+      "explanation": "1つの盤面に合わせた調整が、別の盤面を壊すことがあります。直した後は、前に通っていたものも含めて全部確かめます。"
+    }
+  ]
+}

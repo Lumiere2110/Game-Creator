@@ -8,8 +8,41 @@
   "units": [
     {
       "id": "u01-scout-basics",
-      "title": "基礎：盤面とエネルギー",
-      "lessons": []
+      "title": "基礎：地形とエネルギー",
+      "lessons": [
+        "s01-terrain-cost",
+        "s02-energy-state",
+        "s03-game-manual"
+      ]
+    },
+    {
+      "id": "u02-stealth",
+      "title": "潜入：見つからずに動く",
+      "lessons": [
+        "s04-line-of-sight",
+        "s05-collision-pulse",
+        "s06-fsm-states",
+        "s07-game-stealth"
+      ]
+    },
+    {
+      "id": "u03-weighted-path",
+      "title": "探索：いちばん安い道と確率",
+      "lessons": [
+        "s08-heapq-dijkstra",
+        "s09-astar-path",
+        "s10-probability-ev",
+        "s11-game-path-ai"
+      ]
+    },
+    {
+      "id": "u04-design",
+      "title": "設計：役割を分けて仕上げる",
+      "lessons": [
+        "s12-multi-class",
+        "s13-state-persistence",
+        "s14-game-final"
+      ]
     }
   ]
 }
