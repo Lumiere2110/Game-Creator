@@ -28,6 +28,8 @@ const MAX_GAME_OUTPUT_CHARS := 20000
 const AUTOSAVE_SEC := 30.0
 const WEB_AUTOSAVE_IDLE_SEC := 2.0
 const WEB_AUTOSAVE_MAX_SEC := 10.0
+const DEFAULT_STDIN_LABEL := "入力（input() が上から1行ずつ読みます）"
+const DEFAULT_DRONE_FUNCTION_PATTERN := "(?m)^def\\s+update_drone\\s*\\("
 const DRONE_TEMPLATE := """
 
 def update_drone(state, drone):
@@ -473,17 +475,44 @@ func open_rules() -> void:
 	_open_freedev_panel(panel)
 
 
+func _runner_name() -> String:
+	if language.has("runner") and language["runner"] != null:
+		return str(language["runner"])
+	return "web" if is_multi_file() else "python"
+
+
+func _error_language_label() -> String:
+	if is_multi_file() or str(language.get("id", "")) == "web":
+		return "JavaScript"
+	var lang_name: String = str(language.get("name", "")).strip_edges()
+	return lang_name if lang_name != "" else "Python"
+
+
+func _drone_template() -> String:
+	var tmpl: String = str(config.get("drone_template", ""))
+	return tmpl if tmpl != "" else DRONE_TEMPLATE
+
+
+func _drone_function_pattern() -> String:
+	var pattern: String = str(config.get("drone_function_pattern", ""))
+	return pattern if pattern != "" else DEFAULT_DRONE_FUNCTION_PATTERN
+
+
 func _has_drone_function() -> bool:
-	return RegEx.create_from_string("(?m)^def\\s+update_drone\\s*\\(").search(editor.text) != null
+	var regex: RegEx = RegEx.create_from_string(_drone_function_pattern())
+	if regex == null or not regex.is_valid():
+		regex = RegEx.create_from_string(DEFAULT_DRONE_FUNCTION_PATTERN)
+	return regex.search(editor.text) != null
 
 
 func open_challenges() -> void:
 	if not _can_open_freedev_panel():
 		return
 	save_code()
+	var lang_id: String = str(language.get("id", "python"))
 	var panel := FreeDevChallengePanel.new()
-	panel.setup(_content_db.get_challenges(str(genre.get("id", ""))), _base_genre_config, editor.text,
-		str(freedev_project["challenge_id"]))
+	panel.setup(_content_db.get_challenges_for(str(genre.get("id", "")), lang_id), _base_genre_config, editor.text,
+		str(freedev_project["challenge_id"]), _runner_name(), lang_id)
 	panel.board_requested.connect(func(challenge: Dictionary) -> void:
 		var challenge_config: Dictionary = challenge["config"]
 		if apply_freedev_config(challenge_config, str(challenge["id"])):
@@ -499,7 +528,7 @@ func _on_rules_applied(new_config: Dictionary, add_drone_code: bool) -> void:
 	if add_drone_code:
 		editor.set_caret_line(editor.get_line_count() - 1)
 		editor.set_caret_column(editor.get_line(editor.get_line_count() - 1).length())
-		editor.insert_text_at_caret(DRONE_TEMPLATE)
+		editor.insert_text_at_caret(_drone_template())
 		_autosave_idle_sec = 0.0
 		_refresh_dirty()
 
@@ -603,6 +632,8 @@ func grade_code() -> void:
 func _start(request: Dictionary, message: String) -> void:
 	if is_running or _is_one_shot_running or practice_panel != null or quiz_panel != null:
 		return
+	if not request.has("runner"):
+		request["runner"] = _runner_name()
 	if is_multi_file():
 		request.erase("code")
 		request.erase("stdin")
@@ -666,15 +697,25 @@ func _finish_run(result: Dictionary) -> void:
 	run_finished.emit(result)
 
 
+func _format_result_warnings(result: Dictionary) -> String:
+	var warnings_var: Variant = result.get("warnings")
+	if not (warnings_var is Array):
+		return ""
+	var warnings_arr: Array = warnings_var
+	if warnings_arr.is_empty():
+		return ""
+	return error_help.format_warnings(warnings_arr)
+
+
 func show_result(result: Dictionary) -> void:
 	last_result = result
 	var text := str(result.get("stdout", "")) + str(result.get("stderr", ""))
 	if result.get("truncated", false):
 		text += "\n…（出力が長いため、ここから先は省略しました）"
-	output_box.text = text
 
 	var error: Variant = result.get("error")
 	if error is Dictionary:
+		output_box.text = text
 		show_error(error)
 		var err_dict: Dictionary = error
 		if err_dict.get("line") != null:
@@ -682,6 +723,12 @@ func show_result(result: Dictionary) -> void:
 		else:
 			status_label.text = "▲ エラーで止まりました"
 	else:
+		var warnings_text: String = _format_result_warnings(result)
+		if warnings_text != "":
+			if text != "" and not text.ends_with("\n"):
+				text += "\n"
+			text += warnings_text
+		output_box.text = text
 		show_no_error()
 		var exit_code: Variant = result.get("exit_code")
 		if exit_code != null and str(exit_code) != "0":
@@ -719,6 +766,9 @@ func show_grade_result(result: Dictionary) -> void:
 		for line in describe_case(case):
 			test_view.add_text("\n    " + line)
 	if first_failure.is_empty():
+		var warnings_text: String = _format_result_warnings(result)
+		if warnings_text != "":
+			output_box.text = warnings_text
 		show_no_error()
 		status_label.text = "採点が終わりました：合格"
 		if passed and has_lesson():
@@ -746,6 +796,7 @@ func show_grade_result(result: Dictionary) -> void:
 
 ## エラーを表示する。ヒントは0個から始め、「ヒントを見る」で1つずつ増やす。
 func show_error(error: Dictionary) -> void:
+	var is_learner: bool = ErrorHelp.is_learner_error(error)
 	var same := _same_error(current_error, error)
 	current_error = error
 	current_help = error_help.resolve(error)
@@ -753,13 +804,14 @@ func show_error(error: Dictionary) -> void:
 		hints_shown = 0
 		answer_shown = false
 	practice_offer = {}
-	if files.has(str(error.get("file", ""))):
-		open_file(str(error["file"]))
-	if error.get("line") != null:
-		mark_error_line(int(error.get("line")))
+	if is_learner:
+		if files.has(str(error.get("file", ""))):
+			open_file(str(error["file"]))
+		if error.get("line") != null:
+			mark_error_line(int(error.get("line")))
 	_render_error()
 	var err_name: String = str(error.get("name", ""))
-	if err_name != "":
+	if is_learner and err_name != "":
 		error_occurred.emit(err_name)
 
 
@@ -779,8 +831,9 @@ static func _same_error(a: Dictionary, b: Dictionary) -> bool:
 
 ## エラーがないことを表示する。直前にエラーが出ていて類似問題があるなら、挑戦できるようにする。
 func show_no_error(message: String = "エラーはありません。") -> void:
-	var resolved_error_name: String = str(current_error.get("name", ""))
-	if not current_help.is_empty() and not current_help.get("practice", []).is_empty():
+	var was_learner_error: bool = not current_error.is_empty() and ErrorHelp.is_learner_error(current_error)
+	var resolved_error_name: String = str(current_error.get("name", "")) if was_learner_error else ""
+	if was_learner_error and not current_help.is_empty() and not current_help.get("practice", []).is_empty():
 		practice_offer = current_help
 	else:
 		practice_offer = {}
@@ -841,9 +894,7 @@ func _render_error() -> void:
 	error_view.add_text("■ %s" % str(help.get("title", "")))
 	error_view.pop()
 	error_view.add_text("\n" + str(help.get("meaning", "")))
-	var note := _non_python_error_note(current_error, help)
-	if is_multi_file():
-		note = note.replace("Python", "JavaScript")
+	var note := _non_python_error_note(current_error, help, _error_language_label())
 	if note != "":
 		error_view.push_color(SFTheme.WARN)
 		error_view.add_text("\n" + note)
@@ -873,27 +924,33 @@ func _render_error() -> void:
 	_update_help_buttons()
 
 
-## Python 自体のエラーではないときの補足文。meaning に同趣旨の記述がある場合は重複・矛盾を避けて省略する。
-static func _non_python_error_note(error: Dictionary, help: Dictionary) -> String:
+## 言語自体のエラーではないときの補足文。meaning に同趣旨の記述がある場合は重複・矛盾を避けて省略する。
+static func _non_python_error_note(error: Dictionary, help: Dictionary, language_label: String = "Python") -> String:
 	if bool(help.get("python_error", true)):
 		return ""
+	var lang: String = language_label if language_label != "" else "Python"
 	var meaning := str(help.get("meaning", ""))
 	var kind := str(error.get("kind", ""))
 	if kind == "":
 		kind = str(help.get("kind", ""))
+	var lang_error_phrase: String = "%s のエラー" % lang
 	match kind:
 		"grading":
-			if "Python のエラー" in meaning or "採点" in meaning:
+			if lang_error_phrase in meaning or "Python のエラー" in meaning or "採点" in meaning:
 				return ""
-			return "（これは Python のエラーではなく、課題の採点チェックです）"
+			return "（これは %s のエラーではなく、課題の採点チェックです）" % lang
 		"game":
-			if "Python のエラー" in meaning or "ゲームのルール" in meaning:
+			if lang_error_phrase in meaning or "Python のエラー" in meaning or "ゲームのルール" in meaning:
 				return ""
-			return "（これは Python のエラーではなく、ゲームのルール違反です）"
+			return "（これは %s のエラーではなく、ゲームのルール違反です）" % lang
 		"limit", "sandbox":
-			if "Python のエラー" in meaning or "このゲームの制限" in meaning:
+			if lang_error_phrase in meaning or "Python のエラー" in meaning or "このゲームの制限" in meaning:
 				return ""
-			return "（これは Python のエラーではなく、このゲームの制限です）"
+			return "（これは %s のエラーではなく、このゲームの制限です）" % lang
+		"environment":
+			if "環境" in meaning:
+				return ""
+			return "（これはプレイヤーのコードではなく、動かす環境側の問題です）"
 		"crash":
 			if "実行のしくみ" in meaning:
 				return ""
@@ -904,7 +961,7 @@ static func _non_python_error_note(error: Dictionary, help: Dictionary) -> Strin
 
 func _update_help_buttons() -> void:
 	var hints: PackedStringArray = current_help.get("hints", PackedStringArray())
-	hint_button.visible = not current_help.is_empty()
+	hint_button.visible = not current_help.is_empty() and not hints.is_empty()
 	hint_button.disabled = is_running or hints_shown >= hints.size()
 	hint_button.text = "ヒントを見る（%d / %d）" % [mini(hints_shown + 1, hints.size()), hints.size()] \
 		if hints_shown < hints.size() else "ヒントはここまで"
@@ -1169,6 +1226,7 @@ func start_game(start_paused: bool = false) -> void:
 	var timing_var: Variant = genre_config.get("timing", {})
 	var timing: Dictionary = timing_var if timing_var is Dictionary else {}
 	var opts: Dictionary = {
+		"runner": _runner_name(),
 		"entry": str(genre_config.get("entry_function", "update")),
 		"init_timeout": float(timing.get("init_timeout_sec", 2.0)),
 		"tick_timeout": float(timing.get("tick_timeout_sec", 0.2)),
@@ -1881,7 +1939,8 @@ func _build_ui() -> void:
 		game_panel.direction_input.connect(_on_game_direction_input)
 		side.add_child(game_panel)
 	elif not is_multi_file():
-		side.add_child(_caption("入力（input() が上から1行ずつ読みます）"))
+		var stdin_label: String = str(config.get("stdin_label", ""))
+		side.add_child(_caption(stdin_label if stdin_label != "" else DEFAULT_STDIN_LABEL))
 		input_box = TextEdit.new()
 		input_box.custom_minimum_size = Vector2(0, 72)
 		input_box.add_theme_font_override("font", SFTheme.code_font())

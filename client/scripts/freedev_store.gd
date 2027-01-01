@@ -16,17 +16,20 @@ var root: String
 var language_id: String
 var genre_id: String
 var genre_config: Dictionary = {}
+var code_file: String = CODE_FILE
 var clock: Callable = Callable()
 var last_error: String = ""
 
 static var _id_pattern: RegEx = RegEx.create_from_string("^p_[0-9]{1,12}_[a-z0-9]{4}$")
 
 
-func _init(p_root: String, p_language_id: String, p_genre_id: String, p_genre_config: Dictionary = {}) -> void:
+func _init(p_root: String, p_language_id: String, p_genre_id: String,
+		p_genre_config: Dictionary = {}, p_code_file: String = CODE_FILE) -> void:
 	root = p_root
 	language_id = p_language_id
 	genre_id = p_genre_id
 	genre_config = p_genre_config
+	code_file = p_code_file if p_code_file != "" else CODE_FILE
 
 
 static func is_valid_id(id: String) -> bool:
@@ -60,7 +63,7 @@ func project_dir(id: String) -> String:
 
 
 func get_code_path(id: String) -> String:
-	return project_dir(id).path_join(CODE_FILE)
+	return project_dir(id).path_join(code_file)
 
 
 func _fail(message: String) -> bool:
@@ -69,7 +72,9 @@ func _fail(message: String) -> bool:
 
 
 func _is_ready() -> bool:
-	return ProjectStore.is_safe_name(language_id) and ProjectStore.is_safe_name(genre_id)
+	return (ProjectStore.is_safe_name(language_id)
+		and ProjectStore.is_safe_name(genre_id)
+		and ProjectStore.is_safe_name(code_file))
 
 
 func has_project(id: String) -> bool:
