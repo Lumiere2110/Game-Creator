@@ -598,6 +598,19 @@ static func _setup_fake_content(with_c_sample: bool) -> String:
 	return dir_path
 
 
+## その文字に付く色（色が変わる位置だけが記録されているので、手前でいちばん近いものを探す）。
+static func _color_at(code_edit: CodeEdit, line: int, needle: String) -> Color:
+	var column: int = code_edit.get_line(line).find(needle)
+	var found: Color = Color.BLACK
+	var nearest: int = -1
+	var marks: Dictionary = code_edit.syntax_highlighter.get_line_syntax_highlighting(line)
+	for at: int in marks:
+		if at <= column and at > nearest:
+			nearest = at
+			found = marks[at]["color"]
+	return found
+
+
 ## C 用の設定（content/languages/c/）で、コンパイルのボタン・補完・エラーと警告の表示を確かめる。C のランナーは動かさない。
 static func _test_c_editor(tree: SceneTree, check_fn: Callable) -> void:
 	print("[C editor]")
@@ -616,6 +629,9 @@ static func _test_c_editor(tree: SceneTree, check_fn: Callable) -> void:
 	check_fn.call(screen.completion_candidates("prin").any(func(c: Dictionary) -> bool: return c["text"] == "printf"), "標準関数を補完できる")
 	check_fn.call(screen.completion_candidates("stdb").any(func(c: Dictionary) -> bool: return c["text"] == "stdbool.h"), "ヘッダーを補完できる")
 	screen.editor.text = "#include <stdio.h>\nint main(void) {\n    int x;\n    printf(\"%d\\n\", x);\n    return 0;\n}\n"
+
+	check_fn.call(_color_at(screen.editor, 3, "%d") == SFTheme.CODE_STRING and _color_at(screen.editor, 3, ", x)") == SFTheme.CODE_SYMBOL
+		and _color_at(screen.editor, 0, "stdio") == SFTheme.CODE_KEYWORD, "C：文字列の色は閉じた所で終わり、#include にも色が付く")
 
 	# コンパイルだけの成功
 	screen._compile_only = true
@@ -651,6 +667,9 @@ static func _test_c_editor(tree: SceneTree, check_fn: Callable) -> void:
 	py_screen.setup(db, db.get_languages()[0], db.get_genres_for("python")[0], TEST_PROJECTS)
 	tree.root.add_child(py_screen)
 	await tree.process_frame
+	py_screen.editor.text = "print('a', len(\"b\"))\n"
+	check_fn.call(_color_at(py_screen.editor, 0, "a") == SFTheme.CODE_STRING and _color_at(py_screen.editor, 0, "len") == SFTheme.CODE_BUILTIN,
+		"Python：文字列の色は閉じた所で終わる")
 	check_fn.call(py_screen.compile_button == null, "Python にはコンパイルのボタンが出ない")
 	py_screen.queue_free()
 	await tree.process_frame

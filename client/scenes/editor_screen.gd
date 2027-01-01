@@ -2244,9 +2244,9 @@ static func build_highlighter(cfg: Dictionary) -> CodeHighlighter:
 			highlighter.add_color_region(str(comment), "", SFTheme.CODE_COMMENT, true)
 	for mark: Variant in cfg.get("directives", []):  # #include など、行の終わりまで
 		highlighter.add_color_region(str(mark), "", SFTheme.CODE_KEYWORD, true)
+	# CodeHighlighter の「行の中だけ」は、閉じた後も行の終わりまで色を付けてしまうので、ここでは使わない
 	for region in cfg.get("strings", []):
-		highlighter.add_color_region(str(region.start), str(region.end), SFTheme.CODE_STRING,
-			bool(region.get("line_only", false)))
+		highlighter.add_color_region(str(region.start), str(region.end), SFTheme.CODE_STRING, false)
 	return highlighter
 
 
