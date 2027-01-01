@@ -69,6 +69,44 @@ jobs:
         if: ${{ !cancelled() }}
         run: python tests/python/run_part.py after-validate
 
+  c:
+    name: C (${{ matrix.os }})
+    needs: same
+    if: ${{ !cancelled() && needs.same.outputs.passed != 'true' }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Install the WebAssembly engine
+        run: python -m pip install --disable-pip-version-check --require-hashes -r runners/c/requirements.txt
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: runners/c/toolchain
+          key: c-toolchain-${{ runner.os }}-${{ hashFiles('tools/c_toolchain/build.py', 'runners/c/*.py', 'runners/c/requirements.txt', 'runners/c/lib/*') }}
+      - name: Build the sandboxed compiler
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: python tools/c_toolchain/build.py
+      - name: C runner tests (programs, mistakes and attacks)
+        env:
+          C_RESULTS: build/c_results
+        run: python -u tests/c/test_c_runner.py
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: c-results-${{ matrix.os }}
+          path: build/c_results
+          retention-days: 3
+
   godot:
     name: Godot (headless) and screenshots
     needs: same

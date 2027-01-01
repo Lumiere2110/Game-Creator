@@ -1,0 +1,5 @@
+# wasm を隔離して動かす部品（wasmtime の Python 版、Apache-2.0 WITH LLVM-exception）。
+# 版と中身を固定する。上が Windows 用、下が Linux 用。上げる前に、公開されている脆弱性の一覧を確かめる。
+wasmtime==51.0.0 \
+    --hash=sha256:ee0f1c5da515e1b8caaeb755102421a610704777830771d06290fb1e37a9cc49 \
+    --hash=sha256:cb4a48bae3de3c0ca99a67e05debbe4bfe48bea7f25ac71ee42fb3fd681ef93c
