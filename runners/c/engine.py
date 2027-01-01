@@ -20,6 +20,10 @@ _TRAPS = {
 
 def make_engine(portable: bool = False) -> wasmtime.Engine:
     config = wasmtime.Config()
+    config.strategy = "cranelift"
+    # C に要らない機能は切っておく（公開されている弱点の多くは、こうした機能にある）
+    for name in ("threads", "tail_call", "multi_memory", "memory64", "relaxed_simd", "component_model", "function_references", "gc"):
+        setattr(config, f"wasm_{name}", False)
     config.epoch_interruption = True
     config.wasm_exceptions = True
     config.memory_init_cow = False  # Linux で一時ファイルを作ろうとして、ファイルを作れない制限とぶつかるため
