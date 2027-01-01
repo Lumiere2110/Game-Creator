@@ -558,6 +558,9 @@ func _start(request: Dictionary, message: String) -> void:
 	status_label.text = message
 	output_box.text = ""
 	error_view.clear()
+	if OS.has_feature("web"):
+		runner.run_web(request, _finish_run)
+		return
 	_thread = Thread.new()
 	_thread.start(_run_in_thread.bind(request))
 
@@ -1549,6 +1552,12 @@ func _refresh_tab_titles() -> void:
 ## 保存して、既定のブラウザーで開く。2回目からは、開いたページを読み込み直すと新しくなる。
 func open_preview() -> void:
 	if not is_multi_file() or not files.has("index.html") or not save_code():
+		return
+	if OS.has_feature("web"):  # ブラウザー版では、ゲームの上に重ねて出す（runners/browser/gc_runner.js）
+		var bridge: JavaScriptObject = JavaScriptBridge.get_interface("gcRunner")
+		if bridge != null:
+			bridge.preview(JSON.stringify(files))
+			status_label.text = "あなたのページを開きました"
 		return
 	var first: bool = not preview.is_running()
 	var folder: String = ProjectSettings.globalize_path("user://preview").path_join(

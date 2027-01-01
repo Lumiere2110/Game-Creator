@@ -1,0 +1,185 @@
+# ブラウザー版を組み立てて、教材を採点して確かめ、main に入ったものを GitHub Pages に公開する。
+# https://lumiere2110.github.io/Game-Creator/
+#
+# どのブランチでも組み立てと確認までは行う。公開は main だけで、確認がすべて通ったときだけ。
+name: Web
+
+on:
+  push:
+    paths-ignore:
+      - "docs/**"
+      - "*.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  GODOT_VERSION: 4.8-stable
+  PYODIDE_VERSION: 0.29.4  # Python 3.13 で動く版。教材と同じ版にそろえる
+  PYODIDE_BUILD_VERSION: 0.39.4
+  QUICKJS_VERSION: 0.18.0.2  # runners/web/requirements.txt と同じ版
+
+jobs:
+  quickjs:
+    name: JavaScript を動かす部品を組み立てる
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - run: grep -qx "quickjs-ng==${QUICKJS_VERSION} \\\\" runners/web/requirements.txt  # Windows 版と同じ版か
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: wheel
+          key: quickjs-${{ env.QUICKJS_VERSION }}-pyodide-${{ env.PYODIDE_VERSION }}-${{ env.PYODIDE_BUILD_VERSION }}
+      - uses: actions/setup-python@v6
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          python-version: "3.13"
+      - name: ソースから Pyodide 用に組み立てる
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          pip install --disable-pip-version-check -q "pyodide-build==${PYODIDE_BUILD_VERSION}"
+          pip download --disable-pip-version-check --no-deps --no-binary :all: -d sdist "quickjs-ng==${QUICKJS_VERSION}"
+          echo "a1a890300a5c460d7735481bc38e8ab10e6f06b733a517f7fa9887f6d121df40  $(ls sdist/*.tar.gz)" | sha256sum -c
+          pyodide xbuildenv install "${PYODIDE_VERSION}"
+          git clone -q --depth 1 https://github.com/emscripten-core/emsdk "$RUNNER_TEMP/emsdk"
+          version="$(pyodide config get emscripten_version)"
+          "$RUNNER_TEMP/emsdk/emsdk" install "$version"
+          "$RUNNER_TEMP/emsdk/emsdk" activate "$version"
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          mkdir src wheel
+          tar xzf sdist/*.tar.gz -C src --strip-components=1
+          (cd src && pyodide build -o dist)
+          ls -la src/dist
+          cp src/dist/*.whl wheel/quickjs.whl
+          cp src/LICENSE wheel/LICENSE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: quickjs
+          path: wheel
+          retention-days: 7
+
+  runner:
+    name: ブラウザー用の実行部で教材を採点する
+    needs: quickjs
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v5
+        with:
+          name: quickjs
+          path: wheel
+      - run: |
+          curl -fsSL "https://github.com/pyodide/pyodide/releases/download/${PYODIDE_VERSION}/pyodide-core-${PYODIDE_VERSION}.tar.bz2" | tar xj -C "$RUNNER_TEMP"
+          node tests/web/browser_runner.mjs "$RUNNER_TEMP/pyodide" wheel/quickjs.whl
+
+  build:
+    name: 組み立てる
+    needs: quickjs
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          name: quickjs
+          path: wheel
+      - name: Godot とテンプレートを用意する
+        run: |
+          base="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}"
+          curl -fsSL -o godot.zip "$base/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          unzip -q godot.zip
+          mv "Godot_v${GODOT_VERSION}_linux.x86_64" "$RUNNER_TEMP/godot"
+          chmod +x "$RUNNER_TEMP/godot"
+          curl -fsSL -o templates.tpz "$base/Godot_v${GODOT_VERSION}_export_templates.tpz"
+          tdir="$HOME/.local/share/godot/export_templates/${GODOT_VERSION/-/.}"
+          mkdir -p "$tdir"
+          unzip -q -j templates.tpz "templates/version.txt" "templates/web_nothreads_*.zip" -d "$tdir"
+          rm templates.tpz
+      - name: 教材とフォントを入れる
+        run: |
+          cp -r content client/content
+          # 教材の画像は、ゲームの画像に変換せず、もとの文字のまま入れる
+          find client/content -name "*.svg" | while read -r f; do printf '[remap]\n\nimporter="keep"\n' > "$f.import"; done
+          mkdir -p client/web_fonts
+          fonts="https://github.com/google/fonts/raw/main/ofl"
+          curl -fsSL -o client/web_fonts/ui.ttf "$fonts/notosansjp/NotoSansJP%5Bwght%5D.ttf"
+          curl -fsSL -o client/web_fonts/code.ttf "$fonts/mplus1code/MPLUS1Code%5Bwght%5D.ttf"
+          curl -fsSL -o client/web_fonts/symbols.ttf "$fonts/notosanssymbols2/NotoSansSymbols2-Regular.ttf"
+      - name: 使っている部品のライセンスを、配布元の原文から集める
+        run: |
+          python_version="$(sed -n 's/.*"python": *"\([0-9.]*\)".*/\1/p' <(curl -fsSL "https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/pyodide-lock.json" | head -c 2000 | tr ',' '\n') | head -1)"
+          test -n "$python_version"
+          add() { printf '\n\n================================================================\n%s\n================================================================\n\n' "$1"; curl -fsSL "$2"; }
+          raw=https://raw.githubusercontent.com
+          {
+            echo "Game Creator ブラウザー版で使っている部品のライセンス"
+            add "Godot Engine ${GODOT_VERSION}" "$raw/godotengine/godot/${GODOT_VERSION}/LICENSE.txt"
+            add "Godot Engine に含まれる部品" "$raw/godotengine/godot/${GODOT_VERSION}/COPYRIGHT.txt"
+            add "Pyodide ${PYODIDE_VERSION}（ソース: https://github.com/pyodide/pyodide/tree/${PYODIDE_VERSION}）" "$raw/pyodide/pyodide/${PYODIDE_VERSION}/LICENSE"
+            add "Python ${python_version}" "$raw/python/cpython/v${python_version}/LICENSE"
+            add "QuickJS-NG（quickjs-ng ${QUICKJS_VERSION}）" "file://$PWD/wheel/LICENSE"
+            add "フォント Noto Sans JP" "$raw/google/fonts/main/ofl/notosansjp/OFL.txt"
+            add "フォント M PLUS 1 Code" "$raw/google/fonts/main/ofl/mplus1code/OFL.txt"
+            add "フォント Noto Sans Symbols 2" "$raw/google/fonts/main/ofl/notosanssymbols2/OFL.txt"
+          } > client/THIRD_PARTY_LICENSES.txt
+          grep -n -A1 "^====" client/THIRD_PARTY_LICENSES.txt | grep -v "=="
+      - name: 書き出す
+        run: |
+          mkdir -p build/web
+          "$RUNNER_TEMP/godot" --headless --path client --import 2>&1 | tee import.log
+          "$RUNNER_TEMP/godot" --headless --path client --export-release "Web" ../build/web/index.html 2>&1 | tee export.log
+          if grep -qE "SCRIPT ERROR|Parse Error" import.log export.log; then
+            echo "::error::Godot reported script errors"; exit 1
+          fi
+          test -f build/web/index.wasm
+          # 教材とライセンスが入っているか
+          for name in catalog.json star.svg script.js THIRD_PARTY_LICENSES.txt; do
+            grep -aq "$name" build/web/index.pck || { echo "::error::$name が入っていません"; exit 1; }
+          done
+      - name: 実行部を置く
+        run: |
+          curl -fsSL "https://github.com/pyodide/pyodide/releases/download/${PYODIDE_VERSION}/pyodide-core-${PYODIDE_VERSION}.tar.bz2" | tar xj
+          mkdir -p build/web/pyodide
+          cp pyodide/{pyodide.js,pyodide.asm.js,pyodide.asm.wasm,python_stdlib.zip,pyodide-lock.json} build/web/pyodide/
+          cp runners/browser/{gc_runner.js,worker.js} wheel/quickjs.whl client/THIRD_PARTY_LICENSES.txt LICENSE build/web/
+          for f in runners/python/{runner,worker,limits,grader,snake_sim,scout_sim}.py runners/browser/bridge.py \
+              runners/web/{runner,worker_js}.py runners/web/js/*.js content/genres/{snake,scout}/config.json; do
+            install -D "$f" "build/web/py/$f"
+          done
+          du -ah build/web | sort -h | tail -20
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web
+          path: build/web
+          retention-days: 7
+      - uses: actions/upload-pages-artifact@v4
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: build/web
+
+  deploy:
+    name: 公開する
+    if: github.ref == 'refs/heads/main'
+    needs: [runner, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

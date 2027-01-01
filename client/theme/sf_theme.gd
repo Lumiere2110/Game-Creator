@@ -2,6 +2,9 @@ class_name SFTheme
 extends RefCounted
 ## SF・近未来の UI テーマ。色はここだけで定義する。
 
+## ブラウザーでは OS のフォントを使えないので、組み立てるときに入れる（.github/workflows/web.yml）。
+const WEB_FONT_DIR := "res://web_fonts/"
+
 const BG := Color("#05080f")
 const PANEL := Color("#0b1220")
 const ACCENT := Color("#2de2e6")
@@ -23,8 +26,18 @@ const CODE_COMMENT := Color("#5f7d8c")
 const CODE_SYMBOL := Color("#9ab8c4")
 
 
+static func _web_font(file_name: String, weight: int) -> Font:
+	var font := FontVariation.new()
+	font.base_font = load(WEB_FONT_DIR + file_name)
+	font.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): weight}  # 太さを変えられるフォントは、指定しないと一番細い字になる
+	font.fallbacks = [load(WEB_FONT_DIR + "ui.ttf"), load(WEB_FONT_DIR + "symbols.ttf")]  # コード用のフォントにない「：」や、日本語のフォントにない ✗ を補う
+	return font
+
+
 ## コード用の等幅フォント。OS にあるものを順に探す（日本語は OS のフォントで補う）。
 static func code_font() -> Font:
+	if OS.has_feature("web"):
+		return _web_font("code.ttf", 400)
 	var font := SystemFont.new()
 	font.font_names = PackedStringArray(["Consolas", "Cascadia Mono", "DejaVu Sans Mono", "Menlo", "monospace"])
 	return font
@@ -33,6 +46,8 @@ static func code_font() -> Font:
 ## 画面の文字用のフォント。日本語の字形で出るものを順に探す。
 ## 指定しないと、OS によっては「、」「。」や漢字が中国語の字形になる。
 static func ui_font() -> Font:
+	if OS.has_feature("web"):
+		return _web_font("ui.ttf", 500)
 	var font := SystemFont.new()
 	font.font_names = PackedStringArray([
 		"Yu Gothic UI", "Meiryo UI", "Meiryo", "Hiragino Sans", "Noto Sans CJK JP", "Noto Sans JP", "IPAexGothic"])
