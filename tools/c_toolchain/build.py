@@ -48,7 +48,7 @@ def is_needed(name: str) -> bool:
         return False
     return ("/" + name in {core.BUILTINS, *(core.LIB + one for one in core.LIBRARY_FILES)}
             or "/include/wasm32-wasip1/" in name
-            or ("/lib/clang/" in name and "/include" in folder and (file in HEADERS or file.startswith("__std"))))
+            or (folder == "usr/include" and (file in HEADERS or file.startswith("__std"))))
 
 
 def main() -> None:
