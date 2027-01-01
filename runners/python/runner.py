@@ -197,6 +197,15 @@ def run_worker(worker: Path, payload: dict, timeout: float, memory_bytes: int = 
     return result
 
 
+def load_request(text: str) -> object:
+    """依頼の JSON を読む。Godot は JSON の数をすべて小数で持ち、300 を 300.0 と書いて送るので、整数に戻す。"""
+    def number(raw: str) -> int | float:
+        value = float(raw)
+        return int(value) if value.is_integer() else value
+
+    return json.loads(text, parse_float=number)
+
+
 def handle_request(request: object) -> dict:
     if not isinstance(request, dict) or not isinstance(request.get("code"), str):
         return _failure(_error("crash", "BadRequest", "依頼に code（文字列）がありません"))
@@ -863,7 +872,7 @@ def main(argv: list | None = None) -> None:
         else:
             sys.stdin.reconfigure(encoding="utf-8")
             text = sys.stdin.read()
-        request = json.loads(text)
+        request = load_request(text)
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         print(f"依頼を読めません: {exc}", file=sys.stderr)
 

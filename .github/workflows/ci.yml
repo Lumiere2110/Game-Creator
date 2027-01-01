@@ -1,17 +1,61 @@
+# 教材・ランナー・ゲームのテスト。
+#
+# 非公開のときの Actions には毎月の無料枠があり、ジョブごとに1分単位で切り上げて数えられる（公開中は無料）。
+# テストの中身は減らさずに、同じことを二度しないようにしている（docs/architecture.md の 9 章）。
+#
+# - Windows での Python のテストと教材の検証は、配布する Python を使って release.yml が行う。
+# - 文書だけの変更では動かさない。
+# - 同じブランチに新しい push が来たら、古い方は途中でやめる（main は除く）。
+# - main では、まったく同じ中身がすでに通っていれば省く。全部動かしたいときは手動で実行する。
+
 name: CI
 
 on:
   push:
+    paths-ignore:
+      - "docs/**"
+      - "*.md"
   workflow_dispatch:
 
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  # main は実行ごとに別の組にして、途中でやめたり待たせたりしない
+  group: ci-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  python-validate:
-    name: Python validate (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+  same:
+    name: 同じ中身がもう通っているか調べる
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    # 調べられなかったときは passed が空のままになり、下のテストをすべて動かす
+    continue-on-error: true
+    outputs:
+      passed: ${{ steps.find.outputs.passed }}
+    steps:
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TREE: ${{ github.event.head_commit.tree_id }}
+        run: |
+          test -n "$TREE"
+          url="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?status=success&per_page=100" \
+            --jq "[.workflow_runs[] | select(.head_commit.tree_id == \"$TREE\") | .html_url][0] // empty")"
+          if [ -n "$url" ]; then
+            echo "同じ中身のテストが通っています: $url" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "passed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  python:
+    name: Python (ubuntu-latest)
+    needs: same
+    if: ${{ !cancelled() && needs.same.outputs.passed != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -21,29 +65,16 @@ jobs:
         run: python -m pip install --disable-pip-version-check --require-hashes -r runners/web/requirements.txt
       - name: Validate content (run every example, solution and quiz)
         run: python tools/validate/validate_content.py
-
-  python-tests:
-    name: Python tests ${{ matrix.part }} (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-        # 教材の検証を含む遅いテストを分けて、並行して動かす（分け方は run_part.py）
-        part: [content, validate, rest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.13"
-      - name: Install the JavaScript engine for the web runner
-        run: python -m pip install --disable-pip-version-check --require-hashes -r runners/web/requirements.txt
       - name: Runner and content tests
-        run: python tests/python/run_part.py ${{ matrix.part }}
+        if: ${{ !cancelled() }}
+        run: python tests/python/run_part.py after-validate
 
   godot:
-    name: Godot (headless)
+    name: Godot (headless) and screenshots
+    needs: same
+    if: ${{ !cancelled() && needs.same.outputs.passed != 'true' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     env:
       GODOT_VERSION: 4.8-stable
       GC_PYTHON: python  # エディタのテストで実際にランナーを動かす
@@ -62,6 +93,7 @@ jobs:
           mv "Godot_v${GODOT_VERSION}_linux.x86_64" "$RUNNER_TEMP/godot"
           chmod +x "$RUNNER_TEMP/godot"
       - name: Import project
+        id: import
         run: |
           "$RUNNER_TEMP/godot" --headless --path client --import 2>&1 | tee import.log
           if grep -qE "SCRIPT ERROR|Parse Error|ERROR:" import.log; then
@@ -74,9 +106,44 @@ jobs:
             echo "::error::Godot reported script errors"; exit 1
           fi
           grep -q "GC_TESTS_PASSED" test.log
+      # ここからは人が見るための画面の画像。上のテストが失敗しても撮る
+      - name: Install a virtual display and Japanese fonts
+        id: display
+        if: ${{ !cancelled() && steps.import.outcome == 'success' }}
+        run: |
+          packages="xvfb libgl1-mesa-dri libglx-mesa0 fonts-noto-cjk"
+          # 配布元が遅いと何分も止まることがあるので、取り寄せだけを時間を区切ってやり直す
+          for i in 1 2 3; do
+            sudo timeout 60 apt-get update -qq &&
+              sudo timeout 60 apt-get install -y -qq --no-install-recommends --download-only $packages && break
+            echo "取り寄せをやり直します（$i 回目）"
+          done
+          sudo apt-get install -y -qq --no-install-recommends $packages
+      - name: Capture the main screens
+        id: capture
+        if: ${{ !cancelled() && steps.display.outcome == 'success' }}
+        env:
+          # 上のテストが残した進み具合や設定が写らないように、保存場所を分ける
+          XDG_DATA_HOME: ${{ runner.temp }}/screens-data
+        run: |
+          mkdir -p "$XDG_DATA_HOME"
+          xvfb-run -a -s "-screen 0 1280x720x24" "$RUNNER_TEMP/godot" --path client --rendering-method gl_compatibility \
+            --audio-driver Dummy --script res://tests/capture_screens.gd -- "$PWD/screens" 2>&1 | tee screens.log
+          if grep -qE "SCRIPT ERROR|Parse Error|画像を保存できません" screens.log; then
+            echo "::error::Some screens could not be captured"; exit 1
+          fi
+          grep -q "GC_SCREENS_SAVED" screens.log
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.capture.outcome == 'success' }}
+        with:
+          name: screens
+          path: screens/
+          retention-days: 7
 
   web:
     name: Web checks (Node and Chrome)
+    needs: same
+    if: ${{ !cancelled() && needs.same.outputs.passed != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -91,47 +158,10 @@ jobs:
           sed -n '/id="result"/,/<\/pre>/p' parity.txt
           grep -Eq "PARITY [0-9]+ 件中 0 件が違う" parity.txt
 
-  screens:
-    name: Screenshots (for people to look at)
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    env:
-      GODOT_VERSION: 4.8-stable
-      GC_PYTHON: python
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.13"
-      - name: Install the JavaScript engine for the web runner
-        run: python -m pip install --disable-pip-version-check --require-hashes -r runners/web/requirements.txt
-      - name: Install a virtual display and Japanese fonts
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends xvfb libgl1-mesa-dri libglx-mesa0 fonts-noto-cjk
-      - name: Download Godot
-        run: |
-          curl -fsSL -o godot.zip \
-            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
-          unzip -q godot.zip
-          mv "Godot_v${GODOT_VERSION}_linux.x86_64" "$RUNNER_TEMP/godot"
-      - name: Capture the main screens
-        run: |
-          "$RUNNER_TEMP/godot" --headless --path client --import > /dev/null 2>&1
-          xvfb-run -a -s "-screen 0 1280x720x24" "$RUNNER_TEMP/godot" --path client --rendering-method gl_compatibility \
-            --audio-driver Dummy --script res://tests/capture_screens.gd -- "$PWD/screens" 2>&1 | tee screens.log
-          if grep -qE "SCRIPT ERROR|Parse Error|画像を保存できません" screens.log; then
-            echo "::error::Some screens could not be captured"; exit 1
-          fi
-          grep -q "GC_SCREENS_SAVED" screens.log
-      - uses: actions/upload-artifact@v4
-        with:
-          name: screens
-          path: screens/
-          retention-days: 14
-
   godot-windows:
     name: Godot (headless, windows)
+    needs: same
+    if: ${{ !cancelled() && needs.same.outputs.passed != 'true' }}
     runs-on: windows-latest
     timeout-minutes: 15
     defaults:

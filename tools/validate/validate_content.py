@@ -1315,6 +1315,9 @@ def main(argv=None) -> int:
     if report.errors:
         print(f"検証失敗：誤りが {len(report.errors)} 件あります")
         return 1
+    if report.verified == 0:
+        print("検証失敗：教材を1つも動かしていません")
+        return 1
     print("検証成功：誤りはありません")
     return 0
 

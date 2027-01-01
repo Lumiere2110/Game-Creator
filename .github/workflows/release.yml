@@ -2,6 +2,8 @@
 #
 # - どのブランチに push しても「書き出し → 同梱した Python で動作確認」までは行う。
 # - main に push したとき（と手動実行したとき）だけ、Releases の「latest」を新しいものに置き換える。
+# - Windows での教材の検証と Python のテストは、ここで（配布する Python を使って）行う。ci.yml では行わない。
+# - 文書だけの変更では動かさない。同じブランチに新しい push が来たら、古い方は途中でやめる（main は除く）。
 #
 # 配布する zip の中身：
 #   GameCreator.exe           ゲーム本体（Godot。教材以外のデータは exe の中）
@@ -9,16 +11,25 @@
 #   content/                  教材データ
 #   python/                   Windows 用の embeddable Python（プレイヤーの PC に Python がなくても動く）
 #   README_Windows.txt        Windows 向け起動・トラブル案内
+#   LICENSE                   Game Creator 本体のライセンス（MIT）
 #   THIRD_PARTY_LICENSES.txt  Godot / Python の公式ライセンス・著作権原文（ビルド時に生成）
 
 name: Release
 
 on:
   push:
+    paths-ignore:
+      - "docs/**"
+      - "*.md"
   workflow_dispatch:
 
 permissions:
   contents: write
+
+concurrency:
+  # main は実行ごとに別の組にして、途中でやめたり待たせたりしない
+  group: build-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  cancel-in-progress: true
 
 env:
   GODOT_VERSION: 4.8-stable
@@ -66,6 +77,7 @@ jobs:
           name: godot-export
           path: build/GameCreator.exe
           if-no-files-found: error
+          retention-days: 1  # 次のジョブに渡すだけ。置き場所にも無料枠がある
 
   package:
     name: Python を同梱して動作確認
@@ -102,6 +114,8 @@ jobs:
           Copy-Item -Recurse content $dist/content
           if (-not (Test-Path "README_Windows.txt")) { throw "README_Windows.txt が見つかりません" }
           Copy-Item README_Windows.txt "$dist/README_Windows.txt"
+          if (-not (Test-Path "LICENSE")) { throw "LICENSE が見つかりません" }
+          Copy-Item LICENSE "$dist/LICENSE"
           Get-ChildItem $dist -Recurse -Directory -Filter __pycache__ | Remove-Item -Recurse -Force
 
           $url = "https://www.python.org/ftp/python/$ver/python-$ver-embed-amd64.zip"
@@ -245,7 +259,8 @@ jobs:
 
       - name: 同梱した Python でランナーと教材のテストを通す
         run: |
-          & dist/GameCreator/python/python.exe -X utf8 -m unittest discover -s tests/python -v
+          # 教材全体の検証は1つ前の手順で済んでいるので、それ以外のテストをすべて動かす
+          & dist/GameCreator/python/python.exe -X utf8 tests/python/run_part.py after-validate
           if ($LASTEXITCODE -ne 0) { throw "テストが失敗しました" }
 
       - name: ゲームが起動してエラーを出さないこと
@@ -330,26 +345,27 @@ jobs:
           name: windows-zip
           path: dist/${{ env.ZIP_NAME }}
           if-no-files-found: error
+          retention-days: 3
 
       - name: main の先頭コミットか事前確認する
         id: check_head
         if: github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          $ErrorActionPreference = "Stop"
-          $line = (git ls-remote origin refs/heads/main | Select-Object -First 1)
-          if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($line)) {
-            throw "main の先頭コミットを取得できませんでした"
-          }
-          $headSha = ($line -split '\s+')[0]
-          if ($headSha -notmatch '^[0-9a-f]{40}$') {
-            throw "main の先頭コミット形式が不正です: $headSha"
-          }
-          if ($headSha -eq $env:GITHUB_SHA) {
-            Add-Content -Path $env:GITHUB_OUTPUT -Value "is_main_head=true" -Encoding utf8NoBOM
-          } else {
-            Write-Host "古いコミット（$($env:GITHUB_SHA.Substring(0, 7))）のため release ジョブをスキップします（現在の main: $($headSha.Substring(0, 7))）"
-            Add-Content -Path $env:GITHUB_OUTPUT -Value "is_main_head=false" -Encoding utf8NoBOM
-          }
+          set -euo pipefail
+          # 後から文書だけが変わったときは Release が動かないので、このコミットを先頭とみなす
+          current="$(gh api "repos/${GH_REPO}/compare/${GITHUB_SHA}...main" --jq '
+            .status == "identical" or (.status == "ahead" and (.files | length) < 300 and
+            all(.files[] | .filename, (.previous_filename // empty); test("^docs/|^[^/]+\\.md$")))')"
+          case "$current" in
+            true) ;;
+            false) echo "古いコミット（${GITHUB_SHA::7}）のため release ジョブをスキップします" ;;
+            *) echo "::error::main の先頭コミットか確認できませんでした: $current"; exit 1 ;;
+          esac
+          echo "is_main_head=$current" >> "$GITHUB_OUTPUT"
 
   release:
     name: Releases に置く
@@ -367,16 +383,18 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          head_sha="$(gh api "repos/${GH_REPO}/git/ref/heads/main" --jq '.object.sha')"
-          if [ -z "$head_sha" ]; then
-            echo "::error::main の先頭コミットを取得できませんでした"
-            exit 1
-          fi
-          if [ "$GITHUB_SHA" != "$head_sha" ]; then
-            echo "古いコミット（${GITHUB_SHA::7}）のため公開をスキップします（現在の main: ${head_sha::7}）"
-            echo "publish=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
+          # 後から文書だけが変わったときは Release が動かないので、このコミットを先頭とみなす
+          current="$(gh api "repos/${GH_REPO}/compare/${GITHUB_SHA}...main" --jq '
+            .status == "identical" or (.status == "ahead" and (.files | length) < 300 and
+            all(.files[] | .filename, (.previous_filename // empty); test("^docs/|^[^/]+\\.md$")))')"
+          case "$current" in
+            true) ;;
+            false)
+              echo "古いコミット（${GITHUB_SHA::7}）のため公開をスキップします"
+              echo "publish=false" >> "$GITHUB_OUTPUT"
+              exit 0 ;;
+            *) echo "::error::main の先頭コミットか確認できませんでした: $current"; exit 1 ;;
+          esac
           echo "publish=true" >> "$GITHUB_OUTPUT"
 
       - uses: actions/download-artifact@v4
