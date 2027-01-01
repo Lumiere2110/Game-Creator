@@ -14,6 +14,14 @@
       "description": "ウェブページの構造・見た目・動きを作る。",
       "runner": "web",
       "status": "in_development"
+    },
+    {
+      "id": "c",
+      "name": "C言語",
+      "description": "コンピューターのメモリまで見ながら、C17 でゲームの仕組みを作る。",
+      "runner": "c",
+      "status": "planned",
+      "platforms": ["windows", "browser"]
     }
   ],
   "genres": [
