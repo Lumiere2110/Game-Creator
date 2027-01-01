@@ -36,7 +36,7 @@ jobs:
         id: cache
         with:
           path: wheel
-          key: quickjs-${{ env.QUICKJS_VERSION }}-pyodide-${{ env.PYODIDE_VERSION }}-${{ env.PYODIDE_BUILD_VERSION }}
+          key: quickjs-${{ env.QUICKJS_VERSION }}-pyodide-${{ env.PYODIDE_VERSION }}-${{ env.PYODIDE_BUILD_VERSION }}-2
       - uses: actions/setup-python@v6
         if: steps.cache.outputs.cache-hit != 'true'
         with:
@@ -55,6 +55,9 @@ jobs:
           source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
           mkdir src wheel
           tar xzf sdist/*.tar.gz -C src --strip-components=1
+          # このままだと、ブラウザー用ではメモリの使用量を数えず、64 MB の上限が効かない。数え方を Linux と同じにする
+          sed -i "s/defined(__GLIBC__) || defined(__wasi__)/defined(__GLIBC__) || defined(__wasi__) || defined(__EMSCRIPTEN__)/" src/upstream-quickjs/cutils.h
+          test "$(grep -c "defined(__wasi__) || defined(__EMSCRIPTEN__)" src/upstream-quickjs/cutils.h)" = 2
           (cd src && pyodide build -o dist)
           ls -la src/dist
           cp src/dist/*.whl wheel/quickjs.whl
