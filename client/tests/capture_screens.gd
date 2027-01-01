@@ -107,6 +107,8 @@ func _run() -> void:
 	screen.open_challenges()
 	await _shot("freedev_challenges")
 
+	await _c_editor_shots(genre)
+
 	# 文字を最大にしたときに、はみ出したり重なったりしないか
 	_main.settings_store.set_value("ui_scale", 1.4)
 	_main.settings_store.set_value("code_font_size", 24)
@@ -123,6 +125,32 @@ func _run() -> void:
 	_main.queue_free()
 	await process_frame
 	quit()
+
+
+## C言語はまだ準備中で、画面からは開けない。エディタの見た目だけを、決まった結果を入れて撮る。
+func _c_editor_shots(genre: Dictionary) -> void:
+	var c_lang: Dictionary = {}
+	for one: Dictionary in _main.content.get_languages():
+		if one["id"] == "c":
+			c_lang = one
+	var screen := EditorScreen.new()
+	screen.setup(_main.content, c_lang, genre, TEST_DIR + "/c_projects")
+	_main.hide()
+	root.add_child(screen)
+	screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	screen.editor.text = "#include <stdio.h>\n\n/* 合計を求める */\nint main(void) {\n    int sum;\n    for (int i = 1; i <= 3; i++) {\n        sum += i;  // 足す\n    }\n    printf(\"%d\\n\", sum);\n    return 0;\n}\n"
+	var warning: Dictionary = {"kind": "warning", "name": "UninitializedVariable", "message": "variable 'sum' is uninitialized when used here",
+		"file": "main.c", "line": 7, "column": 9, "traceback": []}
+	screen.show_result({"ok": true, "stdout": "6\n", "stderr": "", "error": null, "exit_code": 0, "warnings": [warning]})
+	screen.show_next_hint()
+	await _shot("c_warning")
+	screen.editor.text = screen.editor.text.replace("i++) {", "i++ {")
+	screen.show_result({"ok": false, "stdout": "", "stderr": "", "exit_code": null, "warnings": [warning], "error": {"kind": "compile",
+		"name": "MissingParenthesis", "message": "expected ')'\n（6 行目：to match this '('）", "file": "main.c", "line": 6, "column": 32, "traceback": []}})
+	await _shot("c_error")
+	screen.queue_free()
+	_main.show()
+	await process_frame
 
 
 func _editor() -> EditorScreen:
