@@ -20,3 +20,6 @@ Thumbs.db
 /client/content/
 /client/web_fonts/
 /client/THIRD_PARTY_LICENSES.txt
+
+# 準備済みの C のコンパイラ（tools/c_toolchain/build.py が作る）
+/runners/c/toolchain/

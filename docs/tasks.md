@@ -50,8 +50,16 @@ C（公式サイト）は、対象になるサイトがまだないため行っ�
 
 | 番号 | 担当 | 仕事 | 変えてよいファイル | 状態 |
 |---|---|---|---|---|
-| H1 | Gemini | 画面側で言語を最後まで渡す | `client/` | 確認中 |
-| H2 | Gemini（試験と仕上げは Claude Code） | 教材の検証を言語ごとに分ける | `tools/validate/`、`tests/python/` | 確認中 |
-| H3 | Claude Code | 言語の一覧、ブラウザー側、配布の確認、統合 | `content/catalog.json`、`runners/browser/`、`tests/web/`、`.github/` | 確認中 |
+| H1 | Gemini | 画面側で言語を最後まで渡す | `client/` | 取り込み済み（PR 20） |
+| H2 | Gemini（試験と仕上げは Claude Code） | 教材の検証を言語ごとに分ける | `tools/validate/`、`tests/python/` | 取り込み済み（PR 20） |
+| H3 | Claude Code | 言語の一覧、ブラウザー側、配布の確認、統合 | `content/catalog.json`、`runners/browser/`、`tests/web/`、`.github/` | 取り込み済み（PR 20） |
 
 H2 は途中で Gemini の利用枠が切れたため、残りを Claude Code が引き継いだ。
+
+## 2027-01-02：段階 11-C（C のコンパイルと隔離）
+
+| 番号 | 担当 | 仕事 | 変えてよいファイル | 状態 |
+|---|---|---|---|---|
+| I1 | Claude Code | C のランナー、ブラウザー版、コンパイラの準備、攻撃的な試験 | `runners/c/`、`runners/browser/`、`tools/c_toolchain/`、`tests/c/`、`tests/web/`、`.github/` | 確認中 |
+
+隔離と採点の土台なので、設計どおり Claude Code が1人で書いた。Gemini は利用枠が切れていて、この段階では使っていない。

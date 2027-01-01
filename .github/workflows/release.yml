@@ -111,6 +111,7 @@ jobs:
           New-Item -ItemType Directory -Force $dist | Out-Null
           Copy-Item build/GameCreator.exe $dist/
           Copy-Item -Recurse runners $dist/runners
+          Remove-Item -Recurse $dist/runners/c  # C はまだ準備中。コンパイラと一緒に、段階11-I で入れる
           Copy-Item -Recurse content $dist/content
           if (-not (Test-Path "README_Windows.txt")) { throw "README_Windows.txt が見つかりません" }
           Copy-Item README_Windows.txt "$dist/README_Windows.txt"

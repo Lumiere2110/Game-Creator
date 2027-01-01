@@ -69,6 +69,82 @@ jobs:
         if: ${{ !cancelled() }}
         run: python tests/python/run_part.py after-validate
 
+  c:
+    name: C (${{ matrix.os }})
+    needs: same
+    if: ${{ !cancelled() && needs.same.outputs.passed != 'true' }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Install the WebAssembly engine
+        run: python -m pip install --disable-pip-version-check --require-hashes -r runners/c/requirements.txt
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            runners/c/toolchain
+            build/c_web
+          key: c-toolchain-${{ runner.os }}-${{ hashFiles('tools/c_toolchain/build.py', 'runners/c/*.py', 'runners/c/requirements.txt', 'runners/c/lib/*') }}
+      - name: Build the sandboxed compiler
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: python tools/c_toolchain/build.py --web build/c_web
+      - name: C runner tests (programs, mistakes and attacks)
+        env:
+          C_RESULTS: build/c_results
+        run: python -u tests/c/test_c_runner.py
+      - name: Trial package (size, and a folder with spaces and Japanese)
+        if: ${{ !cancelled() }}
+        run: python tests/c/trial_package.py build/c_trial
+      - uses: actions/setup-node@v5
+        if: runner.os == 'Linux' && !cancelled()
+        with:
+          node-version: 24
+      - name: The same programs in the browser version (V8)
+        if: runner.os == 'Linux' && !cancelled()
+        run: |
+          version="$(sed -n 's/^  PYODIDE_VERSION: \([0-9.]*\).*/\1/p' .github/workflows/web.yml)"
+          curl -fsSL "https://github.com/pyodide/pyodide/releases/download/${version}/pyodide-core-${version}.tar.bz2" | tar xj -C "$RUNNER_TEMP"
+          python tests/c/check_browser.py requests build/c_requests.json
+          node tests/web/c_runner.mjs "$RUNNER_TEMP/pyodide" build/c_web build/c_requests.json build/c_results/browser.json
+          python tests/c/check_browser.py compare build/c_results/browser.json build/c_results/results.json
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: c-results-${{ matrix.os }}
+          path: build/c_results
+          retention-days: 3
+
+  c-licenses:
+    name: C の部品のライセンス
+    needs: same
+    if: ${{ !cancelled() && needs.same.outputs.passed != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: build/c_licenses.txt
+          key: c-licenses-${{ hashFiles('tools/c_toolchain/licenses.py') }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: mkdir -p build && python3 tools/c_toolchain/licenses.py build/c_licenses.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: c-licenses
+          path: build/c_licenses.txt
+          retention-days: 7
+
   godot:
     name: Godot (headless) and screenshots
     needs: same

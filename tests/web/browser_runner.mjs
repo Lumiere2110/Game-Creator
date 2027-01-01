@@ -11,10 +11,10 @@ const root = path.resolve(import.meta.dirname, "../..");
 
 // --- Web Worker の代わり：worker.js を、本物の Pyodide と一緒にスレッドの中で動かす
 if (!isMainThread) {
-  const { loadPyodide } = await import(pathToFileURL(path.join(workerData.folder, "pyodide.mjs")));
+  const { loadPyodide } = workerData.script === "c_worker.js" ? {} : await import(pathToFileURL(path.join(workerData.folder, "pyodide.mjs")));
   const self = { location: "http://localhost/worker.js", postMessage: (data) => parentPort.postMessage(data) };
-  const code = fs.readFileSync(path.join(root, "runners/browser/worker.js"), "utf8");
-  const fetch = async () => ({ ok: true, arrayBuffer: async () => new Uint8Array(fs.readFileSync(workerData.wheel)).buffer }); // 取りに来るのは wheel だけ
+  const code = fs.readFileSync(path.join(root, "runners/browser", workerData.script), "utf8");
+  const fetch = async (name) => name.startsWith("c/") ? { ok: false, status: 404 } : ({ ok: true, arrayBuffer: async () => new Uint8Array(fs.readFileSync(workerData.wheel)).buffer }); // 取りに来るのは wheel だけ
   new Function("self", "importScripts", "loadPyodide", "fetch", code)(self, () => {}, () => loadPyodide({ indexURL: workerData.folder + path.sep }), fetch);
   parentPort.on("message", (data) => self.onmessage({ data }));
 }
@@ -25,11 +25,12 @@ const idle = []; // 起動を減らすため、返事をし終えたプレイヤ
 let boots = 0, killed = 0;
 
 class FakeWorker {
+  constructor(script) { this.script = script; }
   postMessage(data) {
     if (data.start) {
       this.role = data.start;
       const old = data.start === "player" && idle.pop();
-      this.thread = old || (boots++, new NodeWorker(new URL(import.meta.url), { workerData: files }));
+      this.thread = old || (boots++, new NodeWorker(new URL(import.meta.url), { workerData: { ...files, script: this.script } }));
       this.waiting = 0;
       this.thread.removeAllListeners("message");
       this.thread.on("message", (reply) => { this.waiting--; this.onmessage({ data: reply }); });

@@ -1,0 +1,8 @@
+# wasm を隔離して動かす部品（wasmtime の Python 版、Apache-2.0 WITH LLVM-exception）。
+# 版と中身を固定する。上が Windows 用、下が Linux 用。上げる前に、公開されている弱点の一覧を確かめる。
+# 51.0.0 には、51.0.1 と 51.0.2 で直された弱点がある（https://github.com/bytecodealliance/wasmtime/security/advisories）。
+# 2027-01-01 の時点で Python 版は 51.0.0 が最新。弱点があるのは Winch・非同期・GC・コンポーネント・wasi-http などで、
+# どれもここでは使わない（engine.py で切っている）。C を配布する前に、必ず直った版に上げる。
+wasmtime==51.0.0 \
+    --hash=sha256:ee0f1c5da515e1b8caaeb755102421a610704777830771d06290fb1e37a9cc49 \
+    --hash=sha256:cb4a48bae3de3c0ca99a67e05debbe4bfe48bea7f25ac71ee42fb3fd681ef93c

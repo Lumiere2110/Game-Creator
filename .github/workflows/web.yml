@@ -156,9 +156,9 @@ jobs:
           curl -fsSL "https://github.com/pyodide/pyodide/releases/download/${PYODIDE_VERSION}/pyodide-core-${PYODIDE_VERSION}.tar.bz2" | tar xj
           mkdir -p build/web/pyodide
           cp pyodide/{pyodide.js,pyodide.asm.js,pyodide.asm.wasm,python_stdlib.zip,pyodide-lock.json} build/web/pyodide/
-          cp runners/browser/{gc_runner.js,worker.js} wheel/quickjs.whl client/THIRD_PARTY_LICENSES.txt LICENSE build/web/
+          cp runners/browser/{gc_runner.js,worker.js,c_worker.js} wheel/quickjs.whl client/THIRD_PARTY_LICENSES.txt LICENSE build/web/
           for f in runners/python/{runner,worker,limits,grader,snake_sim,scout_sim}.py runners/browser/bridge.py \
-              runners/web/{runner,worker_js}.py runners/web/js/*.js content/genres/{snake,scout}/config.json; do
+              runners/web/{runner,worker_js}.py runners/c/{core,wasmfile}.py runners/web/js/*.js content/genres/{snake,scout}/config.json; do
             install -D "$f" "build/web/py/$f"
           done
           du -ah build/web | sort -h | tail -20

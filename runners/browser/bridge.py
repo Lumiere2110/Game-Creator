@@ -238,3 +238,48 @@ def run_web(payload_text: str) -> str:
     else:
         result = worker_js.run_page(request["files"], request["js_timeout"])
     return json.dumps(result)
+
+
+_c_work = None  # 動いている C の依頼（runners/c/core.py の steps）
+
+
+def _c_answer(answer) -> str:
+    import base64
+
+    import core
+
+    try:
+        job = _c_work.send(answer)
+    except StopIteration as done:
+        return json.dumps({"done": done.value}, ensure_ascii=False)
+    job["limits"] = core.TOOL_LIMITS if job["op"] == "tool" else core.PROGRAM_LIMITS
+    if "files" in job:
+        job["files"] = {name: base64.b64encode(data).decode() for name, data in job["files"].items()}
+    if "wasm" in job:
+        job["wasm"] = base64.b64encode(job["wasm"]).decode()
+    return json.dumps({"job": job}, ensure_ascii=False)
+
+
+def c_start(request_text: str) -> str:
+    """C の依頼を始める。{"job": 次にすること} か {"done": 結果} を返す。"""
+    global _c_work
+    import core
+
+    _c_work = core.steps(_load(request_text))
+    return _c_answer(None)
+
+
+def c_next(answer_text: str) -> str:
+    import base64
+
+    answer = json.loads(answer_text)
+    if "files" in answer:
+        answer["files"] = {name: base64.b64decode(data) for name, data in answer["files"].items()}
+    return _c_answer(answer)
+
+
+def c_failure() -> str:
+    """コンパイラを読み込めないときなど。学習者の間違いではない。"""
+    import core
+
+    return json.dumps(core.environment("お使いの環境では、C 言語を動かせません。Python やウェブのコースは使えます。", "SandboxUnavailable"), ensure_ascii=False)
