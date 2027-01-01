@@ -1,0 +1,48 @@
+* {
+  box-sizing: border-box;
+}
+
+/* ここに :root と body.dark の CSS 変数を書く */
+
+body {
+  max-width: 48rem;
+  margin: 0 auto;
+  padding: 1.5rem;
+  line-height: 1.7;
+  /* ここで var() を使って color と background-color を決める */
+}
+
+button {
+  padding: 0.4rem 1rem;
+  font-size: 1rem;
+  cursor: pointer;
+}
+
+button[aria-pressed="true"] {
+  color: #ffffff;
+  background-color: #1d4ed8;
+}
+
+button:focus-visible {
+  outline: 3px solid #f59e0b;
+  outline-offset: 2px;
+}
+
+#star-list {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 1rem;
+  list-style: none;
+  padding: 0;
+}
+
+.star-card {
+  padding: 1rem;
+  border: 1px solid #94a3b8;
+}
+
+@media (max-width: 600px) {
+  #star-list {
+    grid-template-columns: 1fr;
+  }
+}

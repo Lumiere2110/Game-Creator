@@ -58,7 +58,7 @@
     },
     {
       "type": "text",
-      "body": "JavaScript の基本的な値の種類（プリミティブ型）には、次の5つがあります。\n\n・string（文字列）：\"ベガ\" や 'ベガ' のように引用符で囲みます。文字数は .length で調べられます。\n・number（数値）：5 や 0.03 のようにそのまま書きます。JavaScript では整数と小数を区別せず、どちらも number です。\n・boolean（真偽値）：true（はい・正しい）と false（いいえ・違う）の2つです。\n・undefined：値がまだ入っていない状態です（let note; のように値なしで変数を作ったときなど）。\n・null：「値がない」ことを意図的に表す値です。\n\n値の種類は typeof で調べられます（ただし typeof null だけは昔からの仕組みで \"object\" になります）。"
+      "body": "JavaScript の基本的な値の種類（プリミティブ型）のうち、よく使うのは次の5つです。\n\n・string（文字列）：\"ベガ\" や 'ベガ' のように引用符で囲みます。文字数は .length で調べられます。\n・number（数値）：5 や 0.03 のようにそのまま書きます。JavaScript では整数と小数を区別せず、どちらも number です。\n・boolean（真偽値）：true（はい・正しい）と false（いいえ・違う）の2つです。\n・undefined：値がまだ入っていない状態です（let note; のように値なしで変数を作ったときなど）。\n・null：「値がない」ことを意図的に表す値です。\n\n値の種類は typeof で調べられます（ただし typeof null だけは昔からの仕組みで \"object\" になります）。"
     },
     {
       "type": "code",

@@ -42,6 +42,14 @@
         "w13-events-state",
         "w14-form-validation-ui"
       ]
+    },
+    {
+      "id": "u05-site-capstone",
+      "title": "仕上げ：自分のサイトを完成させる",
+      "lessons": [
+        "w15-interactive-parts",
+        "w16-final-website"
+      ]
     }
   ]
 }

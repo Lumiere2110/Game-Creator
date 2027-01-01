@@ -1,0 +1,441 @@
+{
+  "id": "w15-interactive-parts",
+  "title": "複数の機能をまとめて設計する",
+  "concepts": [
+    "CSS カスタムプロパティ（CSS 変数）",
+    "データ・状態・描画・操作の分担",
+    "data-* 属性と dataset",
+    "一覧の描き直し（replaceChildren）",
+    "複数の状態"
+  ],
+  "review": {
+    "status": "unreviewed"
+  },
+  "sections": [
+    {
+      "type": "text",
+      "body": "ここまでに、データの配列、画面の書き換え、ボタンの操作を別々に学びました。このレッスンでは、それらを1つのページにまとめます。題材は「季節で絞り込める星の一覧」と「明るい配色・暗い配色の切り替え」です。"
+    },
+    {
+      "type": "text",
+      "body": "配色を切り替えるとき、色をあちこちに直接書いていると、全部の場所を書き直さなければなりません。CSS カスタムプロパティ（CSS 変数）を使うと、色に名前を付けて1か所で管理できます。\n\n・定義する：--color-bg: #f8fafc; のように、-- で始まる名前を付ける\n・使う：background-color: var(--color-bg); のように var() で読み出す\n\n:root は HTML の一番外側の要素（<html>）を選ぶセレクターです。CSS 変数は親から子へ引き継がれる（継承する）ので、:root で定義するとページ全体で使えます。途中の要素で同じ名前を定義し直すと、その要素と中身では新しい値が使われます。"
+    },
+    {
+      "type": "code",
+      "code_lang": "css",
+      "files": {
+        "index.html": "<!DOCTYPE html>\n<html lang=\"ja\">\n<head>\n  <meta charset=\"UTF-8\">\n  <title>星の図鑑</title>\n  <link rel=\"stylesheet\" href=\"style.css\">\n</head>\n<body>\n  <h1>星の図鑑</h1>\n</body>\n</html>\n"
+      },
+      "code": ":root {\n  --color-bg: #f8fafc;\n  --color-text: #1e293b;\n}\n\nbody.dark {\n  --color-bg: #0f172a;\n  --color-text: #e2e8f0;\n}\n\nbody {\n  color: var(--color-text);\n  background-color: var(--color-bg);\n}\n"
+    },
+    {
+      "type": "text",
+      "body": "この例では、<body> に dark クラスを付けるだけで、文字色と背景色がそろって変わります。JavaScript の側は色を知らなくてよく、クラスを付け外しするだけで済みます。"
+    },
+    {
+      "type": "text",
+      "body": "次は、同じ種類のボタンがいくつもある場合です。HTML の要素には data- で始まる属性を自由に付けられ、JavaScript からは dataset で読み取れます。data-season=\"夏\" なら、要素.dataset.season で \"夏\" が得られます。\n\nボタンごとに別の関数を書かなくても、for...of で全部のボタンに同じ処理を登録できます。"
+    },
+    {
+      "type": "code",
+      "code_lang": "js",
+      "files": {
+        "index.html": "<!DOCTYPE html>\n<html lang=\"ja\">\n<head>\n  <meta charset=\"UTF-8\">\n  <title>星の図鑑</title>\n  <script src=\"script.js\" defer></script>\n</head>\n<body>\n  <button class=\"tab\" type=\"button\" data-season=\"夏\">夏</button>\n  <button class=\"tab\" type=\"button\" data-season=\"冬\">冬</button>\n</body>\n</html>\n"
+      },
+      "code": "const tabs = document.querySelectorAll(\".tab\");\nfor (const tab of tabs) {\n  tab.addEventListener(\"click\", () => {\n    console.log(tab.dataset.season);\n  });\n}\n\n// click() は、プログラムからボタンを押したことにする命令\ntabs[1].click();\n",
+      "output": "冬\n"
+    },
+    {
+      "type": "text",
+      "body": "一覧を描き直すときは、前に作った項目を先に消します。要素.replaceChildren() は、かっこの中を空にして呼ぶと、その要素の中身をすべて取り除きます。消し忘れると、押すたびに項目が増えてしまいます。\n\nもう1つ大切なのは、元のデータを書き換えないことです。filter() は新しい配列を返すので、元の配列はそのまま残り、いつでも「すべて」に戻せます。"
+    },
+    {
+      "type": "code",
+      "code_lang": "js",
+      "files": {
+        "index.html": "<!DOCTYPE html>\n<html lang=\"ja\">\n<head>\n  <meta charset=\"UTF-8\">\n  <title>星の図鑑</title>\n  <script src=\"script.js\" defer></script>\n</head>\n<body>\n  <ul id=\"list\"></ul>\n</body>\n</html>\n"
+      },
+      "code": "const names = [\"ベガ\", \"デネブ\", \"シリウス\"];\nconst list = document.querySelector(\"#list\");\nlet onlyShort = false;\n\nfunction render() {\n  const visible = names.filter((name) => !onlyShort || name.length === 2);\n  list.replaceChildren();\n  for (const name of visible) {\n    const item = document.createElement(\"li\");\n    item.textContent = name;\n    list.appendChild(item);\n  }\n  console.log(list.children.length);\n}\n\nrender();\nonlyShort = true;\nrender();\nconsole.log(names.length);\n",
+      "output": "3\n1\n3\n"
+    },
+    {
+      "type": "text",
+      "body": "機能が増えたら、コードを4つの役割に分けます。\n1. データ：表示する内容の配列（書き換えない）\n2. 状態：今の画面の様子（選んでいる季節、暗い配色かどうか）\n3. 描画：状態に合わせて画面全体を整える関数 render()\n4. 操作：ボタンが押されたら状態を変え、render() を呼ぶ\n\n状態が2つになっても、描画を1つの関数にまとめておけば「配色を変えたら絞り込みが戻ってしまった」という食い違いを防げます。\n\nなお、classList.toggle(\"dark\", isDark) のように2つめの値を渡すと、true なら付け、false なら外します。属性の値は文字列なので、String(isDark) で \"true\" か \"false\" に変えて渡します。"
+    }
+  ],
+  "task": {
+    "prompt": "星の図鑑に、季節の絞り込みと配色の切り替えを付けてください。index.html にはボタンと空の一覧が用意してあるので、style.css と script.js を仕上げます。\n\n1. style.css で CSS 変数を使って配色を決める\n   ・:root に --color-bg（#f8fafc）と --color-text（#1e293b）を定義する\n   ・body.dark で --color-bg を #0f172a、--color-text を #e2e8f0 に変える\n   ・body の background-color と color に var() で使う\n2. script.js で、データの配列 STARS から #star-list の中に一覧を作る\n   ・1つの星を1つの <li class=\"star-card\"> にし、中に星の名前を <h3> で入れる（ほかの文字は自由）\n   ・最初は5件すべてを並べ、#star-count に「5件」のように件数を表示する\n3. .filter-btn を押したら、data-season の季節の星だけを並べ、件数も変える（「すべて」は全部）。選ばれているボタンの aria-pressed を \"true\"、ほかを \"false\" にする\n4. #theme-btn を押すたびに、<body> の dark クラスを付け外しし、aria-pressed を \"true\" / \"false\" に合わせる（ボタンの文字は変えない）\n5. 配色を変えても絞り込みは戻らず、絞り込みを変えても配色は戻らないようにする",
+    "files": [
+      "index.html",
+      "style.css",
+      "script.js"
+    ],
+    "tests": [
+      {
+        "name": "CSS 変数で明るい配色を決めている",
+        "checks": [
+          {
+            "select": "body",
+            "style": {
+              "--color-bg": "#f8fafc",
+              "--color-text": "#1e293b"
+            },
+            "say": ":root で --color-bg（#f8fafc）と --color-text（#1e293b）を定義します。"
+          },
+          {
+            "select": "body",
+            "style": {
+              "background-color": "#f8fafc",
+              "color": "#1e293b"
+            }
+          }
+        ]
+      },
+      {
+        "name": "最初は5件すべてのカードが並ぶ",
+        "checks": [
+          {
+            "select": "#star-list .star-card",
+            "count": 5
+          },
+          {
+            "select": "#star-list .star-card h3",
+            "count": 5,
+            "has_text": true,
+            "say": "それぞれの .star-card の中に、星の名前を <h3> で入れます。"
+          },
+          {
+            "select": "#star-count",
+            "text": "5件"
+          },
+          {
+            "select": ".filter-btn[data-season=\"すべて\"]",
+            "attr": {
+              "aria-pressed": "true"
+            }
+          }
+        ]
+      },
+      {
+        "name": "「夏」を押すと夏の星だけになる",
+        "steps": [
+          {
+            "click": ".filter-btn[data-season=\"夏\"]"
+          }
+        ],
+        "checks": [
+          {
+            "select": "#star-list .star-card",
+            "count": 3
+          },
+          {
+            "select": "#star-count",
+            "text": "3件"
+          },
+          {
+            "select": ".filter-btn[data-season=\"夏\"]",
+            "attr": {
+              "aria-pressed": "true"
+            }
+          },
+          {
+            "select": ".filter-btn[data-season=\"すべて\"]",
+            "attr": {
+              "aria-pressed": "false"
+            }
+          },
+          {
+            "select": ".filter-btn[data-season=\"冬\"]",
+            "attr": {
+              "aria-pressed": "false"
+            }
+          }
+        ]
+      },
+      {
+        "name": "続けて絞り込みを切り替えても正しい件数になる",
+        "steps": [
+          {
+            "click": ".filter-btn[data-season=\"夏\"]"
+          },
+          {
+            "click": ".filter-btn[data-season=\"冬\"]"
+          },
+          {
+            "check": [
+              {
+                "select": "#star-list .star-card",
+                "count": 2
+              },
+              {
+                "select": "#star-count",
+                "text": "2件"
+              }
+            ]
+          },
+          {
+            "click": ".filter-btn[data-season=\"すべて\"]"
+          }
+        ],
+        "checks": [
+          {
+            "select": "#star-list .star-card",
+            "count": 5
+          },
+          {
+            "select": "#star-count",
+            "text": "5件"
+          }
+        ]
+      },
+      {
+        "name": "配色ボタンで暗い配色と明るい配色が切り替わる",
+        "steps": [
+          {
+            "click": "#theme-btn"
+          },
+          {
+            "check": [
+              {
+                "select": "body",
+                "class": [
+                  "dark"
+                ],
+                "style": {
+                  "background-color": "#0f172a",
+                  "color": "#e2e8f0"
+                }
+              },
+              {
+                "select": "#theme-btn",
+                "attr": {
+                  "aria-pressed": "true"
+                }
+              }
+            ]
+          },
+          {
+            "click": "#theme-btn"
+          }
+        ],
+        "checks": [
+          {
+            "select": "body",
+            "class": [
+              "!dark"
+            ],
+            "style": {
+              "background-color": "#f8fafc",
+              "color": "#1e293b"
+            }
+          },
+          {
+            "select": "#theme-btn",
+            "attr": {
+              "aria-pressed": "false"
+            }
+          }
+        ]
+      },
+      {
+        "name": "絞り込みと配色の状態が両方とも保たれる",
+        "steps": [
+          {
+            "click": ".filter-btn[data-season=\"冬\"]"
+          },
+          {
+            "click": "#theme-btn"
+          },
+          {
+            "check": [
+              {
+                "select": "#star-list .star-card",
+                "count": 2
+              },
+              {
+                "select": "body",
+                "class": [
+                  "dark"
+                ]
+              }
+            ]
+          },
+          {
+            "click": ".filter-btn[data-season=\"夏\"]"
+          }
+        ],
+        "checks": [
+          {
+            "select": "#star-list .star-card",
+            "count": 3
+          },
+          {
+            "select": "body",
+            "class": [
+              "dark"
+            ],
+            "say": "絞り込みを変えても、<body> の dark クラスは付いたままにします。"
+          }
+        ]
+      },
+      {
+        "name": "ページの土台が正しい",
+        "checks": [
+          {
+            "rule": "doctype"
+          },
+          {
+            "rule": "lang"
+          },
+          {
+            "rule": "charset"
+          },
+          {
+            "rule": "viewport"
+          },
+          {
+            "rule": "title"
+          },
+          {
+            "rule": "headings"
+          },
+          {
+            "rule": "landmarks"
+          },
+          {
+            "rule": "buttons"
+          },
+          {
+            "rule": "no_external"
+          }
+        ]
+      }
+    ],
+    "wrong_solutions": [
+      {
+        "folder": "wrong_append_only",
+        "why": "描き直す前に一覧を空にしておらず、押すたびに項目が増える",
+        "fails": [
+          "「夏」を押すと夏の星だけになる",
+          "続けて絞り込みを切り替えても正しい件数になる",
+          "絞り込みと配色の状態が両方とも保たれる"
+        ]
+      },
+      {
+        "folder": "wrong_theme_resets",
+        "why": "配色ボタンの処理で season も「すべて」に戻してしまい、絞り込みが消える",
+        "fails": [
+          "絞り込みと配色の状態が両方とも保たれる"
+        ]
+      },
+      {
+        "folder": "wrong_fixed_color",
+        "why": "body の色を var() ではなく直接書いており、dark クラスを付けても配色が変わらない",
+        "fails": [
+          "配色ボタンで暗い配色と明るい配色が切り替わる"
+        ]
+      },
+      {
+        "folder": "wrong_no_aria",
+        "why": "絞り込みボタンの aria-pressed を更新していない",
+        "fails": [
+          "「夏」を押すと夏の星だけになる"
+        ]
+      },
+      {
+        "folder": "wrong_filter_data",
+        "why": "絞り込んだ結果で元のデータを上書きし、ほかの季節の星が消えてしまう",
+        "fails": [
+          "続けて絞り込みを切り替えても正しい件数になる",
+          "絞り込みと配色の状態が両方とも保たれる"
+        ]
+      }
+    ]
+  },
+  "quiz": [
+    {
+      "id": "css-variable",
+      "type": "choice",
+      "question": "この CSS を当てたとき、night クラスの <section> の中にある <h2> の文字の色はどれになりますか。",
+      "code_lang": "css",
+      "files": {
+        "index.html": "<!DOCTYPE html>\n<html lang=\"ja\">\n<head>\n  <meta charset=\"UTF-8\">\n  <title>星の図鑑</title>\n  <link rel=\"stylesheet\" href=\"style.css\">\n</head>\n<body>\n  <section class=\"night\">\n    <h2>シリウス</h2>\n  </section>\n</body>\n</html>\n"
+      },
+      "code": ":root {\n  --color-main: navy;\n}\n\n.night {\n  --color-main: gold;\n}\n\nh2 {\n  color: var(--color-main);\n}\n",
+      "choices": [
+        "navy",
+        "gold",
+        "色は指定されない"
+      ],
+      "answer": 1,
+      "choice_checks": [
+        {
+          "select": "h2",
+          "style": {
+            "color": "navy"
+          }
+        },
+        {
+          "select": "h2",
+          "style": {
+            "color": "gold"
+          }
+        },
+        {
+          "select": "h2",
+          "style": {
+            "color": false
+          }
+        }
+      ],
+      "explanation": "CSS 変数は親から引き継がれます。<h2> に一番近い定義は、親の .night で定義し直した gold なので、var(--color-main) は gold になります。"
+    },
+    {
+      "id": "two-states",
+      "type": "predict_output",
+      "question": "このコードを実行すると、コンソールに何が出力されますか。",
+      "code_lang": "js",
+      "code": "let season = \"夏\";\nlet isDark = false;\n\nfunction render() {\n  console.log(season, isDark);\n}\n\nrender();\nisDark = !isDark;\nrender();\nseason = \"冬\";\nrender();\n",
+      "answer": "夏 false\n夏 true\n冬 true\n",
+      "explanation": "状態は2つの変数に分かれているので、片方を変えても、もう片方はそのままです。最後は season だけが \"冬\" に変わり、isDark は true のままです。"
+    },
+    {
+      "id": "clear-list",
+      "type": "fill_blank",
+      "question": "render() を2回呼んでも項目が2つのままになるようにするには、空欄に何を入れますか。",
+      "code_lang": "js",
+      "files": {
+        "index.html": "<!DOCTYPE html>\n<html lang=\"ja\">\n<head>\n  <meta charset=\"UTF-8\">\n  <title>星の図鑑</title>\n  <script src=\"script.js\" defer></script>\n</head>\n<body>\n  <ul id=\"list\"></ul>\n</body>\n</html>\n"
+      },
+      "code": "const list = document.querySelector(\"#list\");\nconst names = [\"ベガ\", \"シリウス\"];\n\nfunction render() {\n  list.___;\n  for (const name of names) {\n    const item = document.createElement(\"li\");\n    item.textContent = name;\n    list.appendChild(item);\n  }\n}\n\nrender();\nrender();\n",
+      "choices": [
+        "replaceChildren()",
+        "querySelectorAll(\"li\")",
+        "remove()"
+      ],
+      "answer": 0,
+      "check": {
+        "checks": [
+          {
+            "select": "#list li",
+            "count": 2
+          }
+        ]
+      },
+      "explanation": "replaceChildren() は、かっこの中が空なら中身をすべて取り除きます。querySelectorAll(\"li\") は調べるだけなので 4 つに増え、remove() は一覧の <ul> そのものをページから取り除いてしまいます。"
+    },
+    {
+      "id": "one-render",
+      "type": "choice",
+      "question": "状態が2つ以上あるとき、画面を整える処理を render() 1つにまとめておくと、どんなよい点がありますか。",
+      "code_lang": "js",
+      "choices": [
+        "どの操作をしても、すべての状態に合わせて画面がそろうので、表示の食い違いが起きにくい",
+        "状態を変数に入れておかなくても、前の操作を覚えておける",
+        "addEventListener() を書かなくても、ボタンが動くようになる"
+      ],
+      "answer": 0,
+      "explanation": "操作の側は状態を変えて render() を呼ぶだけで済み、画面は必ず今の状態どおりになります。状態を覚えておく変数や、操作の登録は必要です。"
+    }
+  ]
+}

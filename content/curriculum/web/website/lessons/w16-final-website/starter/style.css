@@ -1,0 +1,15 @@
+* {
+  box-sizing: border-box;
+}
+
+/* 1. ページ全体の色と行間 */
+body {
+}
+
+/* 2. カードの一覧（.card-list を Grid にする） */
+
+/* 3. リンクとボタンの :focus-visible */
+
+/* 4. 説明の開閉（#more-panel） */
+
+/* 5. 狭い画面（@media） */

@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>星の図鑑 - はじめての星空観察</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="script.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <h1>星の図鑑</h1>
+    <nav aria-label="目次">
+      <ul class="nav-list">
+        <li><a href="#stars">おすすめの星</a></li>
+        <li><a href="#guide">観察のしかた</a></li>
+        <li><a href="#message">ひとこと</a></li>
+      </ul>
+    </nav>
+  </header>
+  <main>
+    <section id="stars">
+      <h2>おすすめの星</h2>
+      <ul class="card-list"></ul>
+    </section>
+    <section id="guide">
+      <h2>観察のしかた</h2>
+      <p>街灯の少ない安全な場所で、目が暗さに慣れるまで待ちます。</p>
+      <button id="more-btn" type="button" aria-expanded="false">持ち物を見る</button>
+      <p id="more-panel">上着、星座早見盤、赤いライトがあると便利です。</p>
+    </section>
+    <section id="message">
+      <h2>ひとこと</h2>
+      <form id="message-form" novalidate>
+        <p>見つけた星や感想</p>
+        <input id="message-input" name="message" type="text">
+        <button type="submit">追加する</button>
+        <p id="message-error" aria-live="polite"></p>
+      </form>
+      <ul id="message-list"></ul>
+    </section>
+  </main>
+  <footer>
+    <p>星の図鑑（練習用のページです）</p>
+  </footer>
+</body>
+</html>

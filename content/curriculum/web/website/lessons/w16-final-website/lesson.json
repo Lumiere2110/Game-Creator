@@ -1,0 +1,588 @@
+{
+  "id": "w16-final-website",
+  "title": "卒業課題：自分の紹介サイトを完成させる",
+  "concepts": [
+    "これまでのまとめ",
+    "作る順番の決め方",
+    "公開前の確認",
+    "アクセシビリティ"
+  ],
+  "review": {
+    "status": "unreviewed"
+  },
+  "sections": [
+    {
+      "type": "text",
+      "body": "ウェブサイト制作の最後のレッスンです。これまでに学んだことを組み合わせて、自分の好きなテーマの紹介サイトを1ページ作ります。新しい文法は出てきません。\n\nテーマは、趣味の図鑑、架空のゲームの紹介、好きな場所の案内など、自由に決めてかまいません。名前・住所・連絡先などの個人情報や、他人が作った文章・画像は使わないようにしましょう。"
+    },
+    {
+      "type": "text",
+      "body": "一度に全部を作ろうとすると、どこが悪いのか分かりにくくなります。次の順番で、1つずつ動かしながら進めるのがおすすめです。\n1. 伝えたい内容を、見出しと短い文章で書き出す\n2. HTML で、意味に合った要素に分ける\n3. CSS で、色・余白・並べ方を整える\n4. 狭い画面での並べ方を足す\n5. JavaScript で、一覧や操作の動きを足す\n6. 確認の一覧で、全体を見直す"
+    },
+    {
+      "type": "code",
+      "code_lang": "html",
+      "code": "<header>\n  <h1>サイトの題名</h1>\n  <nav aria-label=\"目次\">\n    <ul>\n      <li><a href=\"#about\">紹介</a></li>\n      <li><a href=\"#works\">一覧</a></li>\n    </ul>\n  </nav>\n</header>\n<main>\n  <section id=\"about\">\n    <h2>紹介</h2>\n    <p>何のページかを、最初の1文で伝えます。</p>\n  </section>\n  <section id=\"works\">\n    <h2>一覧</h2>\n    <ul class=\"card-list\"></ul>\n  </section>\n</main>\n<footer>\n  <p>練習用のページです</p>\n</footer>\n"
+    },
+    {
+      "type": "text",
+      "body": "JavaScript は、w15 と同じようにデータ・状態・描画・操作に分けます。一覧の内容を配列にしておけば、項目を1つ足すだけでカードも1枚増えます。"
+    },
+    {
+      "type": "code",
+      "code_lang": "js",
+      "files": {
+        "index.html": "<!DOCTYPE html>\n<html lang=\"ja\">\n<head>\n  <meta charset=\"UTF-8\">\n  <title>星の図鑑</title>\n  <script src=\"script.js\" defer></script>\n</head>\n<body>\n  <h1>星の図鑑</h1>\n  <h2>一覧</h2>\n  <ul class=\"card-list\"></ul>\n</body>\n</html>\n"
+      },
+      "code": "const CARDS = [\n  { title: \"ベガ\", text: \"夏の星\" },\n  { title: \"シリウス\", text: \"冬の星\" }\n];\nconst cardList = document.querySelector(\".card-list\");\n\nfor (const data of CARDS) {\n  const card = document.createElement(\"li\");\n  card.classList.add(\"card\");\n  const title = document.createElement(\"h3\");\n  title.textContent = data.title;\n  card.appendChild(title);\n  cardList.appendChild(card);\n}\nconsole.log(cardList.children.length);\n",
+      "output": "2\n"
+    },
+    {
+      "type": "text",
+      "body": "仕上げに、次のことを自分の目と手で確かめます。「ブラウザーで見る」を押すと、本物のブラウザーで開けます。\n・ウィンドウの幅を狭くしても、文字がはみ出したり重なったりしないか\n・Tab キーだけで、リンク・ボタン・入力欄を順に選べるか。今どこを選んでいるか見えるか\n・文字と背景の明るさの差が十分あり、読みやすいか\n・空のまま送信したときに、何を直せばよいか分かるか\n\n自動の採点で確かめられるのは、書き方や動きの決まりごとです。「読みやすいか」「伝わるか」は機械では決められないので、できればほかの人にも見てもらいましょう。"
+    }
+  ],
+  "task": {
+    "prompt": "自分の好きなテーマで、1ページの紹介サイトを完成させてください。文章・色・飾りは自由です。採点で見つけられるように、id とクラスの名前は次のとおりにします。\n\n【HTML】\n1. <!DOCTYPE html>、lang、charset、viewport、空でない <title> を書き、見出しは <h1>（1つだけ）から段を飛ばさずに使う\n2. <header>・<main>・<footer> と、空でない aria-label 付きの <nav> を書く。<nav> にはページ内リンクを2つ以上入れ、<main> の中には <h2> 見出しのある <section> を2つ以上置く\n3. 画像を使うときは alt を書き、外のサーバーの URL は使わない\n\n【CSS】\n4. body に文字色（color）・背景色（background-color）・行間（line-height）を決める\n5. .card-list を Grid にし、広い画面では2列以上、0 より大きい gap を付ける。幅 480px の画面では1列（1fr）になるよう @media で切り替える\n6. リンクとボタンの :focus-visible に、見える輪郭（outline）を付ける\n\n【JavaScript】\n7. データの配列から、.card-list の中に class=\"card\" の要素を3つ以上作る。それぞれに空でない <h3> を入れる\n8. <button id=\"more-btn\" type=\"button\"> を押すたびに、#more-panel の表示を切り替える。最初は CSS の display: none; で隠し、aria-expanded を \"false\" / \"true\" に合わせる\n9. <form id=\"message-form\" novalidate> に、<label> 付きの入力欄 #message-input と送信ボタン、aria-live=\"polite\" を付けた #message-error を置く。#message-list は最初は空にする\n   ・空や空白だけの送信：#message-error にエラー文を出し、追加しない\n   ・それ以外：前後の空白を除いた文字を <li> で #message-list の末尾に足し（textContent を使う）、エラー文と入力欄を空にする",
+    "files": [
+      "index.html",
+      "style.css",
+      "script.js"
+    ],
+    "tests": [
+      {
+        "name": "ページの基本と見出し・画像が正しい",
+        "checks": [
+          {
+            "rule": "doctype"
+          },
+          {
+            "rule": "lang"
+          },
+          {
+            "rule": "charset"
+          },
+          {
+            "rule": "viewport"
+          },
+          {
+            "rule": "title"
+          },
+          {
+            "rule": "headings"
+          },
+          {
+            "rule": "images"
+          },
+          {
+            "rule": "no_external"
+          }
+        ]
+      },
+      {
+        "name": "ランドマークと目次がそろっている",
+        "checks": [
+          {
+            "rule": "landmarks"
+          },
+          {
+            "select": "nav[aria-label]:not([aria-label=\"\"])",
+            "min": 1,
+            "say": "<nav> に、空でない aria-label を付けます。"
+          },
+          {
+            "select": "nav a[href^=\"#\"]:not([href=\"#\"])",
+            "min": 2,
+            "has_text": true,
+            "say": "<nav> の中に、ページ内リンクを2つ以上書きます。"
+          },
+          {
+            "rule": "anchors"
+          },
+          {
+            "select": "main section h2",
+            "min": 2,
+            "has_text": true,
+            "say": "<main> の中に、<h2> のある <section> を2つ以上書きます。"
+          }
+        ]
+      },
+      {
+        "name": "入力欄とボタンに名前がある",
+        "checks": [
+          {
+            "rule": "labels"
+          },
+          {
+            "rule": "buttons"
+          },
+          {
+            "select": "#message-form button:not([type=\"button\"])",
+            "min": 1,
+            "say": "#message-form の中に送信ボタンを置きます。"
+          },
+          {
+            "select": "#message-error",
+            "count": 1,
+            "attr": {
+              "aria-live": "polite"
+            }
+          }
+        ]
+      },
+      {
+        "name": "文字の色・背景色・行間が決まっている",
+        "checks": [
+          {
+            "select": "body",
+            "style": {
+              "color": true,
+              "background-color": true,
+              "line-height": true
+            }
+          }
+        ]
+      },
+      {
+        "name": "カードの並びが画面の幅で変わる",
+        "checks": [
+          {
+            "select": ".card-list",
+            "at": {
+              "width": 1280
+            },
+            "style": {
+              "display": "grid",
+              "grid-template-columns": true
+            },
+            "style_not": {
+              "grid-template-columns": [
+                "none",
+                "1fr",
+                "repeat(1, 1fr)"
+              ]
+            },
+            "say": "広い画面の .card-list を、2列以上の Grid にします（例：repeat(3, 1fr)）。"
+          },
+          {
+            "select": ".card-list",
+            "at": {
+              "width": 1280
+            },
+            "style": {
+              "column-gap": true,
+              "row-gap": true
+            },
+            "style_not": {
+              "column-gap": "0",
+              "row-gap": "0"
+            },
+            "say": ".card-list に 0 より大きい gap を書きます。"
+          },
+          {
+            "select": ".card-list",
+            "at": {
+              "width": 480
+            },
+            "style": {
+              "display": "grid",
+              "grid-template-columns": [
+                "1fr",
+                "repeat(1, 1fr)",
+                "minmax(0, 1fr)"
+              ]
+            },
+            "say": "@media を使い、幅 480px の画面では .card-list を1列（1fr）にします。"
+          }
+        ]
+      },
+      {
+        "name": "キーボードで選んだ場所が分かる",
+        "checks": [
+          {
+            "select": "a",
+            "at": {
+              "states": [
+                "focus-visible"
+              ]
+            },
+            "style": {
+              "outline-style": true
+            },
+            "style_not": {
+              "outline-style": [
+                "none",
+                "hidden"
+              ],
+              "outline-width": "0"
+            },
+            "say": "a:focus-visible に見える outline を書きます。none や 0 で消しません。"
+          },
+          {
+            "select": "a",
+            "at": {
+              "states": [
+                "focus",
+                "focus-visible"
+              ]
+            },
+            "style_not": {
+              "outline-style": [
+                "none",
+                "hidden"
+              ],
+              "outline-width": "0"
+            },
+            "say": ":focus や :focus-visible で outline を消さないようにします。"
+          },
+          {
+            "select": "button",
+            "at": {
+              "states": [
+                "focus-visible"
+              ]
+            },
+            "style": {
+              "outline-style": true
+            },
+            "style_not": {
+              "outline-style": [
+                "none",
+                "hidden"
+              ],
+              "outline-width": "0"
+            },
+            "say": "button:focus-visible に見える outline を書きます。none や 0 で消しません。"
+          },
+          {
+            "select": "button",
+            "at": {
+              "states": [
+                "focus",
+                "focus-visible"
+              ]
+            },
+            "style_not": {
+              "outline-style": [
+                "none",
+                "hidden"
+              ],
+              "outline-width": "0"
+            },
+            "say": ":focus や :focus-visible で outline を消さないようにします。"
+          }
+        ]
+      },
+      {
+        "name": "カードが3枚以上並んでいる",
+        "checks": [
+          {
+            "select": ".card-list .card",
+            "min": 3
+          },
+          {
+            "select": ".card-list .card h3",
+            "min": 3,
+            "has_text": true,
+            "say": "それぞれの .card の中に、空でない <h3> を入れます。"
+          }
+        ]
+      },
+      {
+        "name": "ボタンで説明を開閉できる",
+        "steps": [
+          {
+            "check": [
+              {
+                "select": "#more-panel",
+                "style": {
+                  "display": "none"
+                }
+              },
+              {
+                "select": "button#more-btn",
+                "attr": {
+                  "aria-expanded": "false"
+                }
+              }
+            ]
+          },
+          {
+            "click": "#more-btn"
+          },
+          {
+            "check": [
+              {
+                "select": "#more-panel",
+                "style_not": {
+                  "display": "none"
+                },
+                "say": "#more-btn を押したら、#more-panel が見えるようにします（display を none 以外にする）。"
+              },
+              {
+                "select": "button#more-btn",
+                "attr": {
+                  "aria-expanded": "true"
+                }
+              }
+            ]
+          },
+          {
+            "click": "#more-btn"
+          }
+        ],
+        "checks": [
+          {
+            "select": "#more-panel",
+            "style": {
+              "display": "none"
+            }
+          },
+          {
+            "select": "button#more-btn",
+            "attr": {
+              "aria-expanded": "false"
+            }
+          }
+        ]
+      },
+      {
+        "name": "キーボードの Enter キーでも開ける",
+        "steps": [
+          {
+            "key": [
+              "#more-btn",
+              "Enter"
+            ]
+          }
+        ],
+        "checks": [
+          {
+            "select": "#more-panel",
+            "style_not": {
+              "display": "none"
+            },
+            "say": "#more-btn を押したら、#more-panel が見えるようにします（display を none 以外にする）。"
+          },
+          {
+            "select": "button#more-btn",
+            "attr": {
+              "aria-expanded": "true"
+            }
+          }
+        ]
+      },
+      {
+        "name": "空のひとことはエラーになり、追加されない",
+        "steps": [
+          {
+            "input": [
+              "#message-input",
+              "   "
+            ]
+          },
+          {
+            "submit": "#message-form"
+          }
+        ],
+        "checks": [
+          {
+            "select": "#message-error",
+            "has_text": true,
+            "say": "空や空白だけのときは、#message-error にエラー文を出します。"
+          },
+          {
+            "select": "#message-list li",
+            "count": 0,
+            "say": "空や空白だけのときは、#message-list に追加しません。"
+          }
+        ]
+      },
+      {
+        "name": "ひとことを安全に追加できる",
+        "steps": [
+          {
+            "submit": "#message-form"
+          },
+          {
+            "input": [
+              "#message-input",
+              "  <b>きれい</b>でした  "
+            ]
+          },
+          {
+            "submit": "#message-form"
+          }
+        ],
+        "checks": [
+          {
+            "select": "#message-list li",
+            "count": 1
+          },
+          {
+            "select": "#message-list li:last-child",
+            "text": "<b>きれい</b>でした",
+            "say": "入力された文字を、textContent でそのまま <li> に入れます。"
+          },
+          {
+            "select": "#message-list b",
+            "count": 0
+          },
+          {
+            "select": "#message-error",
+            "text": "",
+            "say": "正しく追加できたら、前のエラー文を消します。"
+          },
+          {
+            "select": "#message-input",
+            "value": ""
+          }
+        ]
+      }
+    ],
+    "wrong_solutions": [
+      {
+        "folder": "wrong_heading_skip",
+        "why": "カードの見出しを <h4> にしており、<h2> から段を飛ばしている",
+        "fails": [
+          "ページの基本と見出し・画像が正しい",
+          "カードが3枚以上並んでいる"
+        ]
+      },
+      {
+        "folder": "wrong_no_label",
+        "why": "入力欄の説明を <label> ではなく <p> で書いている",
+        "fails": [
+          "入力欄とボタンに名前がある"
+        ]
+      },
+      {
+        "folder": "wrong_not_responsive",
+        "why": "狭い画面用の @media を書いていない",
+        "fails": [
+          "カードの並びが画面の幅で変わる"
+        ]
+      },
+      {
+        "folder": "wrong_outline_none",
+        "why": "フォーカスの輪郭を outline: none; で消している",
+        "fails": [
+          "キーボードで選んだ場所が分かる"
+        ]
+      },
+      {
+        "folder": "wrong_no_aria",
+        "why": "説明は開閉するが、aria-expanded を更新していない",
+        "fails": [
+          "ボタンで説明を開閉できる",
+          "キーボードの Enter キーでも開ける"
+        ]
+      },
+      {
+        "folder": "wrong_inner_html",
+        "why": "入力された文字を innerHTML で入れている",
+        "fails": [
+          "ひとことを安全に追加できる"
+        ]
+      }
+    ]
+  },
+  "quiz": [
+    {
+      "id": "missing-file",
+      "type": "error_cause",
+      "question": "このページでは、script.js を作ってあるのにエラーになります。原因はどれですか。",
+      "code_lang": "html",
+      "files": {
+        "script.js": "const title = document.querySelector(\"h1\");\ntitle.textContent = \"夏の星の図鑑\";\n"
+      },
+      "code": "<!DOCTYPE html>\n<html lang=\"ja\">\n<head>\n  <meta charset=\"UTF-8\">\n  <title>星の図鑑</title>\n  <script src=\"scripts.js\" defer></script>\n</head>\n<body>\n  <h1>星の図鑑</h1>\n</body>\n</html>\n",
+      "expected_error": "MissingFile",
+      "expected_line": 6,
+      "choices": [
+        "src のファイル名が、実際の script.js と違っている",
+        "<script> を <head> の中に書いている",
+        "defer 属性に値が書かれていない"
+      ],
+      "answer": 0,
+      "verify_fix": "<!DOCTYPE html>\n<html lang=\"ja\">\n<head>\n  <meta charset=\"UTF-8\">\n  <title>星の図鑑</title>\n  <script src=\"script.js\" defer></script>\n</head>\n<body>\n  <h1>星の図鑑</h1>\n</body>\n</html>\n",
+      "check": {
+        "checks": [
+          {
+            "select": "h1",
+            "text": "夏の星の図鑑"
+          }
+        ]
+      },
+      "explanation": "ファイル名が1文字でも違うと読み込めません。scripts.js ではなく script.js と書きます。defer は名前だけを書けばよい属性です。"
+    },
+    {
+      "id": "cards-from-data",
+      "type": "predict_output",
+      "question": "このコードを実行すると、コンソールに何が出力されますか。",
+      "code_lang": "js",
+      "code": "const cards = [\n  { title: \"ベガ\", season: \"夏\" },\n  { title: \"リゲル\", season: \"冬\" },\n  { title: \"デネブ\", season: \"夏\" }\n];\nconst titles = cards\n  .filter((card) => card.season === \"夏\")\n  .map((card) => `★${card.title}`);\nfor (const title of titles) {\n  console.log(title);\n}\nconsole.log(cards.length);\n",
+      "answer": "★ベガ\n★デネブ\n3\n",
+      "explanation": "filter() で夏の2件を選び、map() で先頭に ★ を付けた新しい配列を作ります。元の配列 cards は変わらないので、長さは 3 のままです。"
+    },
+    {
+      "id": "narrow-screen",
+      "type": "choice",
+      "question": "この CSS で、幅 480px の画面では .card-list は何列になりますか。",
+      "code_lang": "css",
+      "files": {
+        "index.html": "<!DOCTYPE html>\n<html lang=\"ja\">\n<head>\n  <meta charset=\"UTF-8\">\n  <title>星の図鑑</title>\n  <link rel=\"stylesheet\" href=\"style.css\">\n</head>\n<body>\n  <ul class=\"card-list\"></ul>\n</body>\n</html>\n"
+      },
+      "code": "@media (max-width: 600px) {\n  .card-list {\n    grid-template-columns: 1fr;\n  }\n}\n\n.card-list {\n  display: grid;\n  grid-template-columns: repeat(3, 1fr);\n}\n",
+      "choices": [
+        "1列",
+        "3列",
+        "Grid にならない"
+      ],
+      "answer": 1,
+      "choice_checks": [
+        {
+          "select": ".card-list",
+          "at": {
+            "width": 480
+          },
+          "style": {
+            "grid-template-columns": "1fr"
+          }
+        },
+        {
+          "select": ".card-list",
+          "at": {
+            "width": 480
+          },
+          "style": {
+            "grid-template-columns": "repeat(3, 1fr)"
+          }
+        },
+        {
+          "select": ".card-list",
+          "at": {
+            "width": 480
+          },
+          "style": {
+            "display": false
+          }
+        }
+      ],
+      "explanation": "@media は詳細度を上げません。同じセレクターなら後に書いたルールが勝つので、3列のままです。@media を元のルールより後に書くと、1列になります。"
+    },
+    {
+      "id": "before-publish",
+      "type": "choice",
+      "question": "自動の採点にすべて合格しました。ほかの人に見せる前の確認として、一番よいのはどれですか。",
+      "code_lang": "html",
+      "choices": [
+        "幅を狭くした表示と、Tab キーだけでの操作を自分で試し、読みやすさも見直す",
+        "合格したので、自分で確かめることはもう何もない",
+        "広い画面で、マウスを使った操作だけを確かめる"
+      ],
+      "answer": 0,
+      "explanation": "採点で分かるのは決まりごとの部分だけです。文字の重なりや読みやすさ、キーボードでの使いやすさは、実際に使って確かめます。"
+    }
+  ]
+}

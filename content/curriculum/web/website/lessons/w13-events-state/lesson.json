@@ -47,15 +47,15 @@
       "files": {
         "index.html": "<!DOCTYPE html>\n<html lang=\"ja\">\n<head>\n  <meta charset=\"UTF-8\">\n  <title>星の図鑑</title>\n  <script src=\"script.js\" defer></script>\n</head>\n<body>\n  <button id=\"fav-btn\" type=\"button\" aria-pressed=\"false\">お気に入り</button>\n</body>\n</html>\n"
       },
-      "code": "let isLiked = false;\nconst button = document.querySelector(\"#fav-btn\");\n\nfunction render() {\n  if (isLiked) {\n    button.classList.add(\"is-active\");\n    button.textContent = \"お気に入り済み\";\n    button.setAttribute(\"aria-pressed\", \"true\");\n  } else {\n    button.classList.remove(\"is-active\");\n    button.textContent = \"お気に入り\";\n    button.setAttribute(\"aria-pressed\", \"false\");\n  }\n}\n\nfunction toggleLike() {\n  isLiked = !isLiked;\n  render();\n}\n\nrender();\nbutton.addEventListener(\"click\", toggleLike);\n"
+      "code": "let isLiked = false;\nconst button = document.querySelector(\"#fav-btn\");\n\nfunction render() {\n  if (isLiked) {\n    button.classList.add(\"is-active\");\n    button.setAttribute(\"aria-pressed\", \"true\");\n  } else {\n    button.classList.remove(\"is-active\");\n    button.setAttribute(\"aria-pressed\", \"false\");\n  }\n}\n\nfunction toggleLike() {\n  isLiked = !isLiked;\n  render();\n}\n\nrender();\nbutton.addEventListener(\"click\", toggleLike);\n"
     },
     {
       "type": "text",
-      "body": "isLiked = !isLiked; で true と false を反転させ、直後に render() を呼ぶことで、クラス・ボタンの文字・属性がいつもそろいます。最初に1回 render() を呼んでおくと、開いた直後の表示も状態と一致します。\n\nまた、クリックして操作する部品には <div> ではなく <button type=\"button\"> を使います。<button> は標準でキーボードの Tab キーで選ぶことができ、Enter キーや Space キーを押すだけで click イベントが起きます。<div> にクリック処理を書いても、キーボードだけでは押せません。"
+      "body": "isLiked = !isLiked; で true と false を反転させ、直後に render() を呼ぶことで、クラスと属性がいつもそろいます。最初に1回 render() を呼んでおくと、開いた直後の表示も状態と一致します。\n\nまた、クリックして操作する部品には <div> ではなく <button type=\"button\"> を使います。<button> は標準でキーボードの Tab キーで選ぶことができ、Enter キーや Space キーを押すだけで click イベントが起きます。<div> にクリック処理を書いても、キーボードだけでは押せません。"
     },
     {
       "type": "text",
-      "body": "見た目が変わるだけでなく、画面を読み上げるソフト（スクリーンリーダー）にも今の状態を伝えるため、ARIA（アリア）属性を合わせて更新します。\n\n・aria-pressed：お気に入りボタンなどのオン（\"true\"）・オフ（\"false\"）を伝える属性です。\n・aria-expanded：詳しい説明やメニューの開閉ボタンで、開いている（\"true\"）か閉じている（\"false\"）かを伝える属性です。\n\n属性の値は文字列なので、setAttribute(\"aria-expanded\", \"true\") や setAttribute(\"aria-expanded\", \"false\") のように状態に合わせて更新します。"
+      "body": "見た目が変わるだけでなく、画面を読み上げるソフト（スクリーンリーダー）にも今の状態を伝えるため、ARIA（アリア）属性を合わせて更新します。\n\n・aria-pressed：お気に入りボタンなどのオン（\"true\"）・オフ（\"false\"）を伝える属性です。\n・aria-expanded：詳しい説明やメニューの開閉ボタンで、開いている（\"true\"）か閉じている（\"false\"）かを伝える属性です。\n\n属性の値は文字列なので、setAttribute(\"aria-expanded\", \"true\") や setAttribute(\"aria-expanded\", \"false\") のように状態に合わせて更新します。\n\naria-pressed を使うボタンは、文字を変えずに「お気に入り」のままにします。文字まで「お気に入り済み」に変えると、「お気に入り済み、オン」のように状態が二重に伝わって分かりにくくなるためです。"
     }
   ],
   "task": {
