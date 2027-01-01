@@ -1,0 +1,18 @@
+body {
+  background-color: #f5f5f5;
+  color: #1f2937;
+}
+
+h1 {
+  color: navy;
+}
+
+.featured {
+  background-color: navy;
+  color: white;
+}
+
+.star-card {
+  background-color: white;
+  color: #1f2937;
+}

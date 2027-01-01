@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <title>星の図鑑 - 感想フォーム</title>
+</head>
+<body>
+  <header>
+    <h1>星の図鑑</h1>
+  </header>
+  <main>
+    <section>
+      <h2>感想・問い合わせ</h2>
+      <p>星の図鑑を読んだ感想や、知りたい星を教えてください。</p>
+      <form>
+        <div>
+          <label for="user-name">お名前</label>
+          <input id="user-name" type="text" name="user_name" required>
+        </div>
+        <div>
+          <label for="user-email">メールアドレス</label>
+          <input id="user-email" type="email" name="user_email">
+        </div>
+        <div>
+          <label for="comment">感想・知りたい星</label>
+          <textarea id="comment" name="comment" rows="4" required></textarea>
+        </div>
+        <button type="button">送信する</button>
+      </form>
+    </section>
+  </main>
+  <footer>
+    <p>星の図鑑プロジェクト</p>
+  </footer>
+</body>
+</html>

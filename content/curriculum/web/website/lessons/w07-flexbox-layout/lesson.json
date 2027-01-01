@@ -1,0 +1,320 @@
+{
+  "id": "w07-flexbox-layout",
+  "title": "Flexbox でナビゲーションと横並びを作る",
+  "concepts": [
+    "display: flex",
+    "主軸と交差軸",
+    "flex-direction",
+    "justify-content と align-items",
+    "gap と flex-wrap",
+    "見た目と HTML の順番"
+  ],
+  "review": {
+    "status": "unreviewed"
+  },
+  "sections": [
+    {
+      "type": "text",
+      "body": "見出しやリストの項目は、何もしなければ上から下へ縦に並びます。ヘッダーの題名とナビゲーションのように、要素を横に並べたり、すき間や位置をきれいにそろえたりするときに使うのが Flexbox（フレックスボックス）です。\n\n親要素に display: flex; を書くと、その親要素はフレックスコンテナーになり、すぐ中の子要素はフレックスアイテムとして並ぶようになります。"
+    },
+    {
+      "type": "code",
+      "code_lang": "css",
+      "code": ".site-header {\n  display: flex;\n  justify-content: space-between;\n  align-items: center;\n  gap: 1rem;\n}\n"
+    },
+    {
+      "type": "text",
+      "body": "Flexbox には、アイテムが並ぶ向きの「主軸（しゅじく）」と、それに直角な「交差軸（こうさじく）」があります。主軸の向きを決めるプロパティが flex-direction です。\n\n・flex-direction: row;（既定値）：主軸が横向き（左から右）、交差軸が縦向きになります。\n・flex-direction: column;：主軸が縦向き（上から下）、交差軸が横向きになります。\n\nそろえ方を決める2つのプロパティは、それぞれ担当する軸が決まっています。\n・justify-content：主軸に沿ってそろえます。flex-start（先頭）、center（中央）、flex-end（末尾）、space-between（両端に寄せ、間を均等に空ける）などを指定します。\n・align-items：交差軸に沿ってそろえます。既定値は stretch（引き伸ばす）で、center にすると交差軸の中央にそろいます。"
+    },
+    {
+      "type": "code",
+      "code_lang": "css",
+      "code": ".nav-list {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 1rem;\n  list-style: none;\n  margin: 0;\n  padding: 0;\n}\n"
+    },
+    {
+      "type": "text",
+      "body": "項目どうしのすき間には gap を使います。margin を1つずつ付けるのと違い、両端には余計なすき間が入らず、間のすき間だけをそろえられます。\n\nまた、flex-wrap の既定値は nowrap（折り返さない）なので、画面が狭くなると1行に押し込められてはみ出すことがあります。flex-wrap: wrap; を書くと、入りきらない項目が次の行へ折り返されます。\n\nなお、ナビゲーションに <ul> を使うときは、list-style: none; で先頭の丸印を消すとすっきりします。"
+    },
+    {
+      "type": "code",
+      "code_lang": "css",
+      "code": ".nav-list {\n  display: flex\n  gap: 1rem;\n}\n",
+      "error": "CssMissingSemicolon",
+      "error_line": 2
+    },
+    {
+      "type": "text",
+      "body": "CSS の宣言の終わりに ; を忘れると、次の行まで1つの値だと見なされ、期待どおりに効きません。\n\n最後に大切な注意点です。Flexbox には row-reverse や order など、見た目の順番だけを変える書き方もあります。しかし、CSS で見た目の順番を変えても、HTML の順番は変わりません。キーボードの Tab キーで移動する順番や読み上げソフトの順番は HTML のままなので、見た目の順番とずれると操作しにくくなります。特別な理由がないかぎり、並べる順番は HTML の側でそろえましょう。"
+    }
+  ],
+  "task": {
+    "prompt": "星の図鑑のヘッダーとナビゲーションを、Flexbox で横並びに整えてください。index.html のクラス名を確認しながら、style.css を編集します。\n\n1. .site-header に display: flex; を書き、横向き（既定の row）のフレックスコンテナーにする\n2. .site-header に justify-content: space-between; と align-items: center; を書き、見出しとナビゲーションを左右の両端・上下の中央にそろえる\n3. .site-header に flex-wrap: wrap; と 0 より大きい gap（例：gap: 1rem;）を書く\n4. .nav-list に display: flex; を書き、リンクを横並び（既定の row）にする\n5. .nav-list に flex-wrap: wrap; と 0 より大きい gap（例：gap: 1rem;）を書く\n\n「採点」の前に「実行」を押すと書き方の誤りを調べられます。「ブラウザーで見る」を押すと、画面の幅を変えたときの折り返しも確かめられます。",
+    "files": [
+      "index.html",
+      "style.css"
+    ],
+    "tests": [
+      {
+        "name": "ページの構造とリンクが正しい",
+        "checks": [
+          {
+            "rule": "doctype"
+          },
+          {
+            "rule": "headings"
+          },
+          {
+            "rule": "landmarks"
+          },
+          {
+            "rule": "anchors"
+          },
+          {
+            "select": "header.site-header",
+            "count": 1
+          },
+          {
+            "select": "ul.nav-list",
+            "count": 1
+          }
+        ]
+      },
+      {
+        "name": "ヘッダーを Flexbox で左右にそろえている",
+        "checks": [
+          {
+            "select": ".site-header",
+            "style": {
+              "display": "flex"
+            },
+            "style_not": {
+              "flex-direction": [
+                "column",
+                "column-reverse",
+                "row-reverse"
+              ]
+            },
+            "say": ".site-header に display: flex; を書き、横向き（既定の row）にします。"
+          },
+          {
+            "select": ".site-header",
+            "style": {
+              "justify-content": "space-between"
+            },
+            "say": ".site-header に justify-content: space-between; を書いて左右の両端にそろえます。"
+          },
+          {
+            "select": ".site-header",
+            "style": {
+              "align-items": "center"
+            },
+            "say": ".site-header に align-items: center; を書いて上下の中央にそろえます。"
+          }
+        ]
+      },
+      {
+        "name": "ヘッダーにすき間と折り返しがある",
+        "checks": [
+          {
+            "select": ".site-header",
+            "style": {
+              "flex-wrap": "wrap"
+            },
+            "say": ".site-header に flex-wrap: wrap; を書いて、狭いときに折り返すようにします。"
+          },
+          {
+            "select": ".site-header",
+            "style": {
+              "column-gap": true,
+              "row-gap": true
+            },
+            "style_not": {
+              "column-gap": "0",
+              "row-gap": "0"
+            },
+            "say": ".site-header に 0 より大きい gap を書いてすき間をあけます。"
+          }
+        ]
+      },
+      {
+        "name": "ナビゲーションの一覧を横並びにしている",
+        "checks": [
+          {
+            "select": ".nav-list",
+            "style": {
+              "display": "flex"
+            },
+            "style_not": {
+              "flex-direction": [
+                "column",
+                "column-reverse",
+                "row-reverse"
+              ]
+            },
+            "say": ".nav-list に display: flex; を書き、横並び（既定の row）にします。"
+          }
+        ]
+      },
+      {
+        "name": "ナビゲーションにすき間と折り返しがある",
+        "checks": [
+          {
+            "select": ".nav-list",
+            "style": {
+              "flex-wrap": "wrap"
+            },
+            "say": ".nav-list に flex-wrap: wrap; を書いて、狭いときに折り返すようにします。"
+          },
+          {
+            "select": ".nav-list",
+            "style": {
+              "column-gap": true,
+              "row-gap": true
+            },
+            "style_not": {
+              "column-gap": "0",
+              "row-gap": "0"
+            },
+            "say": ".nav-list に 0 より大きい gap を書いて項目どうしのすき間をあけます。"
+          }
+        ]
+      }
+    ],
+    "wrong_solutions": [
+      {
+        "folder": "wrong_no_flex",
+        "why": ".site-header に display: flex; を書き忘れている",
+        "fails": [
+          "ヘッダーを Flexbox で左右にそろえている"
+        ]
+      },
+      {
+        "folder": "wrong_no_wrap",
+        "why": "flex-wrap: wrap; を書き忘れている",
+        "fails": [
+          "ヘッダーにすき間と折り返しがある",
+          "ナビゲーションにすき間と折り返しがある"
+        ]
+      },
+      {
+        "folder": "wrong_column_nav",
+        "why": ".nav-list に flex-direction: column; を書いて縦並びになっている",
+        "fails": [
+          "ナビゲーションの一覧を横並びにしている"
+        ]
+      },
+      {
+        "folder": "wrong_zero_gap",
+        "why": ".nav-list の gap を 0 にしてすき間がない",
+        "fails": [
+          "ナビゲーションにすき間と折り返しがある"
+        ]
+      }
+    ]
+  },
+  "quiz": [
+    {
+      "id": "flex-wrap-blank",
+      "type": "fill_blank",
+      "question": "画面の幅が狭いときに、横並びの項目を次の行へ折り返すには、空欄に何を入れますか。",
+      "code_lang": "css",
+      "files": {
+        "index.html": "<!DOCTYPE html><html lang=\"ja\"><head><meta charset=\"UTF-8\"><link rel=\"stylesheet\" href=\"style.css\"></head><body><ul class=\"nav-list\"><li>夏の星</li><li>冬の星</li></ul></body></html>"
+      },
+      "code": ".nav-list {\n  display: flex;\n  ___: wrap;\n  gap: 1rem;\n}\n",
+      "choices": [
+        "flex-wrap",
+        "flex-direction",
+        "justify-content"
+      ],
+      "answer": 0,
+      "check": {
+        "checks": [
+          {
+            "select": ".nav-list",
+            "style": {
+              "display": "flex",
+              "flex-wrap": "wrap"
+            }
+          }
+        ]
+      },
+      "explanation": "入りきらない項目を次の行へ折り返すプロパティは flex-wrap です。既定値の nowrap のままだと1行に押し込められ、画面からはみ出すことがあります。"
+    },
+    {
+      "id": "justify-space-between",
+      "type": "fill_blank",
+      "question": "横並びの見出しとナビゲーションを左右の両端にそろえるには、空欄に何を入れますか。",
+      "code_lang": "css",
+      "files": {
+        "index.html": "<!DOCTYPE html><html lang=\"ja\"><head><meta charset=\"UTF-8\"><link rel=\"stylesheet\" href=\"style.css\"></head><body><header class=\"site-header\"><h1>星の図鑑</h1><nav>案内</nav></header></body></html>"
+      },
+      "code": ".site-header {\n  display: flex;\n  ___: space-between;\n  align-items: center;\n}\n",
+      "choices": [
+        "justify-content",
+        "align-items",
+        "flex-direction"
+      ],
+      "answer": 0,
+      "check": {
+        "checks": [
+          {
+            "select": ".site-header",
+            "style": {
+              "display": "flex",
+              "justify-content": "space-between",
+              "align-items": "center"
+            }
+          }
+        ]
+      },
+      "explanation": "主軸（横向き）に沿って両端にそろえるには justify-content: space-between; を使います。align-items は交差軸（縦向き）のそろえ方です。"
+    },
+    {
+      "id": "missing-semicolon",
+      "type": "error_cause",
+      "question": "このコードでエラーになる原因はどれですか。",
+      "code_lang": "css",
+      "files": {
+        "index.html": "<!DOCTYPE html><html lang=\"ja\"><head><meta charset=\"UTF-8\"><link rel=\"stylesheet\" href=\"style.css\"></head><body><ul class=\"nav-list\"><li>夏の星</li></ul></body></html>"
+      },
+      "code": ".nav-list {\n  display: flex\n  gap: 1rem;\n}\n",
+      "expected_error": "CssMissingSemicolon",
+      "expected_line": 2,
+      "choices": [
+        "2行目の display: flex の終わりに ; がない",
+        "display: flex の後に gap は書けない",
+        "gap には rem の単位が使えない"
+      ],
+      "answer": 0,
+      "verify_fix": ".nav-list {\n  display: flex;\n  gap: 1rem;\n}\n",
+      "check": {
+        "checks": [
+          {
+            "select": ".nav-list",
+            "style": {
+              "display": "flex",
+              "row-gap": "1rem",
+              "column-gap": "1rem"
+            }
+          }
+        ]
+      },
+      "explanation": "CSS の宣言と宣言の間は ; で区切ります。display: flex; と書くと次の gap: 1rem; も正しく読まれます。"
+    },
+    {
+      "id": "column-main-axis",
+      "type": "choice",
+      "question": "flex-direction: column; を指定したフレックスコンテナーでは、justify-content はどの向きに項目をそろえますか。",
+      "code_lang": "css",
+      "code": ".panel {\n  display: flex;\n  flex-direction: column;\n  justify-content: center;\n}\n",
+      "choices": [
+        "縦向き（主軸の向き）",
+        "横向き（交差軸の向き）",
+        "flex-direction を変えても、つねに横向き"
+      ],
+      "answer": 0,
+      "explanation": "justify-content はつねに主軸に沿って項目をそろえます。flex-direction: column; にすると主軸が縦向きに変わるため、justify-content も縦向きに働きます。"
+    }
+  ]
+}

@@ -9,7 +9,38 @@
       "id": "u01-html-structure",
       "title": "HTML：意味に合った構造を作る",
       "lessons": [
-        "w01-html-basics"
+        "w01-html-basics",
+        "w02-links-lists-media",
+        "w03-semantic-landmarks",
+        "w04-forms-accessibility"
+      ]
+    },
+    {
+      "id": "u02-css-styling",
+      "title": "CSS：見やすく整える",
+      "lessons": [
+        "w05-css-selectors-cascade",
+        "w06-box-model-typography",
+        "w07-flexbox-layout",
+        "w08-grid-responsive"
+      ]
+    },
+    {
+      "id": "u03-js-basics",
+      "title": "JavaScript：データを計算する",
+      "lessons": [
+        "w09-js-values-variables",
+        "w10-js-control-functions",
+        "w11-js-arrays-objects"
+      ]
+    },
+    {
+      "id": "u04-dom-events",
+      "title": "ページを動かす：DOM とイベント",
+      "lessons": [
+        "w12-dom-read-update",
+        "w13-events-state",
+        "w14-form-validation-ui"
       ]
     }
   ]

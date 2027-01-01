@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>星の図鑑</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="script.js" defer></script>
+</head>
+<body>
+  <header>
+    <h1>星の図鑑</h1>
+  </header>
+  <main>
+    <section class="card">
+      <h2>見つけた星を追加する</h2>
+      <form id="star-form" novalidate>
+        <label for="star-name">星の名前</label>
+        <input id="star-name" name="star-name" type="text">
+        <button type="submit">追加する</button>
+        <!-- ここに id="form-error" class="error" aria-live="polite" の <p> を書く -->
+      </form>
+    </section>
+    <section class="card">
+      <h2>記録した星</h2>
+      <ul id="star-list">
+        <li>ベガ</li>
+        <li>シリウス</li>
+      </ul>
+    </section>
+  </main>
+  <footer>
+    <p>星の図鑑</p>
+  </footer>
+</body>
+</html>

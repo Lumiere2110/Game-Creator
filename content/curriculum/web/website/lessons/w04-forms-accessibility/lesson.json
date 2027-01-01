@@ -1,0 +1,296 @@
+{
+  "id": "w04-forms-accessibility",
+  "title": "フォームとアクセシブルな入力欄",
+  "concepts": [
+    "form 要素",
+    "label と for・id の結び付け",
+    "input と type・name・required",
+    "textarea",
+    "button の type",
+    "キーボード操作とフォーカス"
+  ],
+  "review": {
+    "status": "unreviewed"
+  },
+  "sections": [
+    {
+      "type": "text",
+      "body": "感想を送ったり、問い合わせをしたりするときに使う入力欄やボタンのまとまりを、フォームといいます。HTML では <form> 要素の中に、入力欄とボタンをまとめて書きます。\n\nこのレッスンでは、誰にとっても使いやすい（アクセシブルな）フォームの作り方を学びます。このコースでは外のサーバーへ送信はせず、後ろの単元で JavaScript と組み合わせて動かします。"
+    },
+    {
+      "type": "text",
+      "body": "1行の入力欄は <input> 要素で作ります。<input> は中身を持たない要素なので、終了タグ </input> は書きません。主な属性は次のとおりです。\n・type：入力の種類。1行の文字なら type=\"text\"、メールアドレスなら type=\"email\"（省略すると text になりますが、意図が分かるように書きます）\n・name：データの名前。送信や JavaScript で値を受け取るときに、どの欄の値かを見分けるために使います\n・required：必ず入力してほしい欄に付けます。属性の名前だけを書きます\n\n入力欄には必ず <label> を付け、<label> の for 属性と、入力欄の id 属性を同じ名前にして結び付けます。結び付けると、画面を読み上げるソフトが欄の名前を正しく伝えられ、ラベルの文字をクリックしただけで入力欄にフォーカス（入力できる状態）が移ります。"
+    },
+    {
+      "type": "code",
+      "code_lang": "html",
+      "code": "<form>\n  <div>\n    <label for=\"star-name\">星の名前</label>\n    <input id=\"star-name\" type=\"text\" name=\"star_name\" placeholder=\"例：ベガ\" required>\n  </div>\n  <div>\n    <label for=\"user-email\">メールアドレス</label>\n    <input id=\"user-email\" type=\"email\" name=\"email\">\n  </div>\n</form>\n"
+    },
+    {
+      "type": "text",
+      "body": "上の例の placeholder は、入力欄の中に薄く出る記入例です。ただし、placeholder は <label> の代わりにはなりません。\n\n文字を入力し始めると消えてしまい、何の欄だったか見返せなくなります。文字が薄くて読みにくいこともあり、読み上げソフトにも欄の名前として正しく伝わらないことがあります。何の欄かは必ず <label> で書き、placeholder は記入例の補助としてだけ使います。"
+    },
+    {
+      "type": "text",
+      "body": "感想のような複数行の文章には、<textarea> 要素を使います。<input> とは違い、<textarea> には終了タグ </textarea> が必要です。表示する行数の目安を rows 属性で指定することもできます。\n\n</textarea> を書き忘れると、後ろに書いたボタンまで入力欄の文章だと見なされてエラーになります。"
+    },
+    {
+      "type": "code",
+      "code_lang": "html",
+      "code": "<label for=\"comment\">感想</label>\n<textarea id=\"comment\" name=\"comment\" required>\n<button type=\"submit\">送信する</button>\n",
+      "error": "HtmlUnclosedTag",
+      "error_line": 2
+    },
+    {
+      "type": "text",
+      "body": "フォームのボタンは <button> 要素で作り、中に何をするボタンか分かる文字を入れます。<form> の中では、type 属性を省いた <button> は自動的に type=\"submit\"（フォームを送信するボタン）として動きます。\n\n送信以外の操作に使うボタンには、必ず type=\"button\" を書きます。送信ボタンにも type=\"submit\" を書いておくと、役割がはっきりして誤解を防げます。"
+    },
+    {
+      "type": "code",
+      "code_lang": "html",
+      "code": "<form>\n  <div>\n    <label for=\"comment\">感想</label>\n    <textarea id=\"comment\" name=\"comment\" rows=\"4\" required></textarea>\n  </div>\n  <button type=\"submit\">送信する</button>\n  <button type=\"button\">入力例を見る</button>\n</form>\n"
+    },
+    {
+      "type": "text",
+      "body": "キーボードの Tab キーを押すと、リンク・入力欄・ボタンなどの操作できる要素へ、HTML に書いた上から順にフォーカスが移ります（Shift + Tab で前に戻ります）。\n\nそのため、HTML は入力する自然な順番で書きます。ボタンに <div> ではなく <button> を使うと、マウスを使わなくても Tab キーで選び、Enter や Space キーで押せます。正しい要素を選ぶことが、アクセシブルなページの基本です。"
+    }
+  ],
+  "task": {
+    "prompt": "星の図鑑のページに、感想・問い合わせフォームを追加してください。index.html の <main> の中に <form> を書き、次の部品を入れます。ラベルの文字や、id・name の名前は自由に決めてかまいません。\n\n1. <form> の中に、次の3つの入力欄を作る\n   ・名前用の1行入力欄：<input> に type=\"text\"・id・name・required を付ける\n   ・メールアドレス用の入力欄：<input> に type=\"email\"・id・name を付ける\n   ・感想用の複数行入力欄：<textarea> に id・name・required を付ける\n2. すべての入力欄に対応する <label> を書き、<label> の for 属性と入力欄の id 属性を同じ値にして結び付ける（ラベルの文字は空にしない）\n3. 送信ボタンとして、<form> の中に文字の入った <button type=\"submit\"> を1つ書く\n\n「採点」の前に「実行」を押すと、書き方の誤りを調べられます。「ブラウザーで見る」を押すと、ラベルをクリックして入力欄にフォーカスが移るかや、Tab キーでの移動順を確かめられます。",
+    "files": [
+      "index.html"
+    ],
+    "tests": [
+      {
+        "name": "フォームがある",
+        "checks": [
+          {
+            "select": "main form",
+            "min": 1,
+            "say": "<main> の中に <form> を書きます。"
+          }
+        ]
+      },
+      {
+        "name": "名前とメールアドレスの input がある",
+        "checks": [
+          {
+            "select": "form input[type=\"text\" i][id][name][required]:not([id=\"\"]):not([name=\"\"])",
+            "min": 1,
+            "say": "<form> の中に、type=\"text\"・id・name・required を付けた <input> を書きます（id と name は空にしない）。"
+          },
+          {
+            "select": "form input[type=\"email\" i][id][name]:not([id=\"\"]):not([name=\"\"])",
+            "min": 1,
+            "say": "<form> の中に、type=\"email\"・id・name を付けた <input> を書きます（id と name は空にしない）。"
+          }
+        ]
+      },
+      {
+        "name": "感想を書く textarea がある",
+        "checks": [
+          {
+            "select": "form textarea[id][name][required]:not([id=\"\"]):not([name=\"\"])",
+            "min": 1,
+            "say": "<form> の中に、id・name・required を付けた <textarea> を書きます（id と name は空にしない）。"
+          }
+        ]
+      },
+      {
+        "name": "すべての入力欄が label と for・id で結び付いている",
+        "checks": [
+          {
+            "rule": "labels"
+          },
+          {
+            "select": "form label[for]:not([for=\"\"])",
+            "min": 3,
+            "has_text": true,
+            "say": "3つの入力欄それぞれに、文字の入った <label for=\"...\"> を付けて結び付けます。"
+          }
+        ]
+      },
+      {
+        "name": "送信ボタンがある",
+        "checks": [
+          {
+            "select": "form button[type=\"submit\" i]",
+            "count": 1,
+            "has_text": true,
+            "say": "<form> の中に、文字の入った <button type=\"submit\"> を1つ書きます。"
+          },
+          {
+            "rule": "buttons"
+          }
+        ]
+      },
+      {
+        "name": "ページの基本構造を保っている",
+        "checks": [
+          {
+            "rule": "doctype"
+          },
+          {
+            "rule": "lang"
+          },
+          {
+            "rule": "charset"
+          },
+          {
+            "rule": "title"
+          },
+          {
+            "rule": "headings"
+          },
+          {
+            "rule": "landmarks"
+          },
+          {
+            "rule": "no_external"
+          }
+        ]
+      }
+    ],
+    "wrong_solutions": [
+      {
+        "folder": "wrong_placeholder_only",
+        "why": "label を書かず、placeholder だけで入力欄の説明を済ませている",
+        "fails": [
+          "すべての入力欄が label と for・id で結び付いている"
+        ]
+      },
+      {
+        "folder": "wrong_for_mismatch",
+        "why": "label の for と input の id の名前が食い違っている",
+        "fails": [
+          "すべての入力欄が label と for・id で結び付いている"
+        ]
+      },
+      {
+        "folder": "wrong_no_required",
+        "why": "必須の入力欄に required 属性を書き忘れている",
+        "fails": [
+          "名前とメールアドレスの input がある",
+          "感想を書く textarea がある"
+        ]
+      },
+      {
+        "folder": "wrong_button_type",
+        "why": "送信ボタンに type=\"button\" を付けてしまい、送信ボタンになっていない",
+        "fails": [
+          "送信ボタンがある"
+        ]
+      }
+    ]
+  },
+  "quiz": [
+    {
+      "id": "label-for-id",
+      "type": "fill_blank",
+      "question": "「星の名前」のラベルをクリックしたとき、下の入力欄にフォーカスが移るようにするには、空欄に何を入れますか。",
+      "code_lang": "html",
+      "code": "<form>\n  <label ___=\"star-name\">星の名前</label>\n  <input id=\"star-name\" type=\"text\" name=\"star_name\">\n</form>\n",
+      "choices": [
+        "for",
+        "name",
+        "id"
+      ],
+      "answer": 0,
+      "check": {
+        "steps": [
+          {
+            "click": "label"
+          }
+        ],
+        "checks": [
+          {
+            "rule": "labels"
+          },
+          {
+            "select": "#star-name",
+            "focused": true
+          }
+        ]
+      },
+      "explanation": "<label> の for 属性と、入力欄の id 属性に同じ名前を書くと結び付きます。結び付いたラベルをクリックすると、対応する入力欄にフォーカスが移ります。"
+    },
+    {
+      "id": "button-type-submit",
+      "type": "choice",
+      "question": "この <form> の中で、押してもフォームが送信されないボタンはどれですか。",
+      "code_lang": "html",
+      "code": "<form>\n  <label for=\"star\">星の名前</label>\n  <input id=\"star\" type=\"text\" name=\"star\">\n  <button id=\"btn-a\">下書き保存</button>\n  <button id=\"btn-b\" type=\"button\">入力例を見る</button>\n  <button id=\"btn-c\" type=\"submit\">送信する</button>\n</form>\n",
+      "choices": [
+        "id=\"btn-a\" のボタン（type を書いていない）",
+        "id=\"btn-b\" のボタン（type=\"button\"）",
+        "id=\"btn-c\" のボタン（type=\"submit\"）"
+      ],
+      "answer": 1,
+      "choice_checks": [
+        {
+          "steps": [
+            {
+              "click": "#btn-a"
+            }
+          ]
+        },
+        {
+          "steps": [
+            {
+              "click": "#btn-b"
+            }
+          ]
+        },
+        {
+          "steps": [
+            {
+              "click": "#btn-c"
+            }
+          ]
+        }
+      ],
+      "explanation": "<form> の中では、type を書かない <button> も自動的に type=\"submit\"（送信ボタン）として動きます。送信以外の操作に使うボタンには、必ず type=\"button\" を書きます。"
+    },
+    {
+      "id": "input-void-tag",
+      "type": "error_cause",
+      "question": "このコードでエラーになる原因はどれですか。",
+      "code_lang": "html",
+      "code": "<form>\n  <label for=\"star\">星の名前</label>\n  <input id=\"star\" type=\"text\" name=\"star\"></input>\n  <button type=\"submit\">送信する</button>\n</form>\n",
+      "expected_error": "HtmlMismatchedTag",
+      "expected_line": 3,
+      "choices": [
+        "<input> は中身を持たない要素なので、</input> を書いてはいけない",
+        "<input> に required 属性が書かれていない",
+        "<form> の中に <button> を入れている"
+      ],
+      "answer": 0,
+      "verify_fix": "<form>\n  <label for=\"star\">星の名前</label>\n  <input id=\"star\" type=\"text\" name=\"star\">\n  <button type=\"submit\">送信する</button>\n</form>\n",
+      "check": {
+        "checks": [
+          {
+            "rule": "labels"
+          },
+          {
+            "select": "form input[type=\"text\"]",
+            "count": 1
+          }
+        ]
+      },
+      "explanation": "<input> は中身を持たない要素なので、終了タグ </input> は書きません。終了タグが必要なのは、複数行の <textarea></textarea> のほうです。"
+    },
+    {
+      "id": "placeholder-vs-label",
+      "type": "choice",
+      "question": "入力欄に <label> を書かず、placeholder 属性だけで何の欄かを示すことには、どんな問題がありますか。",
+      "code_lang": "html",
+      "choices": [
+        "文字を入力し始めると消えてしまい、読み上げソフトにも欄の名前として正しく伝わらないことがある",
+        "placeholder を付けると、キーボードから文字を入力できなくなる",
+        "placeholder の文字が、そのまま入力された値として送信される"
+      ],
+      "answer": 0,
+      "explanation": "placeholder は入力欄の中に薄く出る記入例で、文字を打つと消えてしまいます。また、placeholder の文字が値として送信されるわけでもありません。何の欄かは必ず <label> で示します。"
+    }
+  ]
+}

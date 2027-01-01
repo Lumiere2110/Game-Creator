@@ -1,0 +1,445 @@
+{
+  "id": "w14-form-validation-ui",
+  "title": "フォーム検証と要素の動的追加",
+  "concepts": [
+    "submit イベントと preventDefault",
+    "入力値の取り出しと trim",
+    "aria-live によるエラー通知",
+    "createElement と appendChild",
+    "安全な要素追加と textContent"
+  ],
+  "review": {
+    "status": "unreviewed"
+  },
+  "sections": [
+    {
+      "type": "text",
+      "body": "フォームの送信ボタン（<button type=\"submit\">）を押したり、入力欄の中で Enter キーを押したりすると、<form> 要素で submit イベントが起きます。\n\n何もしないと、ブラウザーはフォームの内容を送ってページを読み込み直します。JavaScript で画面を書き換えるページでは、読み込み直しが起きると変更が消えてしまうため、submit のリスナーの最初で event.preventDefault() を呼んで標準の送信を止めます。\n\nまた、<input> に required 属性があると、JavaScript の submit リスナーが動く前にブラウザー独自の吹き出しで止まります。JavaScript 側で入力を確かめて自分のエラー欄に表示したいときは、<form novalidate> を付けて標準の検証を止め、JavaScript で判定します。"
+    },
+    {
+      "type": "code",
+      "code_lang": "js",
+      "files": {
+        "index.html": "<!DOCTYPE html>\n<html lang=\"ja\">\n<head>\n  <meta charset=\"UTF-8\">\n  <title>星の図鑑</title>\n  <script src=\"script.js\" defer></script>\n</head>\n<body>\n  <form id=\"star-form\" novalidate>\n    <label for=\"star-name\">星の名前</label>\n    <input id=\"star-name\" type=\"text\">\n    <button type=\"submit\">追加する</button>\n  </form>\n</body>\n</html>\n"
+      },
+      "code": "const form = document.querySelector(\"#star-form\");\nconst input = document.querySelector(\"#star-name\");\n\nform.addEventListener(\"submit\", (event) => {\n  event.preventDefault();\n  const name = input.value.trim();\n  console.log(name);\n});\n"
+    },
+    {
+      "type": "text",
+      "body": "入力欄に入っている文字は input.value で読み取れます。文字列の trim() は、前後にある空白を取り除いた新しい文字列を返します。空白だけを入力したときも trim() すると空文字 \"\" になるため、空の入力として正しく見つけられます。\n\nエラー文を表示する要素には aria-live=\"polite\" を付けます。aria-live=\"polite\" があると、JavaScript で文字を書き換えたときに、画面を読み上げるソフトが今の読み上げの区切りで新しいエラー文を知らせてくれます。入力が正しかったときは、前のエラー文が残らないように textContent = \"\" で消しておきます。"
+    },
+    {
+      "type": "code",
+      "code_lang": "html",
+      "code": "<form id=\"star-form\" novalidate>\n  <label for=\"star-name\">星の名前</label>\n  <input id=\"star-name\" name=\"star-name\" type=\"text\">\n  <button type=\"submit\">追加する</button>\n  <p id=\"form-error\" class=\"error\" aria-live=\"polite\"></p>\n</form>\n"
+    },
+    {
+      "type": "text",
+      "body": "入力が正しければ、新しい要素を作って一覧（<ul>）に追加します。手順は3つです。\n\n1. document.createElement(\"li\") で、新しい <li> 要素を作る（この時点ではまだページに表示されない）\n2. item.textContent = name; で、中身の文字を安全に入れる\n3. list.appendChild(item); で、<ul> の末尾に追加する\n\n追加が終わったら input.value = \"\"; と書いて、入力欄を空に戻します。\n\nここで innerHTML ではなく textContent を使うのがとても大切です。innerHTML を使うと、利用者が入力した < > が HTML のタグとして解釈されてしまい、意図しない要素や攻撃コード（XSS）が埋め込まれる原因になります。createElement と textContent なら、タグのような文字もそのまま安全な文章として表示されます。"
+    },
+    {
+      "type": "code",
+      "code_lang": "js",
+      "files": {
+        "index.html": "<!DOCTYPE html>\n<html lang=\"ja\">\n<head>\n  <meta charset=\"UTF-8\">\n  <title>星の図鑑</title>\n  <script src=\"script.js\" defer></script>\n</head>\n<body>\n  <ul id=\"list\"></ul>\n</body>\n</html>\n"
+      },
+      "code": "const list = document.querySelector(\"#list\");\nconst item = document.createElement(\"li\");\nitem.textContent = \"<strong>ベガ</strong>\";\nlist.appendChild(item);\n\nconsole.log(list.children.length);\nconsole.log(item.textContent);\nconsole.log(item.querySelector(\"strong\"));\n",
+      "output": "1\n<strong>ベガ</strong>\nnull\n"
+    },
+    {
+      "type": "text",
+      "body": "item.querySelector(\"strong\") が null になっているように、textContent で入れた \"<strong>ベガ</strong>\" はタグではなくただの文字として扱われています。\n\nフォームの処理を書くときは、次の4点をセットで確かめると確実です。\n・event.preventDefault() を呼んでいるか\n・trim() で空白だけの入力を防いでいるか\n・成功したときにエラー表示を空にし、入力欄も空にしているか\n・createElement・textContent・appendChild で安全に追加しているか"
+    }
+  ],
+  "task": {
+    "prompt": "星の図鑑に、見つけた星を一覧へ追加するフォームを作ります。index.html・style.css・script.js を仕上げてください。\n\n1. index.html の <form id=\"star-form\" novalidate> の中に、エラー表示用の <p id=\"form-error\" class=\"error\" aria-live=\"polite\"></p> を置く（入力欄 #star-name・<label>・送信ボタン・一覧 <ul id=\"star-list\"> の最初の2つの星はそのまま残します）\n2. style.css で、.error に本文（#1e293b）とは違う文字色（color、例：#b91c1c や crimson）を付ける\n3. script.js で、#star-form の submit イベントにリスナーを登録し、最初に event.preventDefault() を呼ぶ\n4. #star-name の値を trim() で前後の空白を除いて確かめる\n   - 空（\"\"）のとき：#form-error に空でないエラー文を表示し、#star-list には追加しない\n   - 空でないとき：#form-error の文字を空（\"\"）にし、document.createElement(\"li\")・textContent・appendChild で #star-list の末尾に追加して、#star-name の値を空（\"\"）にする",
+    "files": [
+      "index.html",
+      "style.css",
+      "script.js"
+    ],
+    "tests": [
+      {
+        "name": "フォームとエラー表示の土台がある",
+        "checks": [
+          {
+            "rule": "doctype"
+          },
+          {
+            "rule": "lang"
+          },
+          {
+            "rule": "charset"
+          },
+          {
+            "rule": "title"
+          },
+          {
+            "rule": "headings"
+          },
+          {
+            "rule": "landmarks"
+          },
+          {
+            "rule": "labels"
+          },
+          {
+            "select": "form#star-form",
+            "count": 1
+          },
+          {
+            "select": "#star-name",
+            "count": 1
+          },
+          {
+            "select": "#form-error.error",
+            "count": 1,
+            "attr": {
+              "aria-live": "polite"
+            },
+            "style": {
+              "color": true
+            },
+            "style_not": {
+              "color": "#1e293b"
+            },
+            "say": "id=\"form-error\"・class=\"error\"・aria-live=\"polite\" の要素を置き、CSS で .error に本文とは違う文字色（color）を付けます。"
+          },
+          {
+            "select": "#star-list li",
+            "count": 2,
+            "say": "#star-list に最初の2つの星（<li>）を残します。"
+          }
+        ]
+      },
+      {
+        "name": "空のまま送信するとエラーが出て、一覧は増えない",
+        "steps": [
+          {
+            "submit": "#star-form"
+          }
+        ],
+        "checks": [
+          {
+            "select": "#form-error",
+            "has_text": true,
+            "say": "空のまま送信したときは、#form-error にエラー文を出します。"
+          },
+          {
+            "select": "#star-list li",
+            "count": 2,
+            "say": "空のまま送信したときは、#star-list に項目を追加しません。"
+          }
+        ]
+      },
+      {
+        "name": "空白だけの送信でもエラーになり、一覧は増えない",
+        "steps": [
+          {
+            "input": [
+              "#star-name",
+              "   "
+            ]
+          },
+          {
+            "submit": "#star-form"
+          }
+        ],
+        "checks": [
+          {
+            "select": "#form-error",
+            "has_text": true,
+            "say": "空白だけのときは trim() で空とみなし、エラーを出します。"
+          },
+          {
+            "select": "#star-list li",
+            "count": 2,
+            "say": "空白だけのときは、#star-list に項目を追加しません。"
+          }
+        ]
+      },
+      {
+        "name": "星の名前を送信すると一覧に追加され、入力欄が空になる",
+        "steps": [
+          {
+            "input": [
+              "#star-name",
+              "アルタイル"
+            ]
+          },
+          {
+            "submit": "#star-form"
+          }
+        ],
+        "checks": [
+          {
+            "select": "#star-list li",
+            "count": 3
+          },
+          {
+            "select": "#star-list li:last-child",
+            "text": "アルタイル"
+          },
+          {
+            "select": "#star-name",
+            "value": "",
+            "say": "追加した後は、#star-name の入力欄を空にします。"
+          },
+          {
+            "select": "#form-error",
+            "text": "",
+            "say": "正しく追加できたときは、エラー表示を空にします。"
+          }
+        ]
+      },
+      {
+        "name": "エラーの後に正しく送信すると、エラー表示が消えて追加される",
+        "steps": [
+          {
+            "submit": "#star-form"
+          },
+          {
+            "check": {
+              "select": "#form-error",
+              "has_text": true
+            }
+          },
+          {
+            "input": [
+              "#star-name",
+              "  デネブ  "
+            ]
+          },
+          {
+            "submit": "#star-form"
+          }
+        ],
+        "checks": [
+          {
+            "select": "#form-error",
+            "text": "",
+            "say": "正しく送信できたときは、前に出たエラー文を消します。"
+          },
+          {
+            "select": "#star-list li",
+            "count": 3
+          },
+          {
+            "select": "#star-list li:last-child",
+            "text": "デネブ"
+          },
+          {
+            "select": "#star-name",
+            "value": ""
+          }
+        ]
+      },
+      {
+        "name": "タグのような文字を入れても、HTML ではなく文字として安全に追加される",
+        "steps": [
+          {
+            "input": [
+              "#star-name",
+              "<strong>アルデバラン</strong>"
+            ]
+          },
+          {
+            "submit": "#star-form"
+          }
+        ],
+        "checks": [
+          {
+            "select": "#star-list li",
+            "count": 3
+          },
+          {
+            "select": "#star-list li:last-child",
+            "text": "<strong>アルデバラン</strong>",
+            "say": "innerHTML ではなく textContent を使い、入力をそのまま文字として入れます。"
+          },
+          {
+            "select": "#star-list strong",
+            "count": 0,
+            "say": "入力された < > が HTML のタグとして解釈されています。createElement と textContent を使います。"
+          }
+        ]
+      }
+    ],
+    "wrong_solutions": [
+      {
+        "folder": "wrong_no_prevent_default",
+        "why": "event.preventDefault() を呼び忘れており、送信のたびにページが読み込み直されてしまう",
+        "fails": [
+          "空のまま送信するとエラーが出て、一覧は増えない",
+          "空白だけの送信でもエラーになり、一覧は増えない",
+          "星の名前を送信すると一覧に追加され、入力欄が空になる",
+          "エラーの後に正しく送信すると、エラー表示が消えて追加される",
+          "タグのような文字を入れても、HTML ではなく文字として安全に追加される"
+        ]
+      },
+      {
+        "folder": "wrong_inner_html",
+        "why": "textContent の代わりに innerHTML を使っており、タグのような入力が HTML 要素になってしまう",
+        "fails": [
+          "タグのような文字を入れても、HTML ではなく文字として安全に追加される"
+        ]
+      },
+      {
+        "folder": "wrong_no_trim",
+        "why": "trim() を呼ばずに空かどうかを調べているため、空白だけの送信が通ってしまう",
+        "fails": [
+          "空白だけの送信でもエラーになり、一覧は増えない"
+        ]
+      },
+      {
+        "folder": "wrong_keep_error",
+        "why": "正しく追加できた後に #form-error のエラー文を消していない",
+        "fails": [
+          "エラーの後に正しく送信すると、エラー表示が消えて追加される"
+        ]
+      },
+      {
+        "folder": "wrong_no_aria_live",
+        "why": "エラー表示の要素に aria-live=\"polite\" を付け忘れている",
+        "fails": [
+          "フォームとエラー表示の土台がある"
+        ]
+      }
+    ]
+  },
+  "quiz": [
+    {
+      "id": "prevent-default-blank",
+      "type": "fill_blank",
+      "question": "フォームを送信したとき、ページが読み込み直されないようにする命令を空欄に入れてください。",
+      "code_lang": "js",
+      "files": {
+        "index.html": "<!DOCTYPE html>\n<html lang=\"ja\">\n<head>\n  <meta charset=\"UTF-8\">\n  <title>星の図鑑</title>\n  <script src=\"script.js\" defer></script>\n</head>\n<body>\n  <form id=\"f\" novalidate>\n    <input id=\"n\" type=\"text\">\n    <button type=\"submit\">追加</button>\n  </form>\n  <p id=\"msg\"></p>\n</body>\n</html>\n"
+      },
+      "code": "const form = document.querySelector(\"#f\");\nconst msg = document.querySelector(\"#msg\");\n\nform.addEventListener(\"submit\", (event) => {\n  ___\n  msg.textContent = \"受け付けました\";\n});\n",
+      "choices": [
+        "event.preventDefault();",
+        "event.stopPropagation();",
+        "form.reset();"
+      ],
+      "answer": 0,
+      "check": {
+        "steps": [
+          {
+            "submit": "#f"
+          }
+        ],
+        "checks": [
+          {
+            "select": "#msg",
+            "text": "受け付けました"
+          }
+        ]
+      },
+      "explanation": "event.preventDefault() を呼ぶと、フォームの標準の送信（ページの読み込み直し）を止められます。stopPropagation() は親要素への伝わり方を止めるだけで、送信自体は止まりません。"
+    },
+    {
+      "id": "safe-create-element",
+      "type": "choice",
+      "question": "このコードを実行したとき、#a と #b の中に <em> 要素が作られるのはどれですか。",
+      "code_lang": "js",
+      "files": {
+        "index.html": "<!DOCTYPE html>\n<html lang=\"ja\">\n<head>\n  <meta charset=\"UTF-8\">\n  <title>星の図鑑</title>\n  <script src=\"script.js\" defer></script>\n</head>\n<body>\n  <ul id=\"a\"></ul>\n  <ul id=\"b\"></ul>\n</body>\n</html>\n"
+      },
+      "code": "const name = \"<em>ベガ</em>\";\n\nconst li1 = document.createElement(\"li\");\nli1.textContent = name;\ndocument.querySelector(\"#a\").appendChild(li1);\n\nconst li2 = document.createElement(\"li\");\nli2.innerHTML = name;\ndocument.querySelector(\"#b\").appendChild(li2);\n",
+      "choices": [
+        "#a だけに <em> 要素が作られる",
+        "#b だけに <em> 要素が作られる",
+        "#a と #b の両方に <em> 要素が作られる"
+      ],
+      "answer": 1,
+      "choice_checks": [
+        {
+          "checks": [
+            {
+              "select": "#a em",
+              "count": 1
+            },
+            {
+              "select": "#b em",
+              "count": 0
+            }
+          ]
+        },
+        {
+          "checks": [
+            {
+              "select": "#a em",
+              "count": 0
+            },
+            {
+              "select": "#b em",
+              "count": 1
+            }
+          ]
+        },
+        {
+          "checks": [
+            {
+              "select": "#a em",
+              "count": 1
+            },
+            {
+              "select": "#b em",
+              "count": 1
+            }
+          ]
+        }
+      ],
+      "explanation": "textContent は文字をそのまま入れるので <em> 要素は作られません。innerHTML は HTML として解釈するため、#b にだけ <em> 要素が作られます。利用者の入力を扱うときは textContent を使います。"
+    },
+    {
+      "id": "reorder-add-item",
+      "type": "reorder",
+      "question": "入力欄 #name の値（前後の空白を除く）を新しい <li> に入れて一覧 #list へ追加し、入力欄を空にします。正しく動く順番に並べ替えてください。",
+      "code_lang": "js",
+      "files": {
+        "index.html": "<!DOCTYPE html>\n<html lang=\"ja\">\n<head>\n  <meta charset=\"UTF-8\">\n  <title>星の図鑑</title>\n  <script src=\"script.js\" defer></script>\n</head>\n<body>\n  <input id=\"name\" type=\"text\">\n  <ul id=\"list\"></ul>\n</body>\n</html>\n"
+      },
+      "prefix": "const list = document.querySelector(\"#list\");\nconst input = document.querySelector(\"#name\");\ninput.value = \"シリウス\";\n",
+      "lines": [
+        "const item = document.createElement(\"li\");",
+        "item.textContent = input.value.trim();",
+        "input.value = \"\";"
+      ],
+      "suffix": "list.appendChild(item);\n",
+      "initial_order": [
+        2,
+        0,
+        1
+      ],
+      "check": {
+        "checks": [
+          {
+            "select": "#list li",
+            "count": 1,
+            "text": "シリウス"
+          },
+          {
+            "select": "#name",
+            "value": ""
+          }
+        ]
+      },
+      "explanation": "先に createElement で item を作り、input.value を読み取って item.textContent に入れた後で、input.value を空にします。先に input.value を空にすると、空の <li> が追加されてしまいます。"
+    },
+    {
+      "id": "aria-live-purpose",
+      "type": "choice",
+      "question": "エラー表示の要素に <p id=\"form-error\" aria-live=\"polite\"></p> と書くのは、何のためですか。",
+      "code_lang": "html",
+      "choices": [
+        "JavaScript で文字を書き換えたとき、読み上げソフトが利用者に知らせやすくするため",
+        "空のまま送信されたときに、ブラウザーが自動でエラー文を作って入れるため",
+        "エラー文の文字色を自動で赤くするため"
+      ],
+      "answer": 0,
+      "explanation": "aria-live=\"polite\" を付けた要素の中身が変わると、画面を読み上げるソフトが、今の読み上げがひと区切りついたタイミングで新しい文章を知らせます。エラー文の作成や色の指定は別に行います。"
+    }
+  ]
+}

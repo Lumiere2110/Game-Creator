@@ -1,0 +1,315 @@
+{
+  "id": "w06-box-model-typography",
+  "title": "ボックスモデルと読みやすい文字設計",
+  "concepts": [
+    "ボックスモデル",
+    "padding と margin",
+    "border",
+    "box-sizing",
+    "rem と行間",
+    "max-width と中央寄せ"
+  ],
+  "review": {
+    "status": "unreviewed"
+  },
+  "sections": [
+    {
+      "type": "text",
+      "body": "CSS では、HTML のすべての要素を四角い箱（ボックス）として扱います。この仕組みをボックスモデルといいます。箱は内側から次の4つの層でできています。\n\n・content（内容）：文字や画像が入る中身の部分です。\n・padding（パディング）：中身と枠線の間の、内側の余白です。要素の背景色はこの部分まで広がります。\n・border（ボーダー）：箱を囲む枠線です。「太さ 線の種類 色」の順にまとめて書けます（例：border: 1px solid #cbd5e1;）。\n・margin（マージン）：枠線の外側にある余白です。ほかの要素との間隔を空けるために使い、背景色は付きません。"
+    },
+    {
+      "type": "code",
+      "code_lang": "css",
+      "files": {
+        "index.html": "<link rel=\"stylesheet\" href=\"style.css\">\n<section class=\"star-card\">\n  <h2>ベガ</h2>\n  <p>こと座の明るい星です。</p>\n</section>\n"
+      },
+      "code": ".star-card {\n  background-color: white;\n  padding: 20px;\n  border: 1px solid #cbd5e1;\n  margin-bottom: 16px;\n}\n"
+    },
+    {
+      "type": "text",
+      "body": "padding と margin は、値の個数で上下左右をまとめて指定できます。\n・1つ（例：padding: 24px;）：上下左右すべて同じ値。\n・2つ（例：margin: 0 auto;）：1つめが上下、2つめが左右。\n・4つ（例：padding: 16px 24px 16px 24px;）：上・右・下・左の順（時計回り）。\n\nmargin-bottom のように1方向だけ指定したり、margin-inline で左右だけを指定したりもできます。幅や最大幅を決めたブロック要素に左右の margin を auto（margin: 0 auto; や margin-inline: auto;）と指定すると、残りの幅が左右に均等に分けられ、画面の中央に寄せられます。"
+    },
+    {
+      "type": "text",
+      "body": "CSS の既定では、box-sizing は content-box になっています。この状態では、width: 300px; と書いても padding と border が外側に足されます。たとえば左右に 20px の padding と 2px の border があると、見た目の横幅は 300 + 20×2 + 2×2 = 344px になり、幅の計算がずれやすくなります。\n\nbox-sizing: border-box; を指定すると、width や max-width の中に padding と border が含まれるようになり、指定した幅がそのまま箱全体の横幅になります。なお、box-sizing は親から子へ引き継がれない（継承しない）プロパティなので、ページ全体に効かせたいときはすべての要素に当たる * セレクターで指定するのがよく使われる書き方です。"
+    },
+    {
+      "type": "code",
+      "code_lang": "css",
+      "code": "* {\n  box-sizing: border-box;\n}\n\n.container {\n  max-width: 720px;\n  margin: 0 auto;\n  padding: 24px;\n}\n"
+    },
+    {
+      "type": "text",
+      "body": "文章を読みやすくするには、文字の大きさ・行間・1行の長さの3つを整えます。\n\n・font-size と rem：rem は、ページ全体の基準となる <html> 要素の文字サイズ（多くのブラウザーの既定は 16px）に対する倍率です。1rem が基準と同じ、2rem が2倍です。利用者がブラウザーの文字サイズ設定を変えたときも自然に拡大・縮小されます。\n・line-height（行間）：行の高さを表します。1.7 のように単位を付けない数で書くのが基本です。単位なしにすると、子要素で文字サイズが変わってもその要素自身の文字サイズに対する倍率として計算され、見出しでも本文でも行が重なりにくくなります。日本語の本文は 1.6〜1.8 くらいが読みやすいとされます。\n・max-width（最大幅）：1行が長すぎると次の行へ目を移しにくくなります。width ではなく max-width を使うと、広い画面では幅を抑えつつ、狭い画面では画面幅に合わせて縮みます。"
+    },
+    {
+      "type": "code",
+      "code_lang": "css",
+      "files": {
+        "index.html": "<link rel=\"stylesheet\" href=\"style.css\">\n<main class=\"container\">\n  <h1>星の図鑑</h1>\n  <p>夜空で見つけやすい星を紹介します。</p>\n</main>\n"
+      },
+      "code": "body {\n  font-size: 1rem;\n  line-height: 1.7;\n}\n\nh1 {\n  font-size: 2rem;\n  line-height: 1.3;\n}\n"
+    },
+    {
+      "type": "text",
+      "body": "line-height や max-width、box-sizing のように2つ以上の単語でできたプロパティ名は、空白ではなく -（ハイフン）でつなぎます。空白を入れると、プロパティ名のエラーになります。"
+    },
+    {
+      "type": "code",
+      "code_lang": "css",
+      "code": "body {\n  line height: 1.7;\n}\n",
+      "error": "CssBadProperty",
+      "error_line": 2
+    }
+  ],
+  "task": {
+    "prompt": "星の図鑑のページに、ボックスモデルと読みやすい文字設計を設定してください。index.html と style.css を編集します。\n\n1. index.html の <main> に class=\"container\" を付ける\n2. style.css で、* セレクター（または .container と .star-card）に box-sizing: border-box; を設定する\n3. .container に最大幅（max-width）を 720px（45rem でも可）、左右の margin を auto（中央寄せ）、上下左右の内側の余白（padding）を 24px（1.5rem でも可）に設定する\n4. body の行間（line-height）を 1.7（1.6 や 1.8 でも可）、h1 の文字の大きさ（font-size）を 2rem にする\n5. .star-card に上下左右の padding を 20px（1.25rem でも可）、下の外側の余白（margin-bottom）を 16px（1rem でも可）、枠線（border）を 1px solid #cbd5e1 に設定する",
+    "files": [
+      "index.html",
+      "style.css"
+    ],
+    "tests": [
+      {
+        "name": "main に container クラスが付いている",
+        "checks": [
+          {
+            "select": "main.container",
+            "count": 1,
+            "say": "<main> に class=\"container\" を付けます。"
+          }
+        ]
+      },
+      {
+        "name": "box-sizing が border-box になっている",
+        "checks": [
+          {
+            "select": ".container",
+            "style": {
+              "box-sizing": "border-box"
+            }
+          },
+          {
+            "select": ".star-card",
+            "min": 2,
+            "style": {
+              "box-sizing": "border-box"
+            }
+          }
+        ]
+      },
+      {
+        "name": "コンテナに最大幅・中央寄せ・内側の余白がある",
+        "checks": [
+          {
+            "select": ".container",
+            "style": {
+              "max-width": [
+                "720px",
+                "45rem"
+              ],
+              "margin-left": "auto",
+              "margin-right": "auto",
+              "padding-top": [
+                "24px",
+                "1.5rem"
+              ],
+              "padding-right": [
+                "24px",
+                "1.5rem"
+              ],
+              "padding-bottom": [
+                "24px",
+                "1.5rem"
+              ],
+              "padding-left": [
+                "24px",
+                "1.5rem"
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "name": "本文の行間と h1 の文字の大きさが設定されている",
+        "checks": [
+          {
+            "select": "body",
+            "style": {
+              "line-height": [
+                "1.6",
+                "1.7",
+                "1.8"
+              ]
+            }
+          },
+          {
+            "select": "h1",
+            "style": {
+              "font-size": "2rem"
+            }
+          }
+        ]
+      },
+      {
+        "name": "カードに内側の余白・下の余白・枠線がある",
+        "checks": [
+          {
+            "select": ".star-card",
+            "min": 2,
+            "style": {
+              "padding-top": [
+                "20px",
+                "1.25rem"
+              ],
+              "padding-right": [
+                "20px",
+                "1.25rem"
+              ],
+              "padding-bottom": [
+                "20px",
+                "1.25rem"
+              ],
+              "padding-left": [
+                "20px",
+                "1.25rem"
+              ],
+              "margin-bottom": [
+                "16px",
+                "1rem"
+              ],
+              "border-width": "1px",
+              "border-style": "solid",
+              "border-color": "#cbd5e1"
+            }
+          }
+        ]
+      }
+    ],
+    "wrong_solutions": [
+      {
+        "folder": "wrong_no_container_class",
+        "why": "index.html の <main> に class=\"container\" を付け忘れている",
+        "fails": [
+          "main に container クラスが付いている",
+          "box-sizing が border-box になっている",
+          "コンテナに最大幅・中央寄せ・内側の余白がある"
+        ]
+      },
+      {
+        "folder": "wrong_box_sizing_on_body",
+        "why": "box-sizing を body に書いている（box-sizing は子要素に引き継がれない）",
+        "fails": [
+          "box-sizing が border-box になっている"
+        ]
+      },
+      {
+        "folder": "wrong_fixed_width",
+        "why": "max-width ではなく width を使ってしまい、狭い画面で縮まなくなっている",
+        "fails": [
+          "コンテナに最大幅・中央寄せ・内側の余白がある"
+        ]
+      },
+      {
+        "folder": "wrong_no_line_height",
+        "why": "body に line-height を指定し忘れている",
+        "fails": [
+          "本文の行間と h1 の文字の大きさが設定されている"
+        ]
+      },
+      {
+        "folder": "wrong_padding_margin_swapped",
+        "why": "カードの padding（内側の余白）と margin（外側の余白）を取り違えている",
+        "fails": [
+          "カードに内側の余白・下の余白・枠線がある"
+        ]
+      }
+    ]
+  },
+  "quiz": [
+    {
+      "id": "padding-vs-margin",
+      "type": "choice",
+      "question": "枠線（border）と中の文字の間に余白を作り、要素の背景色もその余白まで広げたいとき、使うプロパティはどれですか。",
+      "code_lang": "css",
+      "choices": [
+        "padding",
+        "margin",
+        "max-width"
+      ],
+      "answer": 0,
+      "explanation": "padding は枠線の内側の余白で、要素の背景色も広がります。margin は枠線の外側の余白で、ほかの要素との間隔を空けるために使います。"
+    },
+    {
+      "id": "border-box-width",
+      "type": "choice",
+      "question": "この CSS が当たった要素の、枠線まで含めた見た目の横幅はいくらになりますか。",
+      "code_lang": "css",
+      "code": ".box {\n  box-sizing: border-box;\n  width: 300px;\n  padding: 20px;\n  border: 2px solid #cbd5e1;\n}\n",
+      "choices": [
+        "300px",
+        "322px",
+        "344px"
+      ],
+      "answer": 0,
+      "explanation": "box-sizing: border-box; を指定すると、padding（左右で 40px）と border（左右で 4px）が width の内側に含まれるため、見た目の横幅は 300px になります。content-box のままだと 344px になります。"
+    },
+    {
+      "id": "center-margin-blank",
+      "type": "fill_blank",
+      "question": ".container を画面の左右中央に寄せたいとき、空欄に入れる宣言はどれですか。",
+      "code_lang": "css",
+      "files": {
+        "index.html": "<link rel=\"stylesheet\" href=\"style.css\">\n<main class=\"container\"><p>星の図鑑</p></main>\n"
+      },
+      "code": ".container {\n  max-width: 720px;\n  ___\n}\n",
+      "choices": [
+        "margin: 0 auto;",
+        "padding: 0 auto;",
+        "margin: 0;"
+      ],
+      "answer": 0,
+      "check": {
+        "checks": [
+          {
+            "select": ".container",
+            "style": {
+              "margin-left": "auto",
+              "margin-right": "auto"
+            }
+          }
+        ]
+      },
+      "explanation": "幅や最大幅を決めたブロック要素は、左右の margin を auto にすることで中央に寄せられます。padding では中央寄せできません。"
+    },
+    {
+      "id": "css-bad-property",
+      "type": "error_cause",
+      "question": "この CSS でエラーになる原因はどれですか。",
+      "code_lang": "css",
+      "files": {
+        "index.html": "<link rel=\"stylesheet\" href=\"style.css\">\n<main class=\"container\"><p>星の図鑑</p></main>\n"
+      },
+      "code": ".container {\n  max width: 720px;\n}\n",
+      "expected_error": "CssBadProperty",
+      "expected_line": 2,
+      "choices": [
+        "プロパティ名に空白が入っており、max-width とハイフンでつながれていない",
+        "720px ではなく 720rem と書かなければならない",
+        "セレクター .container の後に : が足りない"
+      ],
+      "answer": 0,
+      "verify_fix": ".container {\n  max-width: 720px;\n}\n",
+      "check": {
+        "checks": [
+          {
+            "select": ".container",
+            "style": {
+              "max-width": "720px"
+            }
+          }
+        ]
+      },
+      "explanation": "2つ以上の単語でできた CSS のプロパティ名は、空白ではなく -（ハイフン）でつないで max-width のように書きます。"
+    }
+  ]
+}

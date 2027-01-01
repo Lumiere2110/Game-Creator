@@ -1,0 +1,263 @@
+{
+  "id": "w09-js-values-variables",
+  "title": "変数とデータ型・演算子",
+  "concepts": [
+    "script 要素",
+    "console.log",
+    "const と let",
+    "データ型",
+    "テンプレートリテラル",
+    "演算子と ==="
+  ],
+  "review": {
+    "status": "unreviewed"
+  },
+  "sections": [
+    {
+      "type": "text",
+      "body": "ここまで、HTML でページの構造を、CSS で見た目を作りました。ここからは JavaScript（ジャバスクリプト）を使って、計算や動きを加えます。\n\nJavaScript のコードは、別のファイル（script.js）に書き、HTML の <head> の中で <script src=\"script.js\" defer></script> のように読み込みます。defer を付けると、HTML を読み終えてからスクリプトが動きます。<script> には終了タグ </script> が必要です。なお、このコースでは HTML の中に直接コードを書かず、必ず別ファイルに書きます。"
+    },
+    {
+      "type": "code",
+      "code_lang": "html",
+      "files": {
+        "script.js": ""
+      },
+      "code": "<!DOCTYPE html>\n<html lang=\"ja\">\n<head>\n  <meta charset=\"UTF-8\">\n  <title>星の図鑑</title>\n  <script src=\"script.js\" defer></script>\n</head>\n<body>\n  <h1>星の図鑑</h1>\n</body>\n</html>\n"
+    },
+    {
+      "type": "text",
+      "body": "計算した結果や途中の値を確かめるときは、console.log() を使います。かっこの中に書いたものがコンソール（実行結果の欄）に出力されます。カンマで複数並べると、間に半角空白を1つ入れて1行に出ます。\n\n文の終わりには ;（セミコロン）を書きます。また、// から行の終わりまではコメント（メモ）になり、実行されません。"
+    },
+    {
+      "type": "code",
+      "code_lang": "js",
+      "code": "// コンソールに文字や数を出す\nconsole.log(\"星の図鑑\");\nconsole.log(\"星の数:\", 5);\n",
+      "output": "星の図鑑\n星の数: 5\n"
+    },
+    {
+      "type": "text",
+      "body": "値に名前を付けて覚えておく仕組みを変数といいます。JavaScript で変数を作る書き方は2つあります。\n\n・const：あとから別の値を入れ直せない変数（再代入できない）。基本は const を使います。\n・let：あとから別の値を入れ直せる変数（再代入できる）。数が増減するときなど、変わることが決まっているときだけ使います。\n\n変数名は大文字と小文字を区別します。作っていない名前を使うと ReferenceError になります。"
+    },
+    {
+      "type": "code",
+      "code_lang": "js",
+      "code": "const title = \"星の図鑑\";\nlet count = 3;\ncount = count + 2;\nconsole.log(title, count);\n",
+      "output": "星の図鑑 5\n"
+    },
+    {
+      "type": "text",
+      "body": "const で作った変数に別の値を入れ直そうとすると、TypeError になります。意図せず値を書き換えてしまうミスを防げるため、書き換えない値には const を使うのが安全です。"
+    },
+    {
+      "type": "code",
+      "code_lang": "js",
+      "code": "const count = 3;\ncount = 4;\n",
+      "error": "TypeError",
+      "error_line": 2
+    },
+    {
+      "type": "text",
+      "body": "JavaScript の基本的な値の種類（プリミティブ型）には、次の5つがあります。\n\n・string（文字列）：\"ベガ\" や 'ベガ' のように引用符で囲みます。文字数は .length で調べられます。\n・number（数値）：5 や 0.03 のようにそのまま書きます。JavaScript では整数と小数を区別せず、どちらも number です。\n・boolean（真偽値）：true（はい・正しい）と false（いいえ・違う）の2つです。\n・undefined：値がまだ入っていない状態です（let note; のように値なしで変数を作ったときなど）。\n・null：「値がない」ことを意図的に表す値です。\n\n値の種類は typeof で調べられます（ただし typeof null だけは昔からの仕組みで \"object\" になります）。"
+    },
+    {
+      "type": "code",
+      "code_lang": "js",
+      "code": "const name = \"ベガ\";\nconst magnitude = 0.03;\nconst visible = true;\nlet note;\nconst empty = null;\nconsole.log(typeof name, typeof magnitude, typeof visible);\nconsole.log(note, empty, name.length);\n",
+      "output": "string number boolean\nundefined null 2\n"
+    },
+    {
+      "type": "text",
+      "body": "数値の計算には +（足す）、-（引く）、*（掛ける）、/（割る）、%（あまり）を使います。\n\n+ には注意が必要です。どちらか一方でも文字列だと、足し算ではなく文字をつなぐ動きになります。5 + 1 は 6 ですが、\"5\" + 1 は 1 が文字列になってつながり \"51\" になります。\n\n文字列の中に変数の値や計算結果を埋め込むときは、バッククォート（`）で囲んで ${...} と書くテンプレートリテラルが便利です。\"...\" や '...' の中では ${...} はそのままの文字になるため、必ず ` で囲みます。"
+    },
+    {
+      "type": "code",
+      "code_lang": "js",
+      "code": "const summer = 3;\nconst winter = 2;\nconst total = summer + winter;\nconsole.log(5 + 1);\nconsole.log(\"5\" + 1);\nconsole.log(`星は合計 ${total} 個です`);\n",
+      "output": "6\n51\n星は合計 5 個です\n"
+    },
+    {
+      "type": "text",
+      "body": "2つの値が等しいかを比べるには、厳密等価演算子 === を使います（等しくないかは !==）。値と型の両方が同じときだけ true になります。ほかに <、>、<=、>= で大きさを比べられます。\n\n==（等価演算子）は、型が違うときに自動で型を変えて比べてしまうため、\"5\" == 5 が true になるなど、思わぬ結果になりやすいです。普段は必ず === と !== を使います。"
+    },
+    {
+      "type": "code",
+      "code_lang": "js",
+      "code": "console.log(5 === 5);\nconsole.log(\"5\" === 5);\nconsole.log(\"5\" == 5);\nconsole.log(3 < 5);\n",
+      "output": "true\nfalse\ntrue\ntrue\n"
+    },
+    {
+      "type": "text",
+      "body": "次のレッスンで詳しく学びますが、今回の課題では、採点のためにあらかじめ用意した関数（function 名前(受け取る値) { ... }）の枠の中に計算を書きます。最後の return 値; で、計算した結果を返します。"
+    }
+  ],
+  "task": {
+    "prompt": "星の図鑑の統計値を計算するコードを、script.js に書いてください。index.html には script.js の読み込みがあらかじめ書いてあります。\n\n1. countTotalStars(summerCount, winterCount)：夏の星の数と冬の星の数を足した合計を、数値で返す\n2. countNameChars(firstName, secondName)：2つの星の名前の文字数の合計を、数値で返す（文字数は .length で調べられる）\n3. makeSummaryLabel(title, total)：題名と合計数から「星の図鑑（全5個）」の形の文字列を返す（かっこは全角の「（」と「）」）\n4. ファイルの下にある定数（title、summerCount、winterCount、firstName、secondName）と上の3つの関数を使って計算し、console.log で次の2行を出力する\n\n星の図鑑（全5個）\n名前の文字数: 6\n\n（2行目の「:」は半角コロンで、後ろに半角空白が1つ入ります）\n\n「実行」を押すとコンソールの出力やエラーを確かめられます。",
+    "files": [
+      "index.html",
+      "script.js"
+    ],
+    "tests": [
+      {
+        "name": "星の合計数を計算できる（3と2）",
+        "call": "countTotalStars",
+        "args": [
+          3,
+          2
+        ],
+        "expect": 5
+      },
+      {
+        "name": "別の数でも星の合計数を計算できる",
+        "call": "countTotalStars",
+        "args": [
+          4,
+          6
+        ],
+        "expect": 10
+      },
+      {
+        "name": "2つの星の名前の文字数を合計できる",
+        "call": "countNameChars",
+        "args": [
+          "ベガ",
+          "シリウス"
+        ],
+        "expect": 6
+      },
+      {
+        "name": "別の名前でも文字数を合計できる",
+        "call": "countNameChars",
+        "args": [
+          "デネブ",
+          "アルタイル"
+        ],
+        "expect": 8
+      },
+      {
+        "name": "見出し用のラベル文字列を作れる",
+        "call": "makeSummaryLabel",
+        "args": [
+          "星の図鑑",
+          5
+        ],
+        "expect": "星の図鑑（全5個）"
+      },
+      {
+        "name": "別の題名と数でもラベル文字列を作れる",
+        "call": "makeSummaryLabel",
+        "args": [
+          "冬の星",
+          12
+        ],
+        "expect": "冬の星（全12個）"
+      },
+      {
+        "name": "コンソールに統計を出力する",
+        "console": "星の図鑑（全5個）\n名前の文字数: 6\n"
+      }
+    ],
+    "wrong_solutions": [
+      {
+        "folder": "wrong_string_number",
+        "why": "countTotalStars が数値ではなく文字列を返している",
+        "fails": [
+          "星の合計数を計算できる（3と2）",
+          "別の数でも星の合計数を計算できる"
+        ]
+      },
+      {
+        "folder": "wrong_hardcoded",
+        "why": "引数を使わずに決まった値をそのまま返している",
+        "fails": [
+          "別の数でも星の合計数を計算できる",
+          "別の名前でも文字数を合計できる",
+          "別の題名と数でもラベル文字列を作れる"
+        ]
+      },
+      {
+        "folder": "wrong_no_length",
+        "why": ".length を付けず、星の名前をそのままつないで返している",
+        "fails": [
+          "2つの星の名前の文字数を合計できる",
+          "別の名前でも文字数を合計できる",
+          "コンソールに統計を出力する"
+        ]
+      },
+      {
+        "folder": "wrong_label_format",
+        "why": "ラベル文字列の「全」を書き忘れている",
+        "fails": [
+          "見出し用のラベル文字列を作れる",
+          "別の題名と数でもラベル文字列を作れる",
+          "コンソールに統計を出力する"
+        ]
+      },
+      {
+        "folder": "wrong_missing_console",
+        "why": "console.log で統計を出力していない",
+        "fails": [
+          "コンソールに統計を出力する"
+        ]
+      }
+    ]
+  },
+  "quiz": [
+    {
+      "id": "plus-string-and-number",
+      "type": "choice",
+      "question": "console.log(\"5\" + 1); を実行すると、コンソールに何が出力されますか。",
+      "code_lang": "js",
+      "choices": [
+        "6",
+        "51",
+        "5 + 1"
+      ],
+      "answer": 1,
+      "verify_code": "console.log(\"5\" + 1);\n",
+      "explanation": "+ は、片方でも文字列だと文字をつなぐ働きになります。\"5\" と 1 をつなぐと、1 が文字列になって 51 が出力されます。数値どうしの 5 + 1 なら 6 です。"
+    },
+    {
+      "id": "strict-vs-loose-equality",
+      "type": "predict_output",
+      "question": "このコードを実行すると、コンソールに何が出力されますか。",
+      "code_lang": "js",
+      "code": "console.log(\"5\" === 5);\nconsole.log(\"5\" == 5);\n",
+      "answer": "false\ntrue\n",
+      "explanation": "=== は値と型の両方を比べるので、文字列の \"5\" と数値の 5 は false になります。== は型を自動で変えて比べるため true になります。普段は === を使います。"
+    },
+    {
+      "id": "const-reassign-error",
+      "type": "error_cause",
+      "question": "このコードでエラーになる原因はどれですか。",
+      "code_lang": "js",
+      "code": "const count = 3;\ncount = count + 1;\nconsole.log(count);\n",
+      "expected_error": "TypeError",
+      "expected_line": 2,
+      "choices": [
+        "const で作った変数に、あとから値を入れ直している",
+        "count + 1 の計算にはかっこが必要だから",
+        "console.log には変数を渡せないから"
+      ],
+      "answer": 0,
+      "verify_fix": "let count = 3;\ncount = count + 1;\nconsole.log(count);\n",
+      "expect_output": "4\n",
+      "explanation": "const で作った変数には、あとから別の値を入れ直せないため TypeError になります。値を変えるときは let を使います。"
+    },
+    {
+      "id": "template-literal-quotes",
+      "type": "fill_blank",
+      "question": "「星は 5 個」と出力するには、空欄に何を入れますか。",
+      "code_lang": "js",
+      "code": "const count = 5;\nconsole.log(___);\n",
+      "choices": [
+        "`星は ${count} 個`",
+        "\"星は ${count} 個\"",
+        "'星は ${count} 個'"
+      ],
+      "answer": 0,
+      "expect_output": "星は 5 個\n",
+      "explanation": "${...} で変数の値を埋め込むテンプレートリテラルは、バッククォート（`）で囲みます。\" や ' で囲むと ${count} がそのままの文字として出力されます。"
+    }
+  ]
+}

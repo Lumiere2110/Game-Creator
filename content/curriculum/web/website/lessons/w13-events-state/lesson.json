@@ -1,0 +1,467 @@
+{
+  "id": "w13-events-state",
+  "title": "イベントリスナーと状態管理",
+  "concepts": [
+    "イベントと addEventListener",
+    "関数の参照と呼び出し",
+    "状態と描画の分離",
+    "button 要素とキーボード操作",
+    "aria-expanded と aria-pressed"
+  ],
+  "review": {
+    "status": "unreviewed"
+  },
+  "sections": [
+    {
+      "type": "text",
+      "body": "前のレッスンでは、ページを読み込んだときに JavaScript で文字やクラスを書き換えました。次は、利用者がボタンを押したときなど、操作に反応してページが変わる仕組みを作ります。\n\nクリックやキー入力のように、ページ上で起きるできごとをイベントといいます。イベントが起きたときに動かす関数を登録するには、要素の addEventListener() を使います。"
+    },
+    {
+      "type": "code",
+      "code_lang": "js",
+      "files": {
+        "index.html": "<!DOCTYPE html>\n<html lang=\"ja\">\n<head>\n  <meta charset=\"UTF-8\">\n  <title>星の図鑑</title>\n  <script src=\"script.js\" defer></script>\n</head>\n<body>\n  <button id=\"note-btn\" type=\"button\">説明を見る</button>\n  <p id=\"note-msg\"></p>\n</body>\n</html>\n"
+      },
+      "code": "const button = document.querySelector(\"#note-btn\");\nconst message = document.querySelector(\"#note-msg\");\n\nbutton.addEventListener(\"click\", () => {\n  message.textContent = \"ベガは夏の大三角の1つです。\";\n});\n"
+    },
+    {
+      "type": "text",
+      "body": "addEventListener() の第1引数にはイベントの名前（\"click\" など）、第2引数にはイベントが起きたときに呼んでほしい関数（イベントリスナー）を渡します。\n\nよくある間違いは、関数名に ( ) を付けて渡してしまうことです。( ) を付けると、イベントを待たずにその場で関数が実行され、その戻り値（return がなければ undefined）が渡されてしまいます。"
+    },
+    {
+      "type": "code",
+      "code_lang": "js",
+      "files": {
+        "index.html": "<!DOCTYPE html>\n<html lang=\"ja\">\n<head>\n  <meta charset=\"UTF-8\">\n  <title>星の図鑑</title>\n  <script src=\"script.js\" defer></script>\n</head>\n<body>\n  <button id=\"note-btn\" type=\"button\">押す</button>\n</body>\n</html>\n"
+      },
+      "code": "const button = document.querySelector(\"#note-btn\");\n\nfunction showMessage() {\n  console.log(\"押されました\");\n}\n\n// () を付けると、クリック前（読み込み時）に実行されてしまう\nbutton.addEventListener(\"click\", showMessage());\n",
+      "output": "押されました\n"
+    },
+    {
+      "type": "text",
+      "body": "正しくは、() を付けずに button.addEventListener(\"click\", showMessage); のように関数そのものを渡します。\n\n次に、「押すたびにオンとオフが切り替わる」「詳しい説明が開いたり閉じたりする」といった動きを考えます。画面のクラスや文字をバラバラに書き換えると、表示と中身が食い違いやすくなります。\n\nそこで、現在の様子を表す変数（状態）を1か所で持ち、状態に合わせて画面を整える関数（描画関数）を分ける書き方をします。状態は後で書き換えるので let で作ります。"
+    },
+    {
+      "type": "code",
+      "code_lang": "js",
+      "files": {
+        "index.html": "<!DOCTYPE html>\n<html lang=\"ja\">\n<head>\n  <meta charset=\"UTF-8\">\n  <title>星の図鑑</title>\n  <script src=\"script.js\" defer></script>\n</head>\n<body>\n  <button id=\"fav-btn\" type=\"button\" aria-pressed=\"false\">お気に入り</button>\n</body>\n</html>\n"
+      },
+      "code": "let isLiked = false;\nconst button = document.querySelector(\"#fav-btn\");\n\nfunction render() {\n  if (isLiked) {\n    button.classList.add(\"is-active\");\n    button.textContent = \"お気に入り済み\";\n    button.setAttribute(\"aria-pressed\", \"true\");\n  } else {\n    button.classList.remove(\"is-active\");\n    button.textContent = \"お気に入り\";\n    button.setAttribute(\"aria-pressed\", \"false\");\n  }\n}\n\nfunction toggleLike() {\n  isLiked = !isLiked;\n  render();\n}\n\nrender();\nbutton.addEventListener(\"click\", toggleLike);\n"
+    },
+    {
+      "type": "text",
+      "body": "isLiked = !isLiked; で true と false を反転させ、直後に render() を呼ぶことで、クラス・ボタンの文字・属性がいつもそろいます。最初に1回 render() を呼んでおくと、開いた直後の表示も状態と一致します。\n\nまた、クリックして操作する部品には <div> ではなく <button type=\"button\"> を使います。<button> は標準でキーボードの Tab キーで選ぶことができ、Enter キーや Space キーを押すだけで click イベントが起きます。<div> にクリック処理を書いても、キーボードだけでは押せません。"
+    },
+    {
+      "type": "text",
+      "body": "見た目が変わるだけでなく、画面を読み上げるソフト（スクリーンリーダー）にも今の状態を伝えるため、ARIA（アリア）属性を合わせて更新します。\n\n・aria-pressed：お気に入りボタンなどのオン（\"true\"）・オフ（\"false\"）を伝える属性です。\n・aria-expanded：詳しい説明やメニューの開閉ボタンで、開いている（\"true\"）か閉じている（\"false\"）かを伝える属性です。\n\n属性の値は文字列なので、setAttribute(\"aria-expanded\", \"true\") や setAttribute(\"aria-expanded\", \"false\") のように状態に合わせて更新します。"
+    }
+  ],
+  "task": {
+    "prompt": "星の図鑑のページで、ボタンを押すたびにベガの詳しい説明を開閉できるようにします。index.html・style.css・script.js を仕上げてください。\n\n1. index.html に、id=\"detail-btn\"・type=\"button\"・aria-expanded=\"false\" を付けた <button> を置き、最初の文字を「詳しい説明を見る」にする（詳しい説明の <p id=\"detail-text\" class=\"detail\"> は用意してあります）\n2. style.css で、.detail はふだん display: none; にして隠し、クラス is-open が付いたとき（.detail.is-open など）に display: block; で表示する\n3. script.js で状態変数（最初は閉じた状態）を作り、#detail-btn をクリックするたびに開閉を切り替える\n   - 閉じた状態：#detail-text からクラス is-open を外し、#detail-btn の文字を「詳しい説明を見る」、aria-expanded を \"false\" にする\n   - 開いた状態：#detail-text にクラス is-open を付け、#detail-btn の文字を「詳しい説明を閉じる」、aria-expanded を \"true\" にする",
+    "files": [
+      "index.html",
+      "style.css",
+      "script.js"
+    ],
+    "tests": [
+      {
+        "name": "ボタンの作り方と最初の状態が正しい",
+        "checks": [
+          {
+            "select": "button#detail-btn",
+            "count": 1,
+            "attr": {
+              "type": "button",
+              "aria-expanded": "false"
+            },
+            "text": "詳しい説明を見る",
+            "say": "id=\"detail-btn\" の <button type=\"button\" aria-expanded=\"false\"> を作り、最初の文字を「詳しい説明を見る」にします。"
+          },
+          {
+            "select": "#detail-text",
+            "count": 1,
+            "class": [
+              "!is-open"
+            ],
+            "style": {
+              "display": "none"
+            },
+            "say": "最初は #detail-text にクラス is-open を付けず、CSS で display: none; にして隠します。"
+          }
+        ]
+      },
+      {
+        "name": "1回クリックすると詳しい説明が開く",
+        "steps": [
+          {
+            "click": "#detail-btn"
+          }
+        ],
+        "checks": [
+          {
+            "select": "#detail-text",
+            "class": [
+              "is-open"
+            ],
+            "style": {
+              "display": "block"
+            }
+          },
+          {
+            "select": "#detail-btn",
+            "text": "詳しい説明を閉じる",
+            "attr": {
+              "aria-expanded": "true"
+            }
+          }
+        ]
+      },
+      {
+        "name": "2回クリックすると元に戻る",
+        "steps": [
+          {
+            "click": "#detail-btn"
+          },
+          {
+            "click": "#detail-btn"
+          }
+        ],
+        "checks": [
+          {
+            "select": "#detail-text",
+            "class": [
+              "!is-open"
+            ],
+            "style": {
+              "display": "none"
+            }
+          },
+          {
+            "select": "#detail-btn",
+            "text": "詳しい説明を見る",
+            "attr": {
+              "aria-expanded": "false"
+            }
+          }
+        ]
+      },
+      {
+        "name": "3回クリックしても正しく切り替わる",
+        "steps": [
+          {
+            "click": "#detail-btn"
+          },
+          {
+            "click": "#detail-btn"
+          },
+          {
+            "click": "#detail-btn"
+          }
+        ],
+        "checks": [
+          {
+            "select": "#detail-text",
+            "class": [
+              "is-open"
+            ],
+            "style": {
+              "display": "block"
+            }
+          },
+          {
+            "select": "#detail-btn",
+            "text": "詳しい説明を閉じる",
+            "attr": {
+              "aria-expanded": "true"
+            }
+          }
+        ]
+      },
+      {
+        "name": "キーボードの Enter キーでも開く",
+        "steps": [
+          {
+            "key": [
+              "#detail-btn",
+              "Enter"
+            ]
+          }
+        ],
+        "checks": [
+          {
+            "select": "#detail-text",
+            "class": [
+              "is-open"
+            ],
+            "style": {
+              "display": "block"
+            }
+          },
+          {
+            "select": "#detail-btn",
+            "text": "詳しい説明を閉じる",
+            "attr": {
+              "aria-expanded": "true"
+            }
+          }
+        ]
+      },
+      {
+        "name": "ページの土台が正しい",
+        "checks": [
+          {
+            "rule": "doctype"
+          },
+          {
+            "rule": "lang"
+          },
+          {
+            "rule": "charset"
+          },
+          {
+            "rule": "title"
+          },
+          {
+            "rule": "headings"
+          },
+          {
+            "rule": "landmarks"
+          }
+        ]
+      }
+    ],
+    "wrong_solutions": [
+      {
+        "folder": "wrong_call_immediately",
+        "why": "addEventListener に toggleDetail ではなく toggleDetail() を渡してしまい、読み込み時に1回だけ動いている",
+        "fails": [
+          "ボタンの作り方と最初の状態が正しい",
+          "2回クリックすると元に戻る"
+        ]
+      },
+      {
+        "folder": "wrong_no_aria",
+        "why": "クラスとボタンの文字は変えているが、aria-expanded を更新していない",
+        "fails": [
+          "1回クリックすると詳しい説明が開く",
+          "3回クリックしても正しく切り替わる",
+          "キーボードの Enter キーでも開く"
+        ]
+      },
+      {
+        "folder": "wrong_open_only",
+        "why": "開く処理しか書いておらず、2回目のクリックで閉じない",
+        "fails": [
+          "2回クリックすると元に戻る"
+        ]
+      },
+      {
+        "folder": "wrong_div_button",
+        "why": "<button> ではなく <div> を使ってしまい、キーボードの Enter キーで操作できない",
+        "fails": [
+          "ボタンの作り方と最初の状態が正しい",
+          "キーボードの Enter キーでも開く"
+        ]
+      }
+    ]
+  },
+  "quiz": [
+    {
+      "id": "pass-function-ref",
+      "type": "fill_blank",
+      "question": "ボタン #b をクリックするたびに addOne が呼ばれるようにします。空欄に入る正しい書き方はどれですか。",
+      "code_lang": "js",
+      "files": {
+        "index.html": "<!DOCTYPE html>\n<html lang=\"ja\">\n<head>\n  <meta charset=\"UTF-8\">\n  <title>星の図鑑</title>\n  <script src=\"script.js\" defer></script>\n</head>\n<body>\n  <button id=\"b\" type=\"button\">0</button>\n</body>\n</html>\n"
+      },
+      "code": "let count = 0;\nconst btn = document.querySelector(\"#b\");\n\nfunction addOne() {\n  count += 1;\n  btn.textContent = count;\n}\n\nbtn.addEventListener(\"click\", ___);\n",
+      "choices": [
+        "addOne",
+        "addOne()",
+        "\"addOne\""
+      ],
+      "answer": 0,
+      "check": {
+        "steps": [
+          {
+            "check": {
+              "select": "#b",
+              "text": "0"
+            }
+          },
+          {
+            "click": "#b"
+          },
+          {
+            "click": "#b"
+          }
+        ],
+        "checks": [
+          {
+            "select": "#b",
+            "text": "2"
+          }
+        ]
+      },
+      "explanation": "addEventListener には、() を付けずに関数そのもの（addOne）を渡します。addOne() と書くと登録の瞬間に実行され、文字列の \"addOne\" は関数ではないためエラーになります。"
+    },
+    {
+      "id": "toggle-state-output",
+      "type": "predict_output",
+      "question": "この JavaScript を実行したとき、コンソールに出力される内容を書いてください（#btn は button 要素で、btn.click() はクリックを起こします）。",
+      "code_lang": "js",
+      "files": {
+        "index.html": "<!DOCTYPE html>\n<html lang=\"ja\">\n<head>\n  <meta charset=\"UTF-8\">\n  <title>星の図鑑</title>\n  <script src=\"script.js\" defer></script>\n</head>\n<body>\n  <button id=\"btn\" type=\"button\">開く</button>\n</body>\n</html>\n"
+      },
+      "code": "let isOpen = false;\nconst btn = document.querySelector(\"#btn\");\n\nfunction render() {\n  if (isOpen) {\n    btn.textContent = \"閉じる\";\n  } else {\n    btn.textContent = \"開く\";\n  }\n  console.log(btn.textContent);\n}\n\nbtn.addEventListener(\"click\", () => {\n  isOpen = !isOpen;\n  render();\n});\n\nrender();\nbtn.click();\nbtn.click();\n",
+      "answer": "開く\n閉じる\n開く\n",
+      "explanation": "最初の render() で false なので「開く」、1回目のクリックで true になり「閉じる」、2回目のクリックで false に戻り「開く」が出力されます。"
+    },
+    {
+      "id": "const-state-error",
+      "type": "error_cause",
+      "question": "ボタン #fav をクリックしたときにエラーが出る原因はどれですか。",
+      "code_lang": "js",
+      "files": {
+        "index.html": "<!DOCTYPE html>\n<html lang=\"ja\">\n<head>\n  <meta charset=\"UTF-8\">\n  <title>星の図鑑</title>\n  <script src=\"script.js\" defer></script>\n</head>\n<body>\n  <button id=\"fav\" type=\"button\" aria-pressed=\"false\">お気に入り</button>\n</body>\n</html>\n"
+      },
+      "code": "const isLiked = false;\nconst btn = document.querySelector(\"#fav\");\n\nbtn.addEventListener(\"click\", () => {\n  isLiked = !isLiked;\n  if (isLiked) {\n    btn.setAttribute(\"aria-pressed\", \"true\");\n  } else {\n    btn.setAttribute(\"aria-pressed\", \"false\");\n  }\n});\n",
+      "expected_error": "TypeError",
+      "expected_line": 5,
+      "choices": [
+        "値を入れ直す変数 isLiked を const で作っている",
+        "addEventListener の第1引数が \"click\" だから",
+        "aria-pressed に \"true\" という文字列を渡しているから"
+      ],
+      "answer": 0,
+      "verify_fix": "let isLiked = false;\nconst btn = document.querySelector(\"#fav\");\n\nbtn.addEventListener(\"click\", () => {\n  isLiked = !isLiked;\n  if (isLiked) {\n    btn.setAttribute(\"aria-pressed\", \"true\");\n  } else {\n    btn.setAttribute(\"aria-pressed\", \"false\");\n  }\n});\n",
+      "check": {
+        "steps": [
+          {
+            "click": "#fav"
+          }
+        ],
+        "checks": [
+          {
+            "select": "#fav",
+            "attr": {
+              "aria-pressed": "true"
+            }
+          }
+        ]
+      },
+      "explanation": "const で作った変数には別の値を入れ直せないため、クリック時の isLiked = !isLiked; で TypeError になります。切り替わる状態は let で作ります。"
+    },
+    {
+      "id": "button-keyboard-access",
+      "type": "choice",
+      "question": "次の HTML の #a と #b の両方に、同じように click のイベントリスナーを登録しました。キーボードで選んで Enter キーを押したとき、click の処理が動くのはどれですか。",
+      "code_lang": "html",
+      "files": {
+        "script.js": "const a = document.querySelector(\"#a\");\nconst b = document.querySelector(\"#b\");\na.addEventListener(\"click\", () => {\n  a.classList.add(\"done\");\n});\nb.addEventListener(\"click\", () => {\n  b.classList.add(\"done\");\n});\n"
+      },
+      "code": "<button id=\"a\" type=\"button\">詳しい説明を見る</button>\n<div id=\"b\">詳しい説明を見る</div>\n<script src=\"script.js\" defer></script>\n",
+      "choices": [
+        "<button id=\"a\" type=\"button\"> だけ",
+        "<div id=\"b\"> だけ",
+        "#a と #b の両方"
+      ],
+      "answer": 0,
+      "choice_checks": [
+        {
+          "steps": [
+            {
+              "key": [
+                "#a",
+                "Enter"
+              ]
+            },
+            {
+              "key": [
+                "#b",
+                "Enter"
+              ]
+            }
+          ],
+          "checks": [
+            {
+              "select": "#a",
+              "class": [
+                "done"
+              ]
+            },
+            {
+              "select": "#b",
+              "class": [
+                "!done"
+              ]
+            }
+          ]
+        },
+        {
+          "steps": [
+            {
+              "key": [
+                "#a",
+                "Enter"
+              ]
+            },
+            {
+              "key": [
+                "#b",
+                "Enter"
+              ]
+            }
+          ],
+          "checks": [
+            {
+              "select": "#a",
+              "class": [
+                "!done"
+              ]
+            },
+            {
+              "select": "#b",
+              "class": [
+                "done"
+              ]
+            }
+          ]
+        },
+        {
+          "steps": [
+            {
+              "key": [
+                "#a",
+                "Enter"
+              ]
+            },
+            {
+              "key": [
+                "#b",
+                "Enter"
+              ]
+            }
+          ],
+          "checks": [
+            {
+              "select": "#a",
+              "class": [
+                "done"
+              ]
+            },
+            {
+              "select": "#b",
+              "class": [
+                "done"
+              ]
+            }
+          ]
+        }
+      ],
+      "explanation": "<button> はキーボードで操作できる標準の部品なので、Enter キーや Space キーで click イベントが起きます。<div> に click を登録しても、キーボードでは動きません。"
+    }
+  ]
+}

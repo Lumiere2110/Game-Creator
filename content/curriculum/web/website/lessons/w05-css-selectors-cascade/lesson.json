@@ -1,0 +1,302 @@
+{
+  "id": "w05-css-selectors-cascade",
+  "title": "CSS の仕組み・セレクター・詳細度とカスケード",
+  "concepts": [
+    "CSS の読み込み",
+    "ルールと宣言",
+    "セレクター",
+    "詳細度",
+    "カスケード",
+    "文字色と背景色"
+  ],
+  "review": {
+    "status": "unreviewed"
+  },
+  "sections": [
+    {
+      "type": "text",
+      "body": "HTML は「ここは見出し」「ここは段落」といった文章の構造を表します。これに対して、色や文字の大きさ、余白などの見た目を決める言葉が CSS（シーエスエス）です。\n\nこのコースでは、CSS を style.css のような別のファイル（外部スタイルシート）に書き、HTML の <head> の中から <link> 要素で読み込みます。<link> は中身を持たないボイド要素なので、終了タグは書きません。rel=\"stylesheet\" でスタイルシートだと伝え、href にファイル名を書きます。"
+    },
+    {
+      "type": "code",
+      "code_lang": "html",
+      "files": {
+        "style.css": "h1 {\n  color: navy;\n}\n"
+      },
+      "code": "<!DOCTYPE html>\n<html lang=\"ja\">\n<head>\n  <meta charset=\"UTF-8\">\n  <title>星の図鑑</title>\n  <link rel=\"stylesheet\" href=\"style.css\">\n</head>\n<body>\n  <h1>星の図鑑</h1>\n</body>\n</html>\n"
+    },
+    {
+      "type": "text",
+      "body": "CSS は「どの要素に」「どんな見た目を付けるか」を、ルール（ルールセット）として書きます。{ の前に書く対象をセレクター、{ と } で囲んだ部分を宣言ブロックといいます。\n\n宣言ブロックの中には、「プロパティ: 値;」の形で宣言を並べます。プロパティは変えたい見た目の種類で、文字の色は color、背景の色は background-color です。色は navy や white のような色の名前か、#1f2937 のような 16 進数の色コード（# の後に赤・緑・青の明るさを2桁ずつ書く）で表します。"
+    },
+    {
+      "type": "code",
+      "code_lang": "css",
+      "code": "body {\n  color: #1f2937;\n  background-color: #f5f5f5;\n}\n\nh1 {\n  color: navy;\n}\n"
+    },
+    {
+      "type": "text",
+      "body": "プロパティと値の間には : を、宣言の終わりには ; を書きます。; を書き忘れると次の行とつながってしまい、ブラウザーでは宣言が効かなくなります。このゲームでは、そうした書き忘れをエラーとして知らせます。"
+    },
+    {
+      "type": "code",
+      "code_lang": "css",
+      "code": "h1 {\n  color: navy\n  background-color: ivory;\n}\n",
+      "error": "CssMissingSemicolon",
+      "error_line": 2
+    },
+    {
+      "type": "text",
+      "body": "セレクターには、よく使う基本の形が3つあります。\n・要素セレクター（h1、p など）：同じタグ名の要素すべてに当たります。\n・クラスセレクター（.star-card のように先頭に .）：HTML で class=\"star-card\" と付けた要素に当たります。同じクラス名はページの中で何度でも使え、空白で区切って複数のクラスも付けられます（例：class=\"star-card featured\"）。見た目の指定にはクラスを使うのが基本です。\n・ID セレクター（#top のように先頭に #）：id=\"top\" の要素1つだけに当たります。id はページに1つしか付けられないため、見た目の指定にはなるべくクラスを使います。\n\nまた、color のように親から子孫へ引き継がれるプロパティもあります（継承）。body に color を書くと、中の見出しや段落もその文字色を受け継ぎます。background-color は引き継がれません。"
+    },
+    {
+      "type": "code",
+      "code_lang": "css",
+      "files": {
+        "index.html": "<link rel=\"stylesheet\" href=\"style.css\">\n<section class=\"star-card\">\n  <h2>ベガ</h2>\n</section>\n<section class=\"star-card featured\">\n  <h2>シリウス</h2>\n</section>\n"
+      },
+      "code": ".star-card {\n  background-color: white;\n  color: #1f2937;\n}\n\n.featured {\n  background-color: navy;\n  color: white;\n}\n"
+    },
+    {
+      "type": "text",
+      "body": "1つの要素に同じプロパティの宣言がいくつも当たったとき、どれを使うかを決める仕組みをカスケードといいます。\n\n1. まず、セレクターの絞り込みの強さを表す詳細度（Specificity）が高いルールが勝ちます。強さの順は「ID セレクター（#名前） ＞ クラスセレクター（.名前） ＞ 要素セレクター（p など）」です。\n2. 詳細度が同じなら、CSS ファイルの後（下の行）に書いたルールが勝ちます（後勝ち）。上の例では .star-card と .featured の詳細度が同じなので、下に書いた .featured の色が勝ちます。\n\n配色では、文字色と背景色の明暗の差（コントラスト）も大切です。暗い背景色に変えたときは文字色も明るくして、誰でも読みやすい配色を保ちます。"
+    }
+  ],
+  "task": {
+    "prompt": "星の図鑑のページに外部スタイルシートを読み込み、配色と強調カードの色分けを行ってください。index.html と style.css の2つのファイルを編集します。\n\n1. index.html の <head> の中に <link rel=\"stylesheet\" href=\"style.css\"> を書く\n2. style.css で、body の背景色（background-color）を #f5f5f5（whitesmoke でも可）、文字色（color）を #1f2937 にする\n3. style.css で、h1 の文字色を navy（#000080 でも可）にする\n4. style.css で、通常のカード（.star-card）の背景色を white（#ffffff でも可）、文字色を #1f2937 にする（文字色は body から引き継いでもよい）\n5. style.css で、おすすめのカード（.featured）の背景色を navy、文字色を white にする。.star-card の指定に負けないよう、詳細度や書く順番に気を付ける",
+    "files": [
+      "index.html",
+      "style.css"
+    ],
+    "tests": [
+      {
+        "name": "外部の CSS ファイルを読み込んでいる",
+        "checks": [
+          {
+            "select": "head link[rel=\"stylesheet\"]",
+            "attr": {
+              "href": "style.css"
+            },
+            "say": "<head> の中に <link rel=\"stylesheet\" href=\"style.css\"> を書きます。"
+          }
+        ]
+      },
+      {
+        "name": "ページ全体の色が設定されている",
+        "checks": [
+          {
+            "select": "body",
+            "style": {
+              "background-color": "#f5f5f5",
+              "color": "#1f2937"
+            }
+          }
+        ]
+      },
+      {
+        "name": "h1 の文字色が navy になっている",
+        "checks": [
+          {
+            "select": "h1",
+            "style": {
+              "color": "navy"
+            }
+          }
+        ]
+      },
+      {
+        "name": "通常のカードが白背景・濃い文字になっている",
+        "checks": [
+          {
+            "select": ".star-card:not(.featured)",
+            "min": 2,
+            "style": {
+              "background-color": "white",
+              "color": "#1f2937"
+            }
+          }
+        ]
+      },
+      {
+        "name": "強調カードが紺背景・白文字になっている",
+        "checks": [
+          {
+            "select": ".star-card.featured",
+            "count": 1,
+            "style": {
+              "background-color": "navy",
+              "color": "white"
+            }
+          }
+        ]
+      }
+    ],
+    "wrong_solutions": [
+      {
+        "folder": "wrong_no_link",
+        "why": "HTML に <link> タグがなく、style.css を読み込んでいない",
+        "fails": [
+          "外部の CSS ファイルを読み込んでいる",
+          "ページ全体の色が設定されている",
+          "h1 の文字色が navy になっている",
+          "通常のカードが白背景・濃い文字になっている",
+          "強調カードが紺背景・白文字になっている"
+        ]
+      },
+      {
+        "folder": "wrong_missing_dot",
+        "why": "クラスセレクターの先頭の . を書き忘れて star-card と書いてしまっている",
+        "fails": [
+          "通常のカードが白背景・濃い文字になっている"
+        ]
+      },
+      {
+        "folder": "wrong_cascade_order",
+        "why": ".featured を .star-card より前に書いてしまい、同じ詳細度の後勝ちで上書きされている",
+        "fails": [
+          "強調カードが紺背景・白文字になっている"
+        ]
+      },
+      {
+        "folder": "wrong_no_contrast",
+        "why": "強調カードの背景色を navy にしたが、文字色を white に変え忘れている",
+        "fails": [
+          "強調カードが紺背景・白文字になっている"
+        ]
+      }
+    ]
+  },
+  "quiz": [
+    {
+      "id": "specificity-winner",
+      "type": "choice",
+      "question": "<p class=\"lead\">ベガは夏の星です。</p> に、この CSS を当てたとき、文字の色はどれになりますか。",
+      "code_lang": "css",
+      "files": {
+        "index.html": "<link rel=\"stylesheet\" href=\"style.css\">\n<p class=\"lead\">ベガは夏の星です。</p>\n"
+      },
+      "code": ".lead {\n  color: teal;\n}\n\np {\n  color: gray;\n}\n",
+      "choices": [
+        "teal",
+        "gray",
+        "どちらの指定も付かない"
+      ],
+      "answer": 0,
+      "choice_checks": [
+        {
+          "select": "p",
+          "style": {
+            "color": "teal"
+          }
+        },
+        {
+          "select": "p",
+          "style": {
+            "color": "gray"
+          }
+        },
+        {
+          "select": "p",
+          "style": {
+            "color": false
+          }
+        }
+      ],
+      "explanation": "クラスセレクター（.lead）は要素セレクター（p）より詳細度が高いため、上に書かれていても .lead の color: teal; が勝ちます。"
+    },
+    {
+      "id": "cascade-order",
+      "type": "choice",
+      "question": "<section class=\"star-card featured\"><p>シリウス</p></section> に、この CSS を当てたとき、section の背景色はどれになりますか。",
+      "code_lang": "css",
+      "files": {
+        "index.html": "<link rel=\"stylesheet\" href=\"style.css\">\n<section class=\"star-card featured\"><p>シリウス</p></section>\n"
+      },
+      "code": ".featured {\n  background-color: navy;\n}\n\n.star-card {\n  background-color: ivory;\n}\n\nsection {\n  background-color: lightgray;\n}\n",
+      "choices": [
+        "navy",
+        "ivory",
+        "lightgray"
+      ],
+      "answer": 1,
+      "choice_checks": [
+        {
+          "select": "section",
+          "style": {
+            "background-color": "navy"
+          }
+        },
+        {
+          "select": "section",
+          "style": {
+            "background-color": "ivory"
+          }
+        },
+        {
+          "select": "section",
+          "style": {
+            "background-color": "lightgray"
+          }
+        }
+      ],
+      "explanation": "要素セレクター（section）より詳細度の高いクラスセレクター同士の勝負になり、同じ詳細度では CSS の後ろに書いた .star-card（ivory）が勝ちます。HTML の class 属性の中で書いた順番は関係ありません。"
+    },
+    {
+      "id": "class-selector-blank",
+      "type": "fill_blank",
+      "question": "<section class=\"star-card\"> の背景色を ivory にするには、空欄に何を入れますか。",
+      "code_lang": "css",
+      "files": {
+        "index.html": "<link rel=\"stylesheet\" href=\"style.css\">\n<section class=\"star-card\"><h2>ベガ</h2></section>\n"
+      },
+      "code": "___ {\n  background-color: ivory;\n}\n",
+      "choices": [
+        ".star-card",
+        "#star-card",
+        "star-card"
+      ],
+      "answer": 0,
+      "check": {
+        "checks": [
+          {
+            "select": ".star-card",
+            "style": {
+              "background-color": "ivory"
+            }
+          }
+        ]
+      },
+      "explanation": "class=\"star-card\" を選ぶクラスセレクターは、先頭に .（ドット）を付けて .star-card と書きます。# は id、記号なしは要素名を表します。"
+    },
+    {
+      "id": "css-missing-colon",
+      "type": "error_cause",
+      "question": "この CSS でエラーになる原因はどれですか。",
+      "code_lang": "css",
+      "files": {
+        "index.html": "<link rel=\"stylesheet\" href=\"style.css\">\n<h1>星の図鑑</h1>\n"
+      },
+      "code": "h1 {\n  color navy;\n}\n",
+      "expected_error": "CssMissingColon",
+      "expected_line": 2,
+      "choices": [
+        "プロパティ名 color と値 navy の間に : がない",
+        "セレクター h1 の前に . がない",
+        "宣言ブロックを閉じる } がない"
+      ],
+      "answer": 0,
+      "verify_fix": "h1 {\n  color: navy;\n}\n",
+      "check": {
+        "checks": [
+          {
+            "select": "h1",
+            "style": {
+              "color": "navy"
+            }
+          }
+        ]
+      },
+      "explanation": "CSS の宣言は「プロパティ: 値;」の形で、名前と値の間を :（コロン）で区切ります。"
+    }
+  ]
+}

@@ -1,0 +1,310 @@
+{
+  "id": "w12-dom-read-update",
+  "title": "DOM ツリーの取得と安全な書き換え",
+  "concepts": [
+    "script と defer",
+    "DOM ツリー",
+    "querySelector と querySelectorAll",
+    "textContent と innerHTML",
+    "classList"
+  ],
+  "review": {
+    "status": "unreviewed"
+  },
+  "sections": [
+    {
+      "type": "text",
+      "body": "前の単元では、JavaScript で計算や配列の操作をして console.log() で結果を出しました。ここからは、JavaScript を HTML のページとつないで、画面の文字や見た目を書き換えます。\n\nHTML から JavaScript のファイルを読み込むには、<head> の中に <script src=\"script.js\" defer></script> と書きます。<script> は終了タグの </script> が必ず要ります。\n\nここで大切なのが defer 属性です。ブラウザーは HTML を上から下へ読み込みます。defer がないと、<head> の <script> に着いた時点で <body> を読む前に JavaScript が動いてしまい、ページの中の要素が見つかりません。defer を付けると、HTML を最後まで読み込んでから script.js を実行してくれます。\n\nなお、HTML の中に直接コードを書く（<script> の中身や onclick 属性）のは安全面でも管理面でも避け、必ず別の script.js に書いて src で読み込みます。"
+    },
+    {
+      "type": "code",
+      "code_lang": "html",
+      "code": "<!DOCTYPE html>\n<html lang=\"ja\">\n<head>\n  <meta charset=\"UTF-8\">\n  <title>星の図鑑</title>\n  <script src=\"script.js\" defer></script>\n</head>\n<body>\n  <h1 id=\"title\">星の図鑑</h1>\n  <p class=\"star\">ベガ</p>\n  <p class=\"star\">シリウス</p>\n</body>\n</html>\n",
+      "files": {
+        "script.js": "// HTML を読み終わったあとに実行される\n"
+      }
+    },
+    {
+      "type": "text",
+      "body": "ブラウザーが HTML を読み込むと、入れ子になった要素が木の枝のようにつながったデータになります。これを DOM（ドム、Document Object Model）または DOM ツリーといいます。JavaScript からは document を通して DOM に触れます。\n\n要素を探すには、CSS と同じセレクターを使います。\n・document.querySelector(\"セレクター\")：当てはまる最初の1つの要素を返します。1つも見つからなければ null を返します。\n・document.querySelectorAll(\"セレクター\")：当てはまるすべての要素を NodeList（要素の集まり）として返します。個数は .length で調べられ、[0] などの番号や for...of で取り出せます。\n\nNodeList は配列（Array）そのものではないため、map() や filter() はそのままでは呼べません。配列のメソッドを使いたいときは [...stars] のように配列へ変えます。\n\n上の HTML に対して、#title の文字と .star の個数を調べてみましょう。"
+    },
+    {
+      "type": "code",
+      "code_lang": "js",
+      "code": "const title = document.querySelector(\"#title\");\nconst stars = document.querySelectorAll(\".star\");\nconsole.log(title.textContent);\nconsole.log(stars.length);\n",
+      "files": {
+        "index.html": "<!DOCTYPE html>\n<html lang=\"ja\">\n<head>\n  <meta charset=\"UTF-8\">\n  <title>星の図鑑</title>\n  <script src=\"script.js\" defer></script>\n</head>\n<body>\n  <h1 id=\"title\">星の図鑑</h1>\n  <p class=\"star\">ベガ</p>\n  <p class=\"star\">シリウス</p>\n</body>\n</html>\n"
+      },
+      "output": "星の図鑑\n2\n"
+    },
+    {
+      "type": "text",
+      "body": "<head> の <script src=\"script.js\"></script> に defer を書き忘れると、<body> が読まれる前に script.js が動くため、document.querySelector(\"#title\") は null を返します。セレクターのつづりを間違えたときも同じように null になります。\n\nnull に対して .textContent などを読んだり書き換えたりすると、TypeError になります。"
+    },
+    {
+      "type": "code",
+      "code_lang": "js",
+      "code": "// <head> の <script src=\"script.js\"></script> に defer がないとき\nconst title = document.querySelector(\"#title\");\nconsole.log(title.textContent);\n",
+      "files": {
+        "index.html": "<!DOCTYPE html>\n<html lang=\"ja\">\n<head>\n  <meta charset=\"UTF-8\">\n  <title>星の図鑑</title>\n  <script src=\"script.js\"></script>\n</head>\n<body>\n  <h1 id=\"title\">星の図鑑</h1>\n</body>\n</html>\n"
+      },
+      "error": "TypeError",
+      "error_line": 3
+    },
+    {
+      "type": "text",
+      "body": "要素の中の文字を書き換えるには、textContent に文字列を入れます。\n\n似た名前の innerHTML は、入れた文字列を HTML のタグとして解釈します。そのため、入力された文字などにタグが混ざっていると意図しない要素がページに埋め込まれ、悪意のあるスクリプトが動く危険（XSS：クロスサイトスクリプティング）につながります。textContent は <em> や <script> のようなタグの記号もただの文字としてそのまま扱うので安全です。文字を表示するときは、必ず textContent を使います。\n\n要素の見た目を JavaScript から変えたいときは、見た目のルールを CSS のクラスで用意しておき、classList でクラスを付け外しします。\n・el.classList.add(\"名前\")：クラスを付ける（元のクラスは残る）\n・el.classList.remove(\"名前\")：クラスを外す\n・el.classList.toggle(\"名前\")：なければ付け、あれば外す\n・el.classList.contains(\"名前\")：付いているかを true / false で返す\n\nclassName = \"名前\" のように直接上書きすると、元から付いていた別のクラスまで消えてしまうので、classList を使うのが安全です。"
+    },
+    {
+      "type": "code",
+      "code_lang": "js",
+      "code": "const title = document.querySelector(\"#title\");\ntitle.textContent = \"<em>ベガ</em>の図鑑\";\ntitle.classList.add(\"featured\");\nconsole.log(title.textContent);\nconsole.log(document.querySelector(\"em\"));\nconsole.log(title.classList.contains(\"featured\"));\n",
+      "files": {
+        "index.html": "<!DOCTYPE html>\n<html lang=\"ja\">\n<head>\n  <meta charset=\"UTF-8\">\n  <title>星の図鑑</title>\n  <script src=\"script.js\" defer></script>\n</head>\n<body>\n  <h1 id=\"title\">星の図鑑</h1>\n</body>\n</html>\n"
+      },
+      "output": "<em>ベガ</em>の図鑑\nnull\ntrue\n"
+    }
+  ],
+  "task": {
+    "prompt": "星の図鑑のページを、読み込み時に JavaScript で更新するように仕上げてください。index.html・style.css・script.js の3つのファイルを編集します。\n\n1. index.html の <head> の中に、<script src=\"script.js\" defer></script> を書く\n2. script.js で、次の4つを行う\n   ・#page-title の文字を textContent で「夏の星の図鑑」に書き換える\n   ・.star-item の要素を document.querySelectorAll(\".star-item\") で数え、#star-count の文字を textContent で「登録数：3件」にする（例：`登録数：${stars.length}件`）\n   ・#search-note の文字を textContent で「検索語：<script>ベガ</script>」にする（タグとして解釈されないよう innerHTML は使わない）\n   ・#top-star に classList.add(\"featured\") で featured クラスを付ける（元からある star-item クラスは残す）\n3. style.css に .featured のルールを書き、好きな背景色（background-color、transparent 以外）と太字（font-weight: bold;）を設定する\n\n「ブラウザーで見る」を押すと、script.js で書き換わった画面と強調の見た目を確かめられます。",
+    "files": [
+      "index.html",
+      "style.css",
+      "script.js"
+    ],
+    "tests": [
+      {
+        "name": "script.js を defer 付きで読み込んでいる",
+        "checks": [
+          {
+            "select": "head script[src$=\"script.js\"][defer]",
+            "count": 1,
+            "say": "<head> の中に <script src=\"script.js\" defer></script> を書きます。"
+          }
+        ]
+      },
+      {
+        "name": "見出しの文字が更新されている",
+        "checks": [
+          {
+            "select": "#page-title",
+            "text": "夏の星の図鑑"
+          }
+        ]
+      },
+      {
+        "name": "星の件数が表示されている",
+        "checks": [
+          {
+            "select": "#star-count",
+            "text": "登録数：3件"
+          }
+        ]
+      },
+      {
+        "name": "検索語がタグとして解釈されず文字として表示されている",
+        "checks": [
+          {
+            "select": "#search-note",
+            "text": "検索語：<script>ベガ</script>"
+          },
+          {
+            "select": "#search-note *",
+            "count": 0,
+            "say": "innerHTML ではなく textContent を使い、タグを文字としてそのまま表示します。"
+          }
+        ]
+      },
+      {
+        "name": "おすすめの星に featured クラスが付いている",
+        "checks": [
+          {
+            "select": "#top-star",
+            "class": [
+              "star-item",
+              "featured"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "featured クラスの見た目が設定されている",
+        "checks": [
+          {
+            "select": "#top-star",
+            "style": {
+              "background-color": true,
+              "font-weight": [
+                "bold",
+                "700"
+              ]
+            },
+            "style_not": {
+              "background-color": "transparent"
+            }
+          }
+        ]
+      }
+    ],
+    "wrong_solutions": [
+      {
+        "folder": "wrong_no_defer",
+        "why": "<head> の <script> に defer を書き忘れており、<body> を読む前に動いて TypeError になる",
+        "fails": [
+          "script.js を defer 付きで読み込んでいる",
+          "見出しの文字が更新されている",
+          "星の件数が表示されている",
+          "検索語がタグとして解釈されず文字として表示されている",
+          "おすすめの星に featured クラスが付いている",
+          "featured クラスの見た目が設定されている"
+        ]
+      },
+      {
+        "folder": "wrong_single_selector",
+        "why": "querySelectorAll ではなく querySelector を使い、stars.length が undefined になっている",
+        "fails": [
+          "星の件数が表示されている"
+        ]
+      },
+      {
+        "folder": "wrong_innerhtml",
+        "why": "#search-note に textContent ではなく innerHTML を使い、<script> がタグとして解釈されている",
+        "fails": [
+          "検索語がタグとして解釈されず文字として表示されている"
+        ]
+      },
+      {
+        "folder": "wrong_replace_class",
+        "why": "classList.add ではなく className で上書きし、元の star-item クラスを消している",
+        "fails": [
+          "おすすめの星に featured クラスが付いている"
+        ]
+      },
+      {
+        "folder": "wrong_no_class_style",
+        "why": "style.css に .featured のルールを書き忘れている",
+        "fails": [
+          "featured クラスの見た目が設定されている"
+        ]
+      }
+    ]
+  },
+  "quiz": [
+    {
+      "id": "script-defer",
+      "type": "fill_blank",
+      "question": "<head> の中で script.js を読み込み、HTML を最後まで読み込んでから実行されるようにするには、空欄に何を入れますか。",
+      "code_lang": "html",
+      "code": "<!DOCTYPE html>\n<html lang=\"ja\">\n<head>\n  <meta charset=\"UTF-8\">\n  <title>星の図鑑</title>\n  <script src=\"script.js\" ___></script>\n</head>\n<body>\n  <h1 id=\"title\">星の図鑑</h1>\n</body>\n</html>\n",
+      "files": {
+        "script.js": "const title = document.querySelector(\"#title\");\ntitle.textContent = \"夏の星の図鑑\";\n"
+      },
+      "choices": [
+        "defer",
+        "wait",
+        "after"
+      ],
+      "answer": 0,
+      "check": {
+        "checks": [
+          {
+            "select": "#title",
+            "text": "夏の星の図鑑"
+          }
+        ]
+      },
+      "explanation": "defer 属性を付けると、HTML を最後まで読み込んで DOM ができてから script.js が実行されます。付けないと <body> より前に動いてしまい、#title が見つからずエラーになります。"
+    },
+    {
+      "id": "query-and-class",
+      "type": "predict_output",
+      "question": "<p class=\"star\">ベガ</p> と <p class=\"star\">シリウス</p> があるページで、次の script.js を defer 付きで読み込んだときの出力を予想してください。",
+      "code_lang": "js",
+      "code": "const first = document.querySelector(\".star\");\nconst all = document.querySelectorAll(\".star\");\nfirst.classList.add(\"featured\");\nconsole.log(all.length);\nconsole.log(first.classList.contains(\"featured\"));\nconsole.log(all[1].classList.contains(\"featured\"));\n",
+      "files": {
+        "index.html": "<!DOCTYPE html>\n<html lang=\"ja\">\n<head>\n  <meta charset=\"UTF-8\">\n  <title>星の図鑑</title>\n  <script src=\"script.js\" defer></script>\n</head>\n<body>\n  <p class=\"star\">ベガ</p>\n  <p class=\"star\">シリウス</p>\n</body>\n</html>\n"
+      },
+      "answer": "2\ntrue\nfalse\n",
+      "explanation": "querySelectorAll(\".star\") は当てはまる2つすべてを集めるので all.length は 2 です。querySelector(\".star\") は最初の1つ（all[0]）だけを返すため、featured クラスが付くのは first だけで、all[1] には付きません。"
+    },
+    {
+      "id": "null-selector-error",
+      "type": "error_cause",
+      "question": "<h1 id=\"page-title\">星の図鑑</h1> があるページで、次の script.js を defer 付きで読み込むと TypeError になります。原因はどれですか。",
+      "code_lang": "js",
+      "code": "const title = document.querySelector(\".page-title\");\ntitle.textContent = \"夏の星の図鑑\";\n",
+      "files": {
+        "index.html": "<!DOCTYPE html>\n<html lang=\"ja\">\n<head>\n  <meta charset=\"UTF-8\">\n  <title>星の図鑑</title>\n  <script src=\"script.js\" defer></script>\n</head>\n<body>\n  <h1 id=\"page-title\">星の図鑑</h1>\n</body>\n</html>\n"
+      },
+      "expected_error": "TypeError",
+      "expected_line": 2,
+      "choices": [
+        "id を探すのに .page-title と書いてしまい、title が null になっている",
+        "const で作った変数は textContent を書き換えられない",
+        "h1 要素には textContent プロパティがない"
+      ],
+      "answer": 0,
+      "verify_fix": "const title = document.querySelector(\"#page-title\");\ntitle.textContent = \"夏の星の図鑑\";\n",
+      "check": {
+        "checks": [
+          {
+            "select": "#page-title",
+            "text": "夏の星の図鑑"
+          }
+        ]
+      },
+      "explanation": "id を指定するセレクターは #page-title です。.page-title はクラスを探すため要素が見つからず null になり、2行目で null の textContent を書き換えようとして TypeError になります。"
+    },
+    {
+      "id": "textcontent-safety",
+      "type": "choice",
+      "question": "<p id=\"msg\"></p> があるページで次のコードを実行したとき、#msg の中身はどうなりますか。",
+      "code_lang": "js",
+      "code": "const msg = document.querySelector(\"#msg\");\nmsg.textContent = \"<b>ベガ</b>\";\n",
+      "files": {
+        "index.html": "<!DOCTYPE html>\n<html lang=\"ja\">\n<head>\n  <meta charset=\"UTF-8\">\n  <title>星の図鑑</title>\n  <script src=\"script.js\" defer></script>\n</head>\n<body>\n  <p id=\"msg\"></p>\n</body>\n</html>\n"
+      },
+      "choices": [
+        "<b>ベガ</b> という文字がそのまま表示され、b 要素は作られない",
+        "b 要素が作られて、ベガ だけが太字で表示される",
+        "< や > がエラーになり、#msg の中身は空になる"
+      ],
+      "answer": 0,
+      "choice_checks": [
+        {
+          "checks": [
+            {
+              "select": "#msg",
+              "text": "<b>ベガ</b>"
+            },
+            {
+              "select": "#msg b",
+              "count": 0
+            }
+          ]
+        },
+        {
+          "checks": [
+            {
+              "select": "#msg b",
+              "count": 1
+            },
+            {
+              "select": "#msg",
+              "text": "ベガ"
+            }
+          ]
+        },
+        {
+          "checks": [
+            {
+              "select": "#msg",
+              "text": ""
+            }
+          ]
+        }
+      ],
+      "explanation": "textContent は文字列の中のタグを解釈せず、そのまま文字として入れます。もし innerHTML を使うとタグが HTML 要素として埋め込まれてしまい、入力された文字から悪意のあるスクリプトが動く危険（XSS）につながります。"
+    }
+  ]
+}
