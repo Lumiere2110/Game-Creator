@@ -164,8 +164,8 @@
      "pattern": "close-round"
     },
     {
-     "code": "int main(void) {\n    int a[3 = {1, 2, 3};\n    return a[0] - 1;\n}\n",
-     "line": 2,
+     "code": "int main(void) {\n    int a[3] = {1, 2, 3};\n    return a[0 - 1;\n}\n",
+     "line": 3,
      "pattern": "close-square"
     },
     {
@@ -248,7 +248,7 @@
      "cause": "関数の名前と ( ) の後に、{ も ; もありません。",
      "fix": "関数の中身を書くなら { で始めます。宣言だけなら ; を付けます。",
      "hints": [
-      "表示された行は、関数の名前が書いてある行ではない？",
+      "表示された行の、1つ上の行を見よう。関数の名前が書いてある？",
       "( ) の後に { がありますか。中身を書かない宣言なら、別の記号で終わります。"
      ]
     }
@@ -266,7 +266,7 @@
     },
     {
      "code": "int main(void)\n    return 0;\n}\n",
-     "line": 1,
+     "line": 2,
      "pattern": "function-body"
     }
    ],
@@ -284,7 +284,7 @@
      "answer": 0,
      "expect_output": "start\n",
      "explanation": "関数の本体は { で始めます。",
-     "error_line": 2
+     "error_line": 3
     },
     {
      "id": "p2-loop",
@@ -1630,11 +1630,11 @@
    "practice": [
     {
      "id": "p1-body",
-     "code": "#include <stdio.h>\nint twice(int n);\nint main(void) {\n    printf(\"%d\\n\", twice(5));\n    return 0;\n}\n\n",
-     "fix_line": 7,
+     "code": "#include <stdio.h>\nint twice(int n);\nint main(void) {\n    printf(\"%d\\n\", twice(5));\n    return 0;\n}\n",
+     "fix_line": 2,
      "choices": [
       "int twice(int n) { return n * 2; }",
-      "int twice(int n);",
+      "extern int twice(int n);",
       "int Twice(int n) { return n * 2; }",
       "int twise(int n) { return n * 2; }"
      ],
@@ -1683,13 +1683,13 @@
    "practice": [
     {
      "id": "p1-rename",
-     "code": "#include <stdio.h>\nvoid __wrap_free(void) {\n    puts(\"x\");\n}\nint main(void) {\n    puts(\"ok\");\n    return 0;\n}\n",
+     "code": "#include <stdio.h>\nvoid __wrap_free(void *p) {\n    (void)p;\n}\nint main(void) {\n    puts(\"ok\");\n    return 0;\n}\n",
      "fix_line": 2,
      "choices": [
-      "void show_x(void) {",
-      "void __wrap_malloc(void) {",
-      "void __wrap_calloc(void) {",
-      "void puts(void) {"
+      "void forget(void *p) {",
+      "void __wrap_malloc(void *p) {",
+      "void __wrap_calloc(void *p) {",
+      "void puts(void *p) {"
      ],
      "answer": 0,
      "expect_output": "ok\n",
@@ -2024,17 +2024,8 @@
      "fix": "足りない値や変数を書くか、余った記号を消します。",
      "hints": [
       "表示された文字の前後に、値がある？",
-      "演算子が続いていたり、余分な ) や , がない？"
-     ]
-    },
-    {
-     "id": "string",
-     "match": "^missing terminating",
-     "cause": "引用符 \" か ' が閉じていません。",
-     "fix": "文字列の終わりに、同じ引用符を書き足します。",
-     "hints": [
-      "その行の \" の数を数えよう。",
-      "文字列は、同じ行の中で閉じます。"
+      "演算子が続いていたり、余分な ) や , がない？",
+      "文字列の \" を閉じ忘れたときも、このエラーになります。"
      ]
     }
    ],
@@ -2042,6 +2033,11 @@
     {
      "code": "int main(void) {\n    int x = 3 + ;\n    return x;\n}\n",
      "line": 2,
+     "pattern": "expression"
+    },
+    {
+     "code": "#include <stdio.h>\nint main(void) {\n    puts(\"abc);\n    return 0;\n}\n",
+     "line": 3,
      "pattern": "expression"
     },
     {

@@ -81,6 +81,8 @@ LEARNER = {
                        {"error": ("undefined", "UseAfterFree", 9)}),
     "double_free": (main_of('    int *p = malloc(4);\n    free(p);\n    free(p);\n    puts("end");'), {"error": ("undefined", "DoubleFree", 7)}),
     "bad_free": (main_of('    int a[2] = {1, 2};\n    int *p = a + atoi("0");\n    free(p);'), {"error": ("undefined", "BadFree", 7)}),
+    "bad_free_inside": (main_of('    int *p = malloc(16);\n    if (p) free(p + 2);'), {"error": ("undefined", "BadFree", 6)}),
+    "bad_free_at_end": (main_of('    int *p = malloc(8);\n    if (p) free(p + 2);'), {"error": ("undefined", "BadFree", 6)}),
     "abort": (main_of('    printf("x");\n    abort();'), {"error": ("runtime", "Abort", 6), "stdout": "x"}),
     "recursion": (HEAD + "int f(int n) { volatile char b[1000]; b[0] = (char)n; return f(n + 1) + b[0]; }\nint main(void) { return f(0); }\n",
                   {"error": ("runtime", "StackOverflow", None)}),
