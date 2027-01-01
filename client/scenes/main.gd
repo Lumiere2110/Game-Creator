@@ -143,7 +143,8 @@ func show_title() -> void:
 	column.add_child(_button("設定", open_settings))
 	column.add_child(_button("操作一覧（F1）", func() -> void: open_onboarding(OnboardingPanel.MODE_SHORTCUTS)))
 	column.add_child(_button("このアプリについて", func() -> void: open_about()))
-	column.add_child(_button("終了", func() -> void: get_tree().quit()))
+	if not OS.has_feature("web"):  # ブラウザーでは、タブを閉じて終わる
+		column.add_child(_button("終了", func() -> void: get_tree().quit()))
 	_focus_control(start_btn)
 
 
@@ -862,7 +863,8 @@ func show_startup_error(report: Dictionary) -> void:
 	if bool(report.get("can_continue", false)) and not content.catalog.is_empty():
 		actions_row.add_child(_button("このままタイトルへ進む", show_title))
 
-	actions_row.add_child(_button("終了", func() -> void: get_tree().quit()))
+	if not OS.has_feature("web"):
+		actions_row.add_child(_button("終了", func() -> void: get_tree().quit()))
 	_focus_control(copy_diagnostics_button)
 
 

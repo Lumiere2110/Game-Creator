@@ -230,8 +230,8 @@ def run_web(payload_text: str) -> str:
     """HTML・CSS・JavaScript を1回分動かす（worker_js.py の main と同じ分け方）。JavaScript は QuickJS の中で動く。"""
     import worker_js
 
-    # ブラウザーの Web Worker は C の呼び出しの深さも限られる。512 KB だと、終わらない再帰でエンジンごと止まる
-    worker_js.JS_STACK_BYTES = 192 * 1024
+    # ブラウザーの Web Worker は C の呼び出しの深さも限られる。Chrome では 192 KB でも、終わらない再帰でエンジンごと止まった（128 KB では止まらない）
+    worker_js.JS_STACK_BYTES = 96 * 1024
     request = json.loads(payload_text)
     if "cases" in request:
         result = worker_js.grade(request["files"], request["cases"], request["js_timeout"])
