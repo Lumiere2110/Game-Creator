@@ -43,6 +43,11 @@ OK = {
                          {"stdout": "ok\n", "leaks": None}),
     "leak": (main_of('    int *p = malloc(40);\n    if (p) p[0] = 1;\n    puts("end");'), {"stdout": "end\n", "leaks": {"blocks": 1, "bytes": 40}, "warning": "MemoryLeak"}),
     "malloc_limit": (main_of('    size_t n = 0;\n    while (malloc(1000000)) n++;\n    printf("%d\\n", n > 30 && n < 64);'), {"stdout": "1\n"}),
+    "read_int": ('#include "gc_io.h"\nint main(void) {\n    printf("%d\\n", gc_input_ok());\n'
+                 '    for (int i = 0; i < 11; i++) { int v = gc_read_int(); printf("%d %d\\n", v, gc_input_ok()); }\n    return 0;\n}\n',
+                 {"stdin": "20\n -3 \n+7\r\n\nabc\n12x\n2147483647\n2147483648\n" + "9" * 200 + "\n5", "warnings": [],
+                  "stdout": "0\n20 1\n-3 1\n7 1\n0 0\n0 0\n0 0\n2147483647 1\n0 0\n0 0\n5 1\n0 0\n"}),
+    "own_read_int": ("#include <stdio.h>\nint gc_read_int(void) { return 4; }\nint main(void) { printf(\"%d\\n\", gc_read_int()); return 0; }\n", {"stdout": "4\n"}),
     "debug_stderr": (main_of('    fprintf(stderr, "debug");'), {"stderr": "debug"}),
 }
 
@@ -153,7 +158,7 @@ def differences(name: str, result: dict) -> list:
             found.append(f"列は {want['column']} のはず")
     elif error:
         found.append("エラーになった")
-    for key in ("stdout", "stderr", "exit_code", "leaks"):
+    for key in ("stdout", "stderr", "exit_code", "leaks", "warnings"):
         if key in want and result.get(key) != want[key]:
             found.append(f"{key} は {want[key]!r} のはず")
     if "warning" in want:

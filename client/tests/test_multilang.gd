@@ -21,6 +21,7 @@ static func run_all(tree: SceneTree, check_fn: Callable) -> void:
 	_test_startup_check_optional(check_fn)
 	await _test_error_help_and_warnings(tree, check_fn)
 	await _test_c_editor(tree, check_fn)
+	await _test_basic_task(tree, check_fn)
 	await _test_editor_multilang_config_and_notes(tree, check_fn)
 	await _test_main_freedev_multilang(tree, check_fn)
 	_remove_dir(TEST_ROOT)
@@ -612,6 +613,52 @@ static func _color_at(code_edit: CodeEdit, line: int, needle: String) -> Color:
 
 
 ## C 用の設定（content/languages/c/）で、コンパイルのボタン・補完・エラーと警告の表示を確かめる。C のランナーは動かさない。
+## 基本課題と応用課題：コードは別々に保存し、基本課題に合格しても進捗には入れない。
+static func _test_basic_task(tree: SceneTree, check_fn: Callable) -> void:
+	print("[C Basic task]")
+	var content := ContentDB.new()
+	content.load_catalog()
+	var c_lang: Dictionary = {}
+	for one: Dictionary in content.get_languages():
+		if one["id"] == "c":
+			c_lang = one
+	var genre: Dictionary = content.get_genres_for("c")[0]
+	var lesson_data: Dictionary = content.get_lesson("c", "snake", "c01-compile-main")
+	var passed_ids: Array[String] = []
+	var screen := EditorScreen.new()
+	screen.setup(content, c_lang, genre, TEST_ROOT + "/basic", lesson_data)
+	screen.lesson_task_passed.connect(func(id: String) -> void: passed_ids.append(id))
+	tree.root.add_child(screen)
+	await tree.process_frame
+	var basic_starter: String = str(lesson_data.get("basic_starter_code", ""))
+	check_fn.call(screen.basic_mode and basic_starter != "" and screen.editor.text == basic_starter,
+		"初めて開いたときは基本課題から始まる")
+	check_fn.call("基本課題" in screen.lesson_view.get_parsed_text() and "応用課題" in screen.lesson_view.get_parsed_text(),
+		"基本課題と応用課題の両方の課題文が出る")
+	check_fn.call(screen.grade_button.text == "基本課題を採点", "採点ボタンにどちらの課題かが出る")
+	var ok_result: Dictionary = {"ok": true, "passed": true, "cases": [], "error": null}
+	screen.show_grade_result(ok_result)
+	check_fn.call(passed_ids.is_empty(), "基本課題に合格しても進捗には入らない")
+	screen.editor.text = "// basic\n"
+	screen.switch_task()
+	check_fn.call(not screen.basic_mode and screen.editor.text == str(lesson_data.get("starter_code", "")),
+		"応用課題は応用課題の最初のコードから始まる")
+	check_fn.call(screen.store.slot == "c01-compile-main", "応用課題の保存先はこれまでと同じ")
+	screen.show_grade_result(ok_result)
+	check_fn.call(passed_ids == (["c01-compile-main"] as Array[String]), "応用課題に合格すると進捗に入る")
+	screen.editor.text = "// main\n"
+	screen.switch_task()
+	check_fn.call(screen.basic_mode and screen.editor.text == "// basic\n", "基本課題に戻ると、書いたコードが残っている")
+	screen.switch_task()
+	check_fn.call(screen.editor.text == "// main\n" and not screen.is_dirty, "応用課題のコードも残っている")
+	screen.queue_free()
+	await tree.process_frame
+
+	var python_lesson: Dictionary = content.get_lesson("python", "snake", "l01-print")
+	check_fn.call(not python_lesson.has("basic_task") and not python_lesson.has("basic_starter_code"),
+		"基本課題のない Python のレッスンは今までと同じ")
+
+
 static func _test_c_editor(tree: SceneTree, check_fn: Callable) -> void:
 	print("[C editor]")
 	var db := ContentDB.new()

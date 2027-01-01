@@ -1,0 +1,168 @@
+{
+  "id": "c02-printf-output",
+  "title": "printf と文字の出力",
+  "concepts": [
+    "printf",
+    "改行 \\n",
+    "書式指定子 %d %c %s",
+    "エスケープ"
+  ],
+  "review": {
+    "status": "unreviewed"
+  },
+  "sections": [
+    {
+      "type": "text",
+      "body": "printf も、画面に文字を出す関数です。puts と違い、自動では改行しません。改行したい所に \\n と書きます。"
+    },
+    {
+      "type": "code",
+      "code": "#include <stdio.h>\n\nint main(void) {\n    printf(\"AB\");\n    printf(\"CD\\n\");\n    printf(\"EF\\n\");\n    return 0;\n}\n",
+      "output": "ABCD\nEF\n"
+    },
+    {
+      "type": "text",
+      "body": "\\ と次の文字の組は、そのままでは書きにくい文字を表します（エスケープ）。\n\n\\n：改行　　\\t：タブ（位置をそろえる空白）\n\\\"：\" そのもの　　\\\\：\\ そのもの"
+    },
+    {
+      "type": "code",
+      "code": "#include <stdio.h>\n\nint main(void) {\n    printf(\"MSG: \\\"HI\\\"\\n\");\n    printf(\"A\\\\B\\n\");\n    return 0;\n}\n",
+      "output": "MSG: \"HI\"\nA\\B\n"
+    },
+    {
+      "type": "text",
+      "body": "数などの値を文の中に入れるときは、入れる場所に % で始まる印（書式指定子）を書き、値を , の後ろに並べます。\n\n%d：整数　　%c：1文字　　%s：文字の並び（文字列）\n\n印と値は、左から順に組になります。"
+    },
+    {
+      "type": "code",
+      "code": "#include <stdio.h>\n\nint main(void) {\n    printf(\"LEVEL %d\\n\", 5);\n    printf(\"%d + %d\\n\", 2, 3);\n    printf(\"KEY %c NAME %s\\n\", 'A', \"SNAKE\");\n    return 0;\n}\n",
+      "output": "LEVEL 5\n2 + 3\nKEY A NAME SNAKE\n"
+    },
+    {
+      "type": "text",
+      "body": "'A' のように ' ' で囲むと「1文字」、\"SNAKE\" のように \" \" で囲むと「文字列」です。1文字には %c、文字列には %s を使います。"
+    },
+    {
+      "type": "text",
+      "body": "印と値の種類が合わないと、コンパイラが警告を出します。警告だけならプログラムは作られますが、安心はできません。\n\nC の決まり（規格）では、種類の合わない値を渡したときに何が起こるかを決めていません。これを「未定義動作」と呼びます。変な数が出ることも、止まることも、正しく見えることもあります。警告が出たら、動かす前に直しましょう。"
+    },
+    {
+      "type": "code",
+      "code": "#include <stdio.h>\n\nint main(void) {\n    printf(\"SCORE %d\\n\", \"TEN\");\n    return 0;\n}\n",
+      "warning": "FormatMismatch",
+      "warning_line": 4
+    }
+  ],
+  "basic_task": {
+    "prompt": "printf で、次の2行を出そう。100 は %d、A は %c を使って入れよう。\n\nHP: 100\nRANK: A",
+    "starter": "basic_starter.c",
+    "solution": "basic_solution.c",
+    "tests": [
+      {
+        "name": "HP とランクを出す",
+        "stdout": "HP: 100\nRANK: A\n"
+      }
+    ],
+    "wrong_solutions": [
+      {
+        "file": "basic_wrong_swap.c",
+        "why": "印と値の組が入れかわっている",
+        "fails": [
+          "HP とランクを出す"
+        ]
+      }
+    ]
+  },
+  "task": {
+    "prompt": "盤面の情報を、printf で3行に出そう。20・15・0 は %d で入れよう。GO の前後には \" も出します。\n\nBOARD: 20x15\nSCORE: 0\nMSG: \"GO\"",
+    "starter": "starter.c",
+    "solution": "solution.c",
+    "tests": [
+      {
+        "name": "盤面の3行を出す",
+        "stdout": "BOARD: 20x15\nSCORE: 0\nMSG: \"GO\"\n"
+      }
+    ],
+    "wrong_solutions": [
+      {
+        "file": "wrong_no_newline.c",
+        "why": "2行目の終わりに \\n がなく、3行目とつながる",
+        "fails": [
+          "盤面の3行を出す"
+        ]
+      },
+      {
+        "file": "wrong_format_mismatch.c",
+        "why": "文字列を %d で出そうとしている（警告が出る。結果は決まっていない）",
+        "fails": [
+          "盤面の3行を出す"
+        ]
+      },
+      {
+        "file": "wrong_no_quotes.c",
+        "why": "GO の前後の \" を出していない",
+        "fails": [
+          "盤面の3行を出す"
+        ]
+      }
+    ]
+  },
+  "quiz": [
+    {
+      "id": "q1-output",
+      "type": "predict_output",
+      "question": "このプログラムの実行結果は？",
+      "code": "#include <stdio.h>\n\nint main(void) {\n    printf(\"X\");\n    printf(\"Y\\nZ\");\n    printf(\"\\n\");\n    return 0;\n}\n",
+      "answer": "XY\nZ\n",
+      "explanation": "printf は自動で改行しません。\\n のある所だけで行が変わります。"
+    },
+    {
+      "id": "q2-escape",
+      "type": "choice",
+      "question": "printf(\"\\\"A\\\"\\n\"); の実行結果は？",
+      "choices": [
+        "A",
+        "\"A\"",
+        "\\\"A\\\"",
+        "\\A\\"
+      ],
+      "answer": 1,
+      "verify_code": "#include <stdio.h>\n\nint main(void) {\n    printf(\"\\\"A\\\"\\n\");\n    return 0;\n}\n",
+      "explanation": "\\\" は \" そのものを1文字出します。\\ は出ません。"
+    },
+    {
+      "id": "q3-blank",
+      "type": "fill_blank",
+      "question": "「HP: 100」と出すには、空欄に何を入れる？",
+      "code": "#include <stdio.h>\n\nint main(void) {\n    printf(\"HP: ___\\n\", 100);\n    return 0;\n}\n",
+      "choices": [
+        "%d",
+        "%s",
+        "%c",
+        "d%"
+      ],
+      "answer": 0,
+      "expect_output": "HP: 100\n",
+      "explanation": "整数は %d で出します。%c だと、100 番の文字が出ます。%s は文字列用なので、整数を渡すと未定義動作になります。"
+    },
+    {
+      "id": "q4-error",
+      "type": "error_cause",
+      "question": "このコードは、コンパイルエラーになります。原因はどれ？",
+      "code": "#include <stdio.h>\n\nint main(void) {\n    printf(\"GO\\n\";\n    return 0;\n}\n",
+      "expected_error": "MissingParenthesis",
+      "expected_line": 4,
+      "show_error_name": true,
+      "choices": [
+        "printf の ( に対応する ) がない",
+        "\" の数が足りない",
+        "\\n は printf では使えない",
+        "printf の前に int が必要"
+      ],
+      "answer": 0,
+      "verify_fix": "#include <stdio.h>\n\nint main(void) {\n    printf(\"GO\\n\");\n    return 0;\n}\n",
+      "expect_output": "GO\n",
+      "explanation": "( を書いたら、対応する ) も書きます。最後は ); の形になります。"
+    }
+  ]
+}

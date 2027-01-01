@@ -1,0 +1,242 @@
+{
+  "id": "c05-safe-input",
+  "title": "安全な入力と数値の変換",
+  "concepts": [
+    "標準入力",
+    "gc_read_int",
+    "gc_input_ok",
+    "入力の確認"
+  ],
+  "review": {
+    "status": "unreviewed"
+  },
+  "sections": [
+    {
+      "type": "text",
+      "body": "ゲームは、外から入力を受け取って動きます。この画面の「入力」欄に書いた文字は、プログラムに1行ずつ渡されます（標準入力）。\n\n入力は、いつも正しいとは限りません。数を待っているのに、文字や空の行が来ることもあります。"
+    },
+    {
+      "type": "text",
+      "body": "C で入力を読む関数には scanf や fgets がありますが、安全に使うには、後で学ぶ配列やポインタの知識が必要です。そこで、このゲームが用意した gc_io.h を使います。標準の部品ではないので、\" \" で囲んで読み込みます。\n\ngc_read_int()：1行読んで、整数にして返す\ngc_input_ok()：直前の1行を正しく読めていれば 1、だめなら 0 を返す\n\n中身は、第2章で fgets と strtol を学んだ後に、自分で書きます。"
+    },
+    {
+      "type": "code",
+      "code": "#include <stdio.h>\n#include \"gc_io.h\"\n\nint main(void) {\n    int hp = gc_read_int();\n    printf(\"HP=%d\\n\", hp + 1);\n    return 0;\n}\n",
+      "stdin": "20\n",
+      "output": "HP=21\n"
+    },
+    {
+      "type": "text",
+      "body": "呼ぶたびに、次の1行を読みます。読んだ値は、変数に入れておきましょう。"
+    },
+    {
+      "type": "code",
+      "code": "#include <stdio.h>\n#include \"gc_io.h\"\n\nint main(void) {\n    int x = gc_read_int();\n    int y = gc_read_int();\n    printf(\"(%d, %d)\\n\", x, y);\n    return 0;\n}\n",
+      "stdin": "3\n-4\n",
+      "output": "(3, -4)\n"
+    },
+    {
+      "type": "text",
+      "body": "数にできない行のとき、gc_read_int() は 0 を返します。でも、本当に 0 と書いてあっても 0 です。見分けるために gc_input_ok() を使います。"
+    },
+    {
+      "type": "code",
+      "code": "#include <stdio.h>\n#include \"gc_io.h\"\n\nint main(void) {\n    int a = gc_read_int();\n    int a_ok = gc_input_ok();\n    int b = gc_read_int();\n    int b_ok = gc_input_ok();\n    printf(\"%d %d\\n\", a, a_ok);\n    printf(\"%d %d\\n\", b, b_ok);\n    return 0;\n}\n",
+      "stdin": "0\nabc\n",
+      "output": "0 1\n0 0\n"
+    },
+    {
+      "type": "text",
+      "body": "gc_input_ok() が答えるのは「直前の1行」だけです。次の行を読むと、前の行の結果は上書きされます。1行読むたびに、すぐ変数に入れておきましょう。\n\nint に入りきらない大きな数や、12x のように余分な文字が付いた行も、だめな入力になります。"
+    },
+    {
+      "type": "code",
+      "code": "#include <stdio.h>\n#include \"gc_io.h\"\n\nint main(void) {\n    int n = gc_read_int();\n    printf(\"%d %d\\n\", n, gc_input_ok());\n    return 0;\n}\n",
+      "stdin": "99999999999\n",
+      "output": "0 0\n"
+    },
+    {
+      "type": "text",
+      "body": "#include \"gc_io.h\" を忘れると、コンパイラは gc_read_int を知らないので、エラーになります。"
+    },
+    {
+      "type": "code",
+      "code": "#include <stdio.h>\n\nint main(void) {\n    int n = gc_read_int();\n    printf(\"%d\\n\", n);\n    return 0;\n}\n",
+      "error": "UndeclaredFunction",
+      "error_line": 4
+    }
+  ],
+  "basic_task": {
+    "prompt": "盤面の幅と高さを、1行ずつ読もう。マスの数（幅 × 高さ）を出そう。\n\n入力の例\n20\n15\n\n出力の例\nCELLS: 300",
+    "starter": "basic_starter.c",
+    "solution": "basic_solution.c",
+    "tests": [
+      {
+        "name": "20 と 15",
+        "stdin": "20\n15\n",
+        "stdout": "CELLS: 300\n"
+      },
+      {
+        "name": "1 と 1",
+        "stdin": "1\n1\n",
+        "stdout": "CELLS: 1\n"
+      },
+      {
+        "name": "0 と 5",
+        "stdin": "0\n5\n",
+        "stdout": "CELLS: 0\n"
+      }
+    ],
+    "wrong_solutions": [
+      {
+        "file": "basic_wrong_add.c",
+        "why": "かけ算ではなく、足し算をしている",
+        "fails": [
+          "20 と 15",
+          "1 と 1",
+          "0 と 5"
+        ]
+      },
+      {
+        "file": "basic_wrong_one_read.c",
+        "why": "1回しか読まず、幅を2回かけている",
+        "fails": [
+          "20 と 15"
+        ]
+      }
+    ]
+  },
+  "task": {
+    "prompt": "幅 w と高さ h を1行ずつ読もう。1行読むたびに、正しく読めたかを変数 ok1、ok2 に入れて、次の形で出そう。\n\n入力の例\nabc\n15\n\n出力の例\nw=0 ok1=0\nh=15 ok2=1\narea=0\n\narea は w × h です。",
+    "starter": "starter.c",
+    "solution": "solution.c",
+    "tests": [
+      {
+        "name": "20 と 15",
+        "stdin": "20\n15\n",
+        "stdout": "w=20 ok1=1\nh=15 ok2=1\narea=300\n"
+      },
+      {
+        "name": "1 と 1",
+        "stdin": "1\n1\n",
+        "stdout": "w=1 ok1=1\nh=1 ok2=1\narea=1\n"
+      },
+      {
+        "name": "0 と負の数",
+        "stdin": "0\n-3\n",
+        "stdout": "w=0 ok1=1\nh=-3 ok2=1\narea=0\n"
+      },
+      {
+        "name": "1行目が文字",
+        "stdin": "abc\n15\n",
+        "stdout": "w=0 ok1=0\nh=15 ok2=1\narea=0\n"
+      },
+      {
+        "name": "2行目が空",
+        "stdin": "8\n\n",
+        "stdout": "w=8 ok1=1\nh=0 ok2=0\narea=0\n"
+      },
+      {
+        "name": "1行目が大きすぎる数",
+        "hidden": true,
+        "stdin": "99999999999\n4\n",
+        "stdout": "w=0 ok1=0\nh=4 ok2=1\narea=0\n"
+      }
+    ],
+    "wrong_solutions": [
+      {
+        "file": "wrong_late_ok.c",
+        "why": "2行とも読んだ後で確かめるので、1行目の結果が分からない",
+        "fails": [
+          "1行目が文字",
+          "2行目が空",
+          "1行目が大きすぎる数"
+        ]
+      },
+      {
+        "file": "wrong_add.c",
+        "why": "w × h ではなく w + h を出している",
+        "fails": [
+          "20 と 15",
+          "1 と 1",
+          "0 と負の数",
+          "1行目が文字",
+          "2行目が空",
+          "1行目が大きすぎる数"
+        ]
+      },
+      {
+        "file": "wrong_always_ok.c",
+        "why": "確かめずに、いつも 1 を出している",
+        "fails": [
+          "1行目が文字",
+          "2行目が空",
+          "1行目が大きすぎる数"
+        ]
+      }
+    ]
+  },
+  "quiz": [
+    {
+      "id": "q1-output",
+      "type": "predict_output",
+      "question": "入力が「5」「x」の2行のとき、実行結果は？",
+      "code": "#include <stdio.h>\n#include \"gc_io.h\"\n\nint main(void) {\n    int a = gc_read_int();\n    int b = gc_read_int();\n    printf(\"%d %d %d\\n\", a, b, gc_input_ok());\n    return 0;\n}\n",
+      "stdin": "5\nx\n",
+      "answer": "5 0 0\n",
+      "explanation": "x は数にできないので b は 0 です。gc_input_ok() は直前の x の行について答えるので、0 になります。"
+    },
+    {
+      "id": "q2-zero",
+      "type": "choice",
+      "question": "入力が「0」の1行のとき、次のコードの実行結果は？",
+      "code": "#include <stdio.h>\n#include \"gc_io.h\"\n\nint main(void) {\n    int n = gc_read_int();\n    int ok = gc_input_ok();\n    printf(\"%d %d\\n\", n, ok);\n    return 0;\n}\n",
+      "stdin": "0\n",
+      "choices": [
+        "0 0",
+        "0 1",
+        "1 0",
+        "何も出ない"
+      ],
+      "answer": 1,
+      "verify_code": "#include <stdio.h>\n#include \"gc_io.h\"\n\nint main(void) {\n    int n = gc_read_int();\n    int ok = gc_input_ok();\n    printf(\"%d %d\\n\", n, ok);\n    return 0;\n}\n",
+      "explanation": "0 は正しい整数なので、値は 0、読み取りは成功で 1 です。値が 0 かどうかだけでは、失敗と見分けられません。"
+    },
+    {
+      "id": "q3-blank",
+      "type": "fill_blank",
+      "question": "空欄に何を入れると、入力された数を2倍にして出せる？",
+      "code": "#include <stdio.h>\n#include ___\n\nint main(void) {\n    int n = gc_read_int();\n    printf(\"%d\\n\", n * 2);\n    return 0;\n}\n",
+      "stdin": "7\n",
+      "choices": [
+        "\"gc_io.h\"",
+        "<stdlib.h>",
+        "<gc_read_int>",
+        "gc_io.h"
+      ],
+      "answer": 0,
+      "expect_output": "14\n",
+      "explanation": "gc_read_int の使い方は gc_io.h に書いてあります。このゲームが用意したヘッダーなので \" \" で囲みます。"
+    },
+    {
+      "id": "q4-reorder",
+      "type": "reorder",
+      "question": "1行読んで、「値 成否」を出すように並べよう。",
+      "lines": [
+        "    int n = gc_read_int();",
+        "    int ok = gc_input_ok();",
+        "    printf(\"%d %d\\n\", n, ok);"
+      ],
+      "prefix": "#include <stdio.h>\n#include \"gc_io.h\"\n\nint main(void) {\n",
+      "suffix": "    return 0;\n}",
+      "initial_order": [
+        2,
+        1,
+        0
+      ],
+      "stdin": "7\n",
+      "expect_output": "7 1\n",
+      "explanation": "読む、すぐに成否を確かめる、出す、の順です。読む前に確かめても、まだ1行も読んでいないので 0 になります。"
+    }
+  ]
+}

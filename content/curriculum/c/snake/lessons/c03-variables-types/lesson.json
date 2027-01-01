@@ -1,0 +1,175 @@
+{
+  "id": "c03-variables-types",
+  "title": "変数とデータ型",
+  "concepts": [
+    "変数",
+    "int・double・char",
+    "代入",
+    "const",
+    "初期化"
+  ],
+  "review": {
+    "status": "unreviewed"
+  },
+  "sections": [
+    {
+      "type": "text",
+      "body": "変数は、値を入れておく名前付きの箱です。C では、箱を作るとき（宣言）に、何を入れる箱かを「型」で決めます。\n\nint：整数　　double：小数も入る数　　char：1文字\n\n「型 名前 = 最初の値;」と書きます。"
+    },
+    {
+      "type": "code",
+      "code": "#include <stdio.h>\n\nint main(void) {\n    int lives = 3;\n    double speed = 1.5;\n    char mark = '@';\n    printf(\"%d %.1f %c\\n\", lives, speed, mark);\n    return 0;\n}\n",
+      "output": "3 1.5 @\n"
+    },
+    {
+      "type": "text",
+      "body": "double は %f で出します。%f だけだと小数点の後ろが6けた、%.1f なら1けたになります（入りきらない分は、近い値に丸めます）。"
+    },
+    {
+      "type": "code",
+      "code": "#include <stdio.h>\n\nint main(void) {\n    double rate = 0.256;\n    printf(\"%f\\n\", rate);\n    printf(\"%.1f\\n\", rate);\n    return 0;\n}\n",
+      "output": "0.256000\n0.3\n"
+    },
+    {
+      "type": "text",
+      "body": "= は「右の値を、左の変数に入れる」という命令（代入）です。算数の「等しい」ではありません。入れ直すと、前の値は消えます。2回目からは型を書きません。"
+    },
+    {
+      "type": "code",
+      "code": "#include <stdio.h>\n\nint main(void) {\n    int score = 0;\n    score = 10;\n    score = score + 5;\n    printf(\"%d\\n\", score);\n    return 0;\n}\n",
+      "output": "15\n"
+    },
+    {
+      "type": "text",
+      "body": "最初の値を入れずに読むと、どうなるでしょう。main の中で作った変数の中身は、自動では 0 になりません。規格では、こうした読み取りの結果は決まっておらず、未定義動作になります。たまたま 0 に見えることもあるので、気づきにくい間違いです。コンパイラの警告を手がかりに直しましょう。"
+    },
+    {
+      "type": "code",
+      "code": "#include <stdio.h>\n\nint main(void) {\n    int score;\n    printf(\"%d\\n\", score);\n    return 0;\n}\n",
+      "warning": "UninitializedVariable",
+      "warning_line": 5
+    },
+    {
+      "type": "text",
+      "body": "後から変えない値には、型の前に const を付けます。うっかり代入すると、コンパイルエラーで教えてくれます。盤面の大きさなど、決まった値に使います。"
+    },
+    {
+      "type": "code",
+      "code": "#include <stdio.h>\n\nint main(void) {\n    const int WIDTH = 20;\n    WIDTH = 30;\n    printf(\"%d\\n\", WIDTH);\n    return 0;\n}\n",
+      "error": "CompileError",
+      "error_line": 5
+    }
+  ],
+  "basic_task": {
+    "prompt": "変数 x に 10、y に 7、mark に文字 @ を入れて、変数を使って次のように出そう。\n\nPOS: (10, 7) @",
+    "starter": "basic_starter.c",
+    "solution": "basic_solution.c",
+    "tests": [
+      {
+        "name": "位置と文字を出す",
+        "stdout": "POS: (10, 7) @\n"
+      }
+    ],
+    "wrong_solutions": [
+      {
+        "file": "basic_wrong_swap.c",
+        "why": "x と y の順番が逆",
+        "fails": [
+          "位置と文字を出す"
+        ]
+      }
+    ]
+  },
+  "task": {
+    "prompt": "次の変数を作ろう。\n\n・変えない整数（const int）：WIDTH は 20、HEIGHT は 15\n・小数 speed は 1.5\n・整数 score は 0\n\nその後で score を 10 に変えて、変数を使って次のように出そう。speed は小数点の後ろ1けたです。\n\n20x15 SPEED=1.5 SCORE=10",
+    "starter": "starter.c",
+    "solution": "solution.c",
+    "tests": [
+      {
+        "name": "設定を1行で出す",
+        "stdout": "20x15 SPEED=1.5 SCORE=10\n"
+      }
+    ],
+    "wrong_solutions": [
+      {
+        "file": "wrong_no_update.c",
+        "why": "score を 10 に変えていない",
+        "fails": [
+          "設定を1行で出す"
+        ]
+      },
+      {
+        "file": "wrong_int_speed.c",
+        "why": "speed を int にしたので、小数点の後ろが消える",
+        "fails": [
+          "設定を1行で出す"
+        ]
+      },
+      {
+        "file": "wrong_digits.c",
+        "why": "%f のままなので、小数点の後ろが6けた出る",
+        "fails": [
+          "設定を1行で出す"
+        ]
+      }
+    ]
+  },
+  "quiz": [
+    {
+      "id": "q1-output",
+      "type": "predict_output",
+      "question": "このプログラムの実行結果は？",
+      "code": "#include <stdio.h>\n\nint main(void) {\n    int a = 1;\n    int b = 2;\n    a = b;\n    b = 5;\n    printf(\"%d %d\\n\", a, b);\n    return 0;\n}\n",
+      "answer": "2 5\n",
+      "explanation": "a = b; は、そのときの b の値 2 を a に写します。後で b を変えても、a は変わりません。"
+    },
+    {
+      "id": "q2-digits",
+      "type": "choice",
+      "question": "printf(\"%.2f\\n\", 3.14159); の実行結果は？",
+      "choices": [
+        "3.14",
+        "3.1",
+        "3.14159",
+        "3"
+      ],
+      "answer": 0,
+      "verify_code": "#include <stdio.h>\n\nint main(void) {\n    printf(\"%.2f\\n\", 3.14159);\n    return 0;\n}\n",
+      "explanation": "%.2f は、小数点の後ろを2けたにして出します。"
+    },
+    {
+      "id": "q3-blank",
+      "type": "fill_blank",
+      "question": "文字 # を入れて出すには、空欄にどの型を書く？",
+      "code": "#include <stdio.h>\n\nint main(void) {\n    ___ mark = '#';\n    printf(\"%c\\n\", mark);\n    return 0;\n}\n",
+      "choices": [
+        "char",
+        "double",
+        "string",
+        "Char"
+      ],
+      "answer": 0,
+      "expect_output": "#\n",
+      "explanation": "1文字を入れる型は char です。型の名前は小文字で書きます。C に string という型はありません。"
+    },
+    {
+      "id": "q4-error",
+      "type": "error_cause",
+      "question": "このコードは、コンパイルエラーになります。原因はどれ？",
+      "code": "#include <stdio.h>\n\nint main(void) {\n    hp = 30;\n    printf(\"%d\\n\", hp);\n    return 0;\n}\n",
+      "expected_error": "UndeclaredIdentifier",
+      "expected_line": 4,
+      "show_error_name": true,
+      "choices": [
+        "hp を、型を付けて宣言していない",
+        "hp という名前は短すぎる",
+        "30 を \" \" で囲んでいない",
+        "hp は大文字で書く決まり"
+      ],
+      "answer": 0,
+      "verify_fix": "#include <stdio.h>\n\nint main(void) {\n    int hp = 30;\n    printf(\"%d\\n\", hp);\n    return 0;\n}\n",
+      "expect_output": "30\n",
+      "explanation": "変数は、使う前に int hp = 30; のように型を付けて宣言します。"
+    }
+  ]
+}

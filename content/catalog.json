@@ -29,7 +29,7 @@
       "id": "snake",
       "name": "グリッドアクション（スネーク系）",
       "description": "マス目の上を動くキャラクターを、自分のコードで操る。",
-      "languages": ["python"],
+      "languages": ["python", "c"],
       "status": "in_development"
     },
     {

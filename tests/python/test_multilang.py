@@ -42,7 +42,7 @@ class FakeC:
         if "cases" in request:
             cases = [{"name": one["name"], "passed": not error and one["stdout"] == stdout, "error": error, "actual": stdout}
                      for one in request["cases"]]
-            return {"ok": True, "passed": all(one["passed"] for one in cases), "cases": cases, "error": None}
+            return {"ok": True, "passed": all(one["passed"] for one in cases), "cases": cases, "error": None, "warnings": warnings}
         return {"ok": not error, "stdout": stdout, "error": error, "warnings": warnings}
 
 
@@ -68,6 +68,19 @@ class CCourseTest(unittest.TestCase):
 
     def assertFinds(self, report: vc.Report, text: str) -> None:
         self.assertTrue(any(text in one for one in report.errors), report.errors)
+
+    def test_warnings_in_lessons(self):
+        def with_section(section: dict, **files):
+            return self.validate({**LESSON, "sections": [{"type": "code", **section}]}, FakeC(), files=files)
+
+        code = {"code": "OUT 5 WARN"}
+        self.assertFinds(with_section({**code, "output": "5\n"}), "警告 UnusedVariable")
+        self.assertEqual(with_section({**code, "warning": "UnusedVariable", "warning_line": 2}).errors, [])
+        self.assertFinds(with_section({**code, "warning": "UnusedVariable", "warning_line": 3}), "警告 UnusedVariable（3 行目）のはず")
+        self.assertFinds(with_section({"code": "OUT 5", "warning": "UnusedVariable", "warning_line": 2}), "警告なし")
+        self.assertFinds(with_section({**code, "output": "5\n", "warning": "UnusedVariable"}), "どれか1つ")
+        self.assertFinds(self.validate({**LESSON, "sections": [LESSON["sections"][0]], "task": TASK}, FakeC(),
+                                       files={"solution.c": "OUT 1 WARN"}), "警告 UnusedVariable")
 
     def test_missing_c_runner_is_an_error(self):
         report = self.validate()

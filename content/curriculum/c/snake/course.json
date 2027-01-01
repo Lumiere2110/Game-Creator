@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "language": "c",
+  "genre": "snake",
+  "title": "C言語でスネークゲームを作る",
+  "description": "コンパイルの仕組みから始めて、メモリを理解しながら、自分のコードで動くゲームを完成させる。",
+  "c_standard": "c17",
+  "units": [
+    {
+      "id": "u01-basics",
+      "title": "基礎：書いて、コンパイルして、動かす",
+      "lessons": [
+        "c01-compile-main",
+        "c02-printf-output",
+        "c03-variables-types",
+        "c04-operators-division",
+        "c05-safe-input"
+      ]
+    }
+  ]
+}

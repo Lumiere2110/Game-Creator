@@ -1,0 +1,176 @@
+{
+  "id": "c01-compile-main",
+  "title": "コンパイルと main 関数",
+  "concepts": [
+    "コンパイル",
+    "リンク",
+    "main 関数",
+    "puts",
+    "コメント"
+  ],
+  "review": {
+    "status": "unreviewed"
+  },
+  "sections": [
+    {
+      "type": "text",
+      "body": "C のプログラムは、書いた文章（ソースコード）のままでは動きません。次の順に、動く形へ作り変えてから実行します。\n\n1. コンパイル：ソースコードを、機械の命令に変える\n2. リンク：用意された部品（画面に出す機能など）とつないで、1つのプログラムにまとめる\n3. 実行：できたプログラムを動かす"
+    },
+    {
+      "type": "text",
+      "body": "この画面の「コンパイル」ボタンは、1 と 2 だけを行います。「実行」ボタンは、3 までまとめて行います。まず、いちばん短い形を見てみましょう。"
+    },
+    {
+      "type": "code",
+      "code": "#include <stdio.h>\n\nint main(void) {\n    puts(\"HELLO\");\n    return 0;\n}\n",
+      "output": "HELLO\n"
+    },
+    {
+      "type": "text",
+      "body": "1行ずつ見ていきます。\n\n・#include <stdio.h>：画面に出す機能などの「使い方の説明」を読み込みます。\n・int main(void) { … }：プログラムは main から始まります。することは { と } の間に書きます。\n・puts(\"HELLO\");：\" \" の中の文字を出して、最後に改行します。\n・return 0;：「問題なく終わった」と知らせて、main を終えます。\n\nint や void の意味は、後のレッスンで説明します。今は、決まった形として書きましょう。"
+    },
+    {
+      "type": "text",
+      "body": "{ } の中は、上から順に実行されます。1つの命令（文）の終わりには ; を付けます。// から行の終わりまではコメント（メモ）で、コンパイルのときに無視されます。"
+    },
+    {
+      "type": "code",
+      "code": "#include <stdio.h>\n\nint main(void) {\n    puts(\"READY\");  // 1行目に出る\n    puts(\"GO\");     // 2行目に出る\n    return 0;\n}\n",
+      "output": "READY\nGO\n"
+    },
+    {
+      "type": "text",
+      "body": "; を忘れると、コンパイルエラーになります。コンパイルできなければプログラムは作られないので、手前の puts(\"A\"); も実行されません。"
+    },
+    {
+      "type": "code",
+      "code": "#include <stdio.h>\n\nint main(void) {\n    puts(\"A\");\n    puts(\"B\")\n    return 0;\n}\n",
+      "error": "MissingSemicolon",
+      "error_line": 5
+    },
+    {
+      "type": "text",
+      "body": "main のつづりを間違えると、今度はリンクでエラーになります。文としては正しいのでコンパイルは通りますが、始まりの main がどこにもないからです。リンクのエラーには行番号が出ません。"
+    },
+    {
+      "type": "code",
+      "code": "#include <stdio.h>\n\nint mian(void) {\n    puts(\"START\");\n    return 0;\n}\n",
+      "error": "UndefinedSymbol"
+    }
+  ],
+  "basic_task": {
+    "prompt": "画面に READY と1行出そう。\n\nREADY",
+    "starter": "basic_starter.c",
+    "solution": "basic_solution.c",
+    "tests": [
+      {
+        "name": "READY と出す",
+        "stdout": "READY\n"
+      }
+    ],
+    "wrong_solutions": [
+      {
+        "file": "basic_wrong_case.c",
+        "why": "大文字と小文字は違う文字として扱われる",
+        "fails": [
+          "READY と出す"
+        ]
+      }
+    ]
+  },
+  "task": {
+    "prompt": "ゲームの始まりに出す3行を、puts を3回使って出そう。\n\nGAME CREATOR\nC17 MODE\nSTART",
+    "starter": "starter.c",
+    "solution": "solution.c",
+    "tests": [
+      {
+        "name": "3行を順に出す",
+        "stdout": "GAME CREATOR\nC17 MODE\nSTART\n"
+      }
+    ],
+    "wrong_solutions": [
+      {
+        "file": "wrong_no_semi.c",
+        "why": "2つ目の puts の終わりに ; がない（コンパイルエラー）",
+        "fails": [
+          "3行を順に出す"
+        ]
+      },
+      {
+        "file": "wrong_typo_main.c",
+        "why": "main のつづりが違う（リンクエラー）",
+        "fails": [
+          "3行を順に出す"
+        ]
+      },
+      {
+        "file": "wrong_order.c",
+        "why": "puts の順番が違う",
+        "fails": [
+          "3行を順に出す"
+        ]
+      }
+    ]
+  },
+  "quiz": [
+    {
+      "id": "q1-output",
+      "type": "predict_output",
+      "question": "このプログラムの実行結果は？",
+      "code": "#include <stdio.h>\n\nint main(void) {\n    puts(\"ONE\");\n    // puts(\"TWO\");\n    puts(\"THREE\");\n    return 0;\n}\n",
+      "answer": "ONE\nTHREE\n",
+      "explanation": "// から後ろはコメントなので、TWO を出す行は実行されません。"
+    },
+    {
+      "id": "q2-stage",
+      "type": "choice",
+      "question": "コンパイルエラーが出たとき、プログラムはどうなる？",
+      "choices": [
+        "エラーの行の手前まで実行される",
+        "プログラムが作られないので、1行も実行されない",
+        "エラーの行だけを飛ばして実行される",
+        "最後まで実行してから、エラーが出る"
+      ],
+      "answer": 1,
+      "explanation": "コンパイルは、動かす前の作業です。失敗するとプログラムができないので、1行も実行されません。"
+    },
+    {
+      "id": "q3-error",
+      "type": "error_cause",
+      "question": "このコードは、コンパイルエラーになります。原因はどれ？",
+      "code": "#include <stdio.h>\n\nint main(void) {\n    puts(\"START\")\n    return 0;\n}\n",
+      "expected_error": "MissingSemicolon",
+      "expected_line": 4,
+      "show_error_name": true,
+      "choices": [
+        "puts の行の終わりに ; がない",
+        "START を小文字で書いていない",
+        "return 0; が余分",
+        "#include の行の終わりに ; がない"
+      ],
+      "answer": 0,
+      "verify_fix": "#include <stdio.h>\n\nint main(void) {\n    puts(\"START\");\n    return 0;\n}\n",
+      "expect_output": "START\n",
+      "explanation": "文の終わりには ; が必要です。#include の行は文ではないので、; を付けません。"
+    },
+    {
+      "id": "q4-reorder",
+      "type": "reorder",
+      "question": "1行目に LOAD、2行目に PLAY、3行目に SAVE と出るように、正しい順に並べよう。",
+      "lines": [
+        "    puts(\"LOAD\");",
+        "    puts(\"PLAY\");",
+        "    puts(\"SAVE\");"
+      ],
+      "prefix": "#include <stdio.h>\n\nint main(void) {\n",
+      "suffix": "    return 0;\n}",
+      "initial_order": [
+        1,
+        2,
+        0
+      ],
+      "expect_output": "LOAD\nPLAY\nSAVE\n",
+      "explanation": "main の中は、上から順に実行されます。"
+    }
+  ]
+}

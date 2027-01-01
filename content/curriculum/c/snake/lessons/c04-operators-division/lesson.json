@@ -1,0 +1,184 @@
+{
+  "id": "c04-operators-division",
+  "title": "演算子と整数の割り算",
+  "concepts": [
+    "四則演算",
+    "余り %",
+    "キャスト",
+    "+= と ++",
+    "0 での割り算"
+  ],
+  "review": {
+    "status": "unreviewed"
+  },
+  "sections": [
+    {
+      "type": "text",
+      "body": "計算には + - * / を使います。かけ算と割り算が先で、( ) の中はさらに先です。\n\nint どうしの割り算は、小数点より下を切り捨てて整数になります。余りは % で求めます。printf の中で % という文字を書式に使うのとは、別の意味です。"
+    },
+    {
+      "type": "code",
+      "code": "#include <stdio.h>\n\nint main(void) {\n    int a = 17;\n    int b = 5;\n    printf(\"%d\\n\", a + b * 2);\n    printf(\"%d\\n\", (a + b) * 2);\n    printf(\"%d %d\\n\", a / b, a % b);\n    return 0;\n}\n",
+      "output": "27\n44\n3 2\n"
+    },
+    {
+      "type": "text",
+      "body": "小数の答えが欲しいときは、割る前に片方を double にします。(double)a のように型を ( ) で書くと、その場だけ型を変えた値になります（キャスト）。\n\n(double)(a / b) では遅すぎます。先に整数の割り算で切り捨ててから、double に変えるからです。"
+    },
+    {
+      "type": "code",
+      "code": "#include <stdio.h>\n\nint main(void) {\n    int a = 7;\n    int b = 2;\n    printf(\"%.2f\\n\", (double)a / b);\n    printf(\"%.2f\\n\", (double)(a / b));\n    return 0;\n}\n",
+      "output": "3.50\n3.00\n"
+    },
+    {
+      "type": "text",
+      "body": "自分自身に計算する短い書き方もあります。\n\nx += 3; は x = x + 3;\nx -= 3; は x = x - 3;\nx++; は x を 1 増やす"
+    },
+    {
+      "type": "code",
+      "code": "#include <stdio.h>\n\nint main(void) {\n    int score = 10;\n    score += 5;\n    score -= 2;\n    score++;\n    printf(\"%d\\n\", score);\n    return 0;\n}\n",
+      "output": "14\n"
+    },
+    {
+      "type": "text",
+      "body": "盤面のマスに、左上から右へ 0、1、2… と通し番号を付けると、/ と % で位置が分かります。幅 4 の盤面の 6 番は、6 % 4 = 2 で左から 2、6 / 4 = 1 で上から 1 です（どちらも 0 から数えます）。\n\n 0  1  2  3\n 4  5  6  7"
+    },
+    {
+      "type": "code",
+      "code": "#include <stdio.h>\n\nint main(void) {\n    int w = 4;\n    int idx = 6;\n    printf(\"x=%d y=%d\\n\", idx % w, idx / w);\n    return 0;\n}\n",
+      "output": "x=2 y=1\n"
+    },
+    {
+      "type": "text",
+      "body": "整数を 0 で割ることはできません。規格では未定義動作です。普通のパソコンでは強制終了することが多く、この学習環境では見つけて止めます。"
+    },
+    {
+      "type": "code",
+      "code": "#include <stdio.h>\n\nint main(void) {\n    int total = 30;\n    int count = 0;\n    printf(\"%d\\n\", total / count);\n    return 0;\n}\n",
+      "error": "DivisionByZero",
+      "error_line": 6
+    },
+    {
+      "type": "text",
+      "body": "int に入る数にも限りがあります。この環境では、およそ -21億 から 21億 までです。計算の結果が範囲を超えるのも、未定義動作です。"
+    },
+    {
+      "type": "code",
+      "code": "#include <stdio.h>\n\nint main(void) {\n    int score = 2147483647;\n    score = score + 1;\n    printf(\"%d\\n\", score);\n    return 0;\n}\n",
+      "error": "IntegerOverflow",
+      "error_line": 5
+    }
+  ],
+  "basic_task": {
+    "prompt": "a = 7、b = 2 の、割り算の答えを3つ出そう。\n\n1行目：整数の商\n2行目：余り\n3行目：小数の商（小数点の後ろ2けた）\n\n3\n1\n3.50",
+    "starter": "basic_starter.c",
+    "solution": "basic_solution.c",
+    "tests": [
+      {
+        "name": "商・余り・小数の商を出す",
+        "stdout": "3\n1\n3.50\n"
+      }
+    ],
+    "wrong_solutions": [
+      {
+        "file": "basic_wrong_late_cast.c",
+        "why": "整数の割り算をした後で double にしている",
+        "fails": [
+          "商・余り・小数の商を出す"
+        ]
+      }
+    ]
+  },
+  "task": {
+    "prompt": "幅 w = 5 の盤面で、通し番号 idx = 13 のマスの位置と、進み具合を出そう。\n\n・位置は (左からの番号, 上からの番号)。どちらも 0 から数えます\n・進み具合は (idx + 1) × 100 ÷ 20 を、小数点の後ろ1けたで\n\nPOS: (3, 2)\nPROGRESS: 70.0",
+    "starter": "starter.c",
+    "solution": "solution.c",
+    "tests": [
+      {
+        "name": "位置と進み具合を出す",
+        "stdout": "POS: (3, 2)\nPROGRESS: 70.0\n"
+      }
+    ],
+    "wrong_solutions": [
+      {
+        "file": "wrong_int_div.c",
+        "why": "(idx + 1) / 20 を整数で計算するので、0 になってしまう",
+        "fails": [
+          "位置と進み具合を出す"
+        ]
+      },
+      {
+        "file": "wrong_swap.c",
+        "why": "/ と % が逆",
+        "fails": [
+          "位置と進み具合を出す"
+        ]
+      },
+      {
+        "file": "wrong_div_zero.c",
+        "why": "w が 0 のまま割っている",
+        "fails": [
+          "位置と進み具合を出す"
+        ]
+      }
+    ]
+  },
+  "quiz": [
+    {
+      "id": "q1-output",
+      "type": "predict_output",
+      "question": "このプログラムの実行結果は？",
+      "code": "#include <stdio.h>\n\nint main(void) {\n    int n = 20;\n    printf(\"%d %d\\n\", n / 6, n % 6);\n    return 0;\n}\n",
+      "answer": "3 2\n",
+      "explanation": "20 ÷ 6 は 3 あまり 2 です。/ で商、% で余りが出ます。"
+    },
+    {
+      "id": "q2-order",
+      "type": "choice",
+      "question": "printf(\"%d\\n\", 7 / 2 * 2); の実行結果は？",
+      "choices": [
+        "7",
+        "6",
+        "8",
+        "3"
+      ],
+      "answer": 1,
+      "verify_code": "#include <stdio.h>\n\nint main(void) {\n    printf(\"%d\\n\", 7 / 2 * 2);\n    return 0;\n}\n",
+      "explanation": "左から順に計算します。7 / 2 は切り捨てで 3、3 * 2 で 6 です。"
+    },
+    {
+      "id": "q3-blank",
+      "type": "fill_blank",
+      "question": "2.5 と出すには、空欄に何を入れる？",
+      "code": "#include <stdio.h>\n\nint main(void) {\n    int a = 5;\n    int b = 2;\n    printf(\"%.1f\\n\", ___);\n    return 0;\n}\n",
+      "choices": [
+        "(double)a / b",
+        "(double)(a / b)",
+        "(double)a % b",
+        "(double)a * b"
+      ],
+      "answer": 0,
+      "expect_output": "2.5\n",
+      "explanation": "割る前に double にします。(double)(a / b) は、先に切り捨てるので 2.0 です。% は整数どうしでしか使えません。"
+    },
+    {
+      "id": "q4-error",
+      "type": "error_cause",
+      "question": "このコードは、実行すると止まります。原因はどれ？",
+      "code": "#include <stdio.h>\n\nint main(void) {\n    int cores = 12;\n    int teams = 0;\n    printf(\"%d\\n\", cores / teams);\n    return 0;\n}\n",
+      "expected_error": "DivisionByZero",
+      "expected_line": 6,
+      "show_error_name": true,
+      "choices": [
+        "teams が 0 なので、0 で割っている",
+        "12 は割り算できない数",
+        "/ ではなく ÷ と書く",
+        "答えが小数になるから"
+      ],
+      "answer": 0,
+      "verify_fix": "#include <stdio.h>\n\nint main(void) {\n    int cores = 12;\n    int teams = 4;\n    printf(\"%d\\n\", cores / teams);\n    return 0;\n}\n",
+      "expect_output": "3\n",
+      "explanation": "整数を 0 で割るのは未定義動作です。割る数が 0 にならないようにします。"
+    }
+  ]
+}

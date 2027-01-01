@@ -149,6 +149,16 @@ func _c_editor_shots(genre: Dictionary) -> void:
 		"name": "MissingParenthesis", "message": "expected ')'\n（6 行目：to match this '('）", "file": "main.c", "line": 6, "column": 32, "traceback": []}})
 	await _shot("c_error")
 	screen.queue_free()
+	for id: String in ["c01-compile-main", "c03-variables-types", "c05-safe-input"]:
+		screen = EditorScreen.new()
+		screen.setup(_main.content, c_lang, genre, TEST_DIR + "/c_projects", _main.content.get_lesson("c", "snake", id))
+		root.add_child(screen)
+		screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		await _shot(id)
+		await process_frame
+		screen.lesson_view.scroll_to_line(screen.lesson_view.get_line_count() - 1)
+		await _shot(id + "_task")
+		screen.queue_free()
 	_main.show()
 	await process_frame
 

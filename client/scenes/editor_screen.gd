@@ -79,6 +79,9 @@ var caret_label: Label
 var run_button: Button
 var compile_button: Button = null  # コンパイルだけを行うボタン（editor.json の compile_button が true の言語だけ）
 var grade_button: Button
+var task_switch_button: Button = null
+## 基本課題（lesson.json の basic_task）に取り組んでいるか。コードは応用課題と別に保存し、合格は記録しない。
+var basic_mode := false
 var quiz_button: Button = null
 var quiz_panel: QuizPanel = null
 var lesson_view: RichTextLabel
@@ -188,6 +191,49 @@ func has_lesson() -> bool:
 	return not lesson.is_empty()
 
 
+## 基本課題のあるレッスンか（1ファイルの、ゲームを動かさないレッスンだけ）。
+func has_basic_task() -> bool:
+	return lesson.get("basic_task") is Dictionary and not game_mode and not is_multi_file()
+
+
+func _current_task() -> Dictionary:
+	var task: Variant = lesson.get("basic_task" if basic_mode else "task", {})
+	return task if task is Dictionary else {}
+
+
+func _set_basic_mode(value: bool) -> void:
+	basic_mode = value
+	store.slot = str(lesson.get("id", "")) + ("_basic" if value else "")
+
+
+## 基本課題と応用課題を切り替える。今のコードは保存してから切り替える。
+func switch_task() -> void:
+	if not has_basic_task() or is_running or has_active_overlay() or not save_code():
+		return
+	clear_error_line()
+	_set_basic_mode(not basic_mode)
+	_initial_starter_code = str(lesson.get("basic_starter_code" if basic_mode else "starter_code", ""))
+	_saved_text = store.load_code() if store.exists() else _initial_starter_code
+	editor.text = _saved_text
+	editor.clear_undo_history()
+	_refresh_dirty()
+	current_error = {}
+	show_no_error("")
+	output_box.text = ""
+	test_view.clear()
+	test_view.add_text("「採点」を押すと、%sのテストを実行します。" % ("基本課題" if basic_mode else "応用課題"))
+	_refresh_task_switch()
+	render_lesson(lesson_view, lesson, ui_scale)
+	status_label.text = "%sに切り替えました" % ("基本課題" if basic_mode else "応用課題")
+	editor.grab_focus()
+
+
+func _refresh_task_switch() -> void:
+	if task_switch_button != null:
+		task_switch_button.text = "応用課題へ" if basic_mode else "基本課題へ"
+		grade_button.text = "基本課題を採点" if basic_mode else "応用課題を採点"
+
+
 func has_active_overlay() -> bool:
 	return practice_panel != null or quiz_panel != null or freedev_panel != null or sample_confirm_dialog != null
 
@@ -217,10 +263,12 @@ func _has_quiz_items() -> bool:
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if has_basic_task():
+		_set_basic_mode(not store.exists())  # 応用課題にまだ手を付けていなければ、基本課題から始める
 	_build_ui()
 	var starter: String = ""
 	if has_lesson():
-		starter = str(lesson.get("starter_code", ""))
+		starter = str(lesson.get("basic_starter_code" if basic_mode else "starter_code", ""))
 	elif game_mode and _content_db != null:
 		starter = _content_db.get_genre_template(str(genre.get("id", "")), str(language.get("id", "")), "starter")
 		if starter == "":
@@ -634,11 +682,9 @@ func grade_code() -> void:
 		return
 	if game_mode and (is_running or (game_session != null and game_session.is_active())):
 		stop_game(true, false)
-	var task_var: Variant = lesson.get("task", {})
-	var task: Dictionary = task_var if task_var is Dictionary else {}
 	var request: Dictionary = {
 		"code": editor.text,
-		"cases": task.get("tests", []),
+		"cases": _current_task().get("tests", []),
 		"timeout": config.get("timeout", 5),
 	}
 	_start(request, "採点中…")
@@ -673,6 +719,8 @@ func _start(request: Dictionary, message: String) -> void:
 		sample_button.disabled = true
 	if grade_button != null:
 		grade_button.disabled = true
+	if task_switch_button != null:
+		task_switch_button.disabled = true
 	if quiz_button != null:
 		quiz_button.disabled = true
 	hint_button.disabled = true
@@ -706,6 +754,8 @@ func _finish_run(result: Dictionary) -> void:
 		compile_button.disabled = false
 	if grade_button != null:
 		grade_button.disabled = false
+	if task_switch_button != null:
+		task_switch_button.disabled = false
 	if quiz_button != null:
 		quiz_button.disabled = not _has_quiz_items()
 	if game_mode:
@@ -791,7 +841,9 @@ func show_grade_result(result: Dictionary) -> void:
 		else:
 			show_warnings(result_warnings(result))
 		status_label.text = "採点が終わりました：合格"
-		if passed and has_lesson():
+		if passed and basic_mode:
+			test_view.add_text("\n次は「応用課題へ」で、応用課題に挑戦しよう。")
+		elif passed and has_lesson():
 			if lesson_task_passed.get_connections().is_empty():
 				var local_status: Dictionary = lesson_progress.duplicate(true)
 				local_status["task_passed"] = true
@@ -1920,6 +1972,10 @@ func _build_ui() -> void:
 	if has_lesson():
 		grade_button = _button("採点", grade_code)
 		bar.add_child(grade_button)
+		if has_basic_task():
+			task_switch_button = _button("", switch_task)
+			bar.add_child(task_switch_button)
+			_refresh_task_switch()
 		quiz_button = _button("理解度クイズ", func() -> void: open_quiz())
 		quiz_button.disabled = not _has_quiz_items()
 		if quiz_button.disabled:
@@ -2159,17 +2215,24 @@ static func render_lesson(view: RichTextLabel, data: Dictionary, p_ui_scale: flo
 			view.add_text("\n▶ 実行結果")
 			view.pop()
 			_add_code_block(view, code_font, str(section.output).strip_edges(false, true), SFTheme.CODE_STRING)
+		elif section.has("warning"):
+			view.push_color(SFTheme.WARN)
+			view.add_text("\n▶ 警告：%s（%d 行目）" % [str(section.warning), int(section.get("warning_line", 0))])
+			view.pop()
 		elif section.has("error"):
 			view.push_color(SFTheme.ERROR)
 			var where := "（%d 行目）" % int(section.error_line) if section.has("error_line") else ""
 			view.add_text("\n▶ エラー：%s%s" % [str(section.error), where])
 			view.pop()
-	var task: Dictionary = data.get("task", {})
-	if not task.is_empty():
+	var has_basic: bool = data.get("basic_task") is Dictionary
+	for key: String in ["basic_task", "task"]:
+		var task: Dictionary = data[key] if data.get(key) is Dictionary else {}
+		if task.is_empty():
+			continue
 		view.add_text("\n\n")
 		view.push_font_size(SFTheme.scaled_size(20, p_ui_scale))
 		view.push_color(SFTheme.ACCENT)
-		view.add_text("■ 課題")
+		view.add_text("■ 課題" if not has_basic else ("■ 基本課題（練習）" if key == "basic_task" else "■ 応用課題（合格が記録されます）"))
 		view.pop()
 		view.pop()
 		view.add_text("\n" + str(task.get("prompt", "")))

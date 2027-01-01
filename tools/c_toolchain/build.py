@@ -128,7 +128,8 @@ def main() -> None:
             raise SystemExit(f"{name}.c をコンパイルできません\n{result}")
         (out / core.LIB.strip("/") / f"{name}.o").write_bytes(files[f"/{name}.o"])
     include = next(path.parent for path in out.rglob("stdio.h"))
-    shutil.copyfile(source / "gc_test.h", include / "gc_test.h")
+    for name in ("gc_test.h", "gc_io.h"):
+        (include / name).write_bytes((source / name).read_bytes().replace(b"\r\n", b"\n"))
 
     missing = [one for one in (core.BUILTINS, *(core.LIB + name for name in core.LIBRARY_FILES)) if not (out / one.strip("/")).is_file()]
     if missing:

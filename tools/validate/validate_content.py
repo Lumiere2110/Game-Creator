@@ -46,7 +46,7 @@ REORDER_PERM_TIMEOUT = 2
 LESSON_REQUIRED_KEYS = {"id", "title", "concepts", "review", "sections", "task", "quiz"}
 LESSON_KEYS = LESSON_REQUIRED_KEYS | {"game_mode", "basic_task"}
 TEXT_SECTION_KEYS = {"type", "body"}
-CODE_SECTION_KEYS = {"code_lang", "files", "type", "code", "stdin", "output", "error", "error_line"}
+CODE_SECTION_KEYS = {"code_lang", "files", "type", "code", "stdin", "output", "error", "error_line", "warning", "warning_line"}
 TASK_KEYS = {"prompt", "starter", "solution", "tests", "wrong_solutions"}
 QUIZ_PREDICT_KEYS = {"code_lang", "files", "id", "type", "question", "code", "stdin", "answer", "explanation"}
 QUIZ_CHOICE_KEYS = {"code_lang", "files", "choice_checks", "id", "type", "question", "code", "stdin", "choices", "answer", "verify_code", "explanation"}
@@ -357,6 +357,12 @@ def check_code_lang(item: dict, report: Report, where: str,
 
 # --- 解説のコード例 -----------------------------------------------------------
 
+def _check_no_warnings(result: dict, report: Report, where: str) -> None:
+    """お手本になるコードに、コンパイラの警告が出ないこと（C だけ。ほかの言語の結果には warnings がない）。"""
+    for one in result.get("warnings") or []:
+        report.error(where, f"警告 {one.get('name')}（{one.get('line')} 行目）が出ます: {one.get('message')}")
+
+
 def check_section(section: dict, report: Report, where: str,
                   runner_name: str | None = None) -> None:
     if not isinstance(section, dict):
@@ -380,8 +386,8 @@ def check_section(section: dict, report: Report, where: str,
         return
     if resolved == "web" and not {"output", "error"} & set(section):
         section = {**section, "output": ""}  # 出力のない例（ページや見た目）は、エラーが出ないことを確かめる
-    if ("output" in section) == ("error" in section):
-        report.error(where, "コード例には output か error のどちらか一方を書いてください")
+    if len({"output", "error", "warning"} & set(section)) != 1:
+        report.error(where, "コード例には output・error・warning のどれか1つを書いてください")
         return
     result = run_item(section["code"], section, runner_name=resolved)
     if _is_missing_c_runner(result):
@@ -390,6 +396,12 @@ def check_section(section: dict, report: Report, where: str,
     report.verified += 1
     actual_error = (result.get("error") or {}).get("name")
     stdout = result.get("stdout", "")
+    if "warning" in section:  # 何が起こるか決まっていないコードなど。出力は確かめず、画面にも出さない
+        found = [(one.get("name"), one.get("line")) for one in result.get("warnings") or []]
+        if (section["warning"], section.get("warning_line")) not in found:
+            report.error(where, f"警告 {section['warning']}（{section.get('warning_line')} 行目）のはずが {found or '警告なし'} になりました")
+        return
+    _check_no_warnings(result, report, where)
     if "output" in section:
         if actual_error:
             report.error(where, f"出力 {section['output']!r} のはずが {actual_error} になりました: "
@@ -457,6 +469,7 @@ def check_task(task: dict, lesson_dir: Path, report: Report, where: str,
             report.error(f"{where} 正解コード", f"採点できません: {err.get('message') or err.get('name') or '不明なエラー'}")
         else:
             report.verified += 1
+            _check_no_warnings(result, report, f"{where} 正解コード")
             for case in result["cases"]:
                 if not case["passed"]:
                     detail = (case["error"] or {}).get("message") or f"実際の結果 {case['actual']!r}"
@@ -650,6 +663,7 @@ def check_quiz(item: dict, report: Report, where: str, seen_ids: set = None,
             return
         report.verified += 1
         stdout = result.get("stdout", "")
+        _check_no_warnings(result, report, where)
         if result.get("error"):
             report.error(where, f"コードがエラーになります: {result['error'].get('name')}")
         elif stdout != item["answer"]:
