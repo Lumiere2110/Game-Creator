@@ -53,6 +53,8 @@ var _active_layout: VBoxContainer
 var _host_container: Control
 var _empty_view: Control
 var _summary_view: Control
+var _ui_scale: float = 1.0
+var _code_font_size: int = SettingsStore.DEFAULT_CODE_FONT_SIZE
 
 
 ## 復習セッションを初期化する。add_child の前に呼ぶ。
@@ -92,6 +94,32 @@ func setup(
 func _ready() -> void:
 	if _built:
 		_focus_current_stage()
+
+
+func apply_font_sizes(ui_scale: float, code_font_size: int) -> void:
+	_ui_scale = clampf(ui_scale, 0.9, 1.4)
+	_code_font_size = SettingsStore.sanitize_code_font_size(code_font_size)
+	if header_progress_label != null:
+		header_progress_label.add_theme_font_size_override("font_size", SFTheme.scaled_size(18, _ui_scale))
+	if header_source_label != null:
+		header_source_label.add_theme_font_size_override("font_size", SFTheme.scaled_size(16, _ui_scale))
+	if header_score_label != null:
+		header_score_label.add_theme_font_size_override("font_size", SFTheme.scaled_size(16, _ui_scale))
+	if save_notice_label != null:
+		save_notice_label.add_theme_font_size_override("font_size", SFTheme.scaled_size(15, _ui_scale))
+	if empty_label != null:
+		empty_label.add_theme_font_size_override("font_size", SFTheme.scaled_size(18, _ui_scale))
+	if summary_label != null:
+		summary_label.add_theme_font_size_override("font_size", SFTheme.scaled_size(18, _ui_scale))
+	for view: Control in [_empty_view, _summary_view]:
+		if view != null and view.has_meta("title_label"):
+			var title_lbl: Label = view.get_meta("title_label") as Label
+			if title_lbl != null:
+				title_lbl.add_theme_font_size_override("font_size", SFTheme.scaled_size(24, _ui_scale))
+	if active_quiz_panel != null:
+		active_quiz_panel.apply_font_sizes(_ui_scale, _code_font_size)
+	if active_practice_panel != null:
+		active_practice_panel.apply_font_sizes(_ui_scale, _code_font_size)
 
 
 func _shortcut_input(event: InputEvent) -> void:
@@ -272,6 +300,7 @@ func _mount_lesson_quiz(card: Dictionary) -> bool:
 		_rng,
 		true
 	)
+	quiz_panel.apply_font_sizes(_ui_scale, _code_font_size)
 	quiz_panel.quiz_finished.connect(_on_quiz_item_finished.bind(quiz_panel))
 	active_quiz_panel = quiz_panel
 	_backdrop.visible = true
@@ -288,6 +317,7 @@ func _mount_error_practice(card: Dictionary) -> bool:
 	var editor_config: Dictionary = content.get_editor_config(language_id) if content != null else {}
 	panel.setup(error_entry, practice_item, EditorScreen.build_highlighter(EditorScreen.item_config(editor_config, practice_item))
 		if editor_config.has("file_types") else _highlighter)
+	panel.apply_font_sizes(_ui_scale, _code_font_size)
 	panel.closed.connect(_on_practice_item_closed.bind(panel))
 	# キーボードだけでステップ1→ステップ2を操作できるよう、行選択後にフォーカスを次へ送る
 	for line_btn: Button in panel.line_buttons:
@@ -658,6 +688,7 @@ func _build_centered_dialog(title_text: String) -> Control:
 	scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	scroll.follow_focus = true
 
 	var margin := MarginContainer.new()
 	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -673,6 +704,7 @@ func _build_centered_dialog(title_text: String) -> Control:
 
 	var panel := PanelContainer.new()
 	panel.custom_minimum_size = Vector2(720, 0)
+	panel.add_theme_stylebox_override("panel", SFTheme.box(Color(SFTheme.PANEL, 0.96), SFTheme.ACCENT))
 	center.add_child(panel)
 
 	var col := VBoxContainer.new()
@@ -686,6 +718,7 @@ func _build_centered_dialog(title_text: String) -> Control:
 	col.add_child(title)
 
 	scroll.set_meta("column", col)
+	scroll.set_meta("title_label", title)
 	return scroll
 
 

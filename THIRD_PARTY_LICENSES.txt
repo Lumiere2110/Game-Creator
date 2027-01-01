@@ -14,3 +14,6 @@ Windows 配布版（GameCreator-Windows.zip）に同梱される THIRD_PARTY_LIC
 
 2. Python（Windows embeddable package）
    - 同梱する python-<version>-embed-amd64.zip 内に含まれる LICENSE.txt
+
+3. quickjs-ng（Python パッケージ。QuickJS-NG を含む）
+   - 配布されているパッケージに含まれるライセンス文

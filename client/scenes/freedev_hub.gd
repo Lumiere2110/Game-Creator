@@ -18,6 +18,7 @@ var list_box: VBoxContainer = null
 var editing_id: String = ""
 var deleting_id: String = ""
 var rename_edit: LineEdit = null
+var _delete_cancel_button: Button = null
 
 
 func setup(p_store: FreeDevStore, p_sources: Array[Dictionary]) -> void:
@@ -55,6 +56,20 @@ func _ready() -> void:
 	add_child(list_box)
 	show_notice("")
 	refresh()
+	if is_inside_tree() and title_edit != null:
+		title_edit.grab_focus()
+
+
+func _shortcut_input(event: InputEvent) -> void:
+	if editing_id == "" and deleting_id == "":
+		return
+	var key: InputEventKey = event as InputEventKey
+	if key != null and key.pressed and not key.echo and key.keycode == KEY_ESCAPE:
+		cancel_editing()
+		if is_inside_tree():
+			var vp: Viewport = get_viewport()
+			if vp != null:
+				vp.set_input_as_handled()
 
 
 func show_notice(text: String, can_undo: bool = false) -> void:
@@ -68,6 +83,7 @@ func refresh() -> void:
 		list_box.remove_child(child)
 		child.queue_free()
 	rename_edit = null
+	_delete_cancel_button = null
 	var projects: Array[Dictionary] = store.list_projects()
 	list_box.add_child(FreeDevOverlay.make_label("作品（%d）" % projects.size(), 20))
 	if projects.is_empty():
@@ -105,7 +121,8 @@ func _build_row(project: Dictionary) -> Control:
 		row.add_child(FreeDevOverlay.make_label("「%s」を削除しますか？ コードと設定が一覧から消えます。元に戻せるのは、新しく削除した%d件までです。" % [
 			project["title"], FreeDevStore.MAX_TRASH], 15, SFTheme.WARN))
 		row.add_child(FreeDevOverlay.make_button("削除する", confirm_delete))
-		row.add_child(FreeDevOverlay.make_button("やめる", cancel_editing))
+		_delete_cancel_button = FreeDevOverlay.make_button("やめる", cancel_editing)
+		row.add_child(_delete_cancel_button)
 	else:
 		var open_button: Button = FreeDevOverlay.make_button("開く", func() -> void: open_requested.emit(id))
 		open_button.disabled = bool(project["is_newer"])
@@ -150,12 +167,16 @@ func start_delete(id: String) -> void:
 	deleting_id = id
 	editing_id = ""
 	refresh()
+	if is_inside_tree() and _delete_cancel_button != null:
+		_delete_cancel_button.grab_focus()
 
 
 func cancel_editing() -> void:
 	editing_id = ""
 	deleting_id = ""
 	refresh()
+	if is_inside_tree() and title_edit != null:
+		title_edit.grab_focus()
 
 
 func confirm_delete() -> void:

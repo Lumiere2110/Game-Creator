@@ -5,7 +5,7 @@
   "review": {"status": "unreviewed"},
   "game_mode": true,
   "sections": [
-    {"type": "text", "body": "l14 の「最短の手数」と l15 の「行ける広さ」を組み合わせると、壁を回り込み、行き止まりも避ける AI になります。どちらも同じ BFS で求められるので、「行けるマス → そこまでの手数」の辞書を返す関数を1つ作れば、一度に両方わかります。辞書のキーが visited の役目もします。"},
+    {"type": "text", "body": "レッスン 14 の「最短の手数」とレッスン 15 の「行ける広さ」を組み合わせると、壁を回り込み、行き止まりも避ける AI になります。どちらも同じ BFS で求められるので、「行けるマス → そこまでの手数」の辞書を返す関数を1つ作れば、一度に両方わかります。辞書のキーが visited の役目もします。"},
     {"type": "code", "code": "distances = {(5, 4): 0, (5, 3): 1, (6, 4): 1}\nprint(len(distances))\nprint(distances.get((6, 4), 9999))\nprint(distances.get((0, 0), 9999))\n", "output": "3\n1\n9999\n"},
     {"type": "text", "body": "行けないマスは辞書にないので、get() の既定値で「とても遠い」ことにしておくと、そのまま比べられます。"},
     {"type": "text", "body": "判断の優先順位は、タプルの並び順で表せます。先に比べたいものほど前に置きます。True と False は大小を比べると False の方が小さいので、「狭すぎるか」を先頭に置けば、狭すぎない方が先に選ばれます。大きい方を選びたい数は、マイナスを付けて入れます。"},
@@ -42,7 +42,7 @@
       "id": "q2-fill",
       "type": "fill_blank",
       "question": "広い方（数が大きい方）を min() で選びたい。空欄に入るものは？",
-      "code": "spaces = {\"up\": 4, \"right\": 90}\ncandidates = []\nfor d in spaces:\n    candidates.append((___, d))\nprint(min(candidates)[1])\n",
+      "code": "spaces = {\"up\": 4, \"right\": 90}\ncandidates = []\nfor d in [\"up\", \"right\"]:\n    candidates.append((___, d))\nprint(min(candidates)[1])\n",
       "blank": "___",
       "choices": ["-spaces[d]", "spaces[d]", "abs(spaces[d])", "spaces[d] + 1"],
       "answer": 0,

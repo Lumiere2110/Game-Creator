@@ -117,6 +117,7 @@ var _content_root: Control = null
 var _toolbar: Control = null
 var _lesson_panel: Control = null
 var _title_label: Label = null
+var _caption_labels: Array[Label] = []
 var _initial_starter_code: String = ""
 var _pending_sample_code: String = ""
 var _bg_locked: bool = false
@@ -174,6 +175,10 @@ func setup(content: ContentDB, p_language: Dictionary, p_genre: Dictionary,
 
 func has_lesson() -> bool:
 	return not lesson.is_empty()
+
+
+func has_active_overlay() -> bool:
+	return practice_panel != null or quiz_panel != null or freedev_panel != null or sample_confirm_dialog != null
 
 
 ## レッスンの進捗状態（ProgressStore.get_lesson_status の結果）を画面に反映する。
@@ -240,6 +245,21 @@ func apply_settings(p_ui_scale: float, p_code_font_size: int, p_reduce_motion: b
 		output_box.add_theme_font_size_override("font_size", code_font_size)
 	if _title_label != null:
 		_title_label.add_theme_font_size_override("font_size", SFTheme.scaled_size(22, ui_scale))
+	var caption_sz: int = SFTheme.scaled_size(14, ui_scale)
+	for cap: Label in _caption_labels:
+		if is_instance_valid(cap):
+			cap.add_theme_font_size_override("font_size", caption_sz)
+	var status_sz: int = SFTheme.scaled_size(15, ui_scale)
+	if progress_notice_label != null:
+		progress_notice_label.add_theme_font_size_override("font_size", status_sz)
+	if task_status_label != null:
+		task_status_label.add_theme_font_size_override("font_size", status_sz)
+	if quiz_status_label != null:
+		quiz_status_label.add_theme_font_size_override("font_size", status_sz)
+	if clear_status_label != null:
+		clear_status_label.add_theme_font_size_override("font_size", caption_sz)
+	if has_lesson() and lesson_view != null:
+		render_lesson(lesson_view, lesson, ui_scale)
 	if game_panel != null:
 		game_panel.apply_reduce_motion(reduce_motion)
 		game_panel.apply_ui_scale(ui_scale)
@@ -324,6 +344,13 @@ func _shortcut_input(event: InputEvent) -> void:
 		if game_mode and game_panel != null and game_panel.canvas != null and game_panel.canvas.is_inside_tree():
 			game_panel.canvas.grab_focus()
 			_mark_input_handled()
+	elif key.alt_pressed and not ctrl and key.keycode == KEY_T:
+		_focus_toolbar()
+		_mark_input_handled()
+	elif key.alt_pressed and not ctrl and key.keycode == KEY_E:
+		if editor != null and editor.is_inside_tree():
+			editor.grab_focus()
+			_mark_input_handled()
 	elif ctrl and key.keycode == KEY_S:
 		save_code()
 		_mark_input_handled()
@@ -337,8 +364,22 @@ func _shortcut_input(event: InputEvent) -> void:
 		_adjust_code_font_size(SettingsStore.DEFAULT_CODE_FONT_SIZE)
 		_mark_input_handled()
 	elif key.keycode == KEY_ESCAPE and not ctrl and not key.alt_pressed and not key.shift_pressed:
+		if editor != null and editor.has_focus() and not editor.get_code_completion_options().is_empty():
+			editor.cancel_code_completion()
+			_mark_input_handled()
+			return
 		_on_back_pressed()
 		_mark_input_handled()
+
+
+func _focus_toolbar() -> void:
+	if _toolbar == null or not is_inside_tree():
+		return
+	for child: Node in _toolbar.get_children():
+		var btn: Button = child as Button
+		if btn != null and btn.visible and not btn.disabled and btn.focus_mode != Control.FOCUS_NONE:
+			btn.grab_focus()
+			return
 
 
 func _adjust_code_font_size(target_size: int) -> void:
@@ -574,6 +615,8 @@ func _finish_run(result: Dictionary) -> void:
 	if _thread != null:
 		_thread.wait_to_finish()
 		_thread = null
+	if is_queued_for_deletion() or not is_inside_tree():
+		return
 	_is_one_shot_running = false
 	is_running = false
 	run_button.disabled = false
@@ -623,7 +666,7 @@ func show_grade_result(result: Dictionary) -> void:
 		return
 	var cases: Array = result.get("cases", [])
 	var passed := bool(result.get("passed", false))
-	test_view.push_font_size(18)
+	test_view.push_font_size(SFTheme.scaled_size(18, ui_scale))
 	test_view.push_color(SFTheme.SUCCESS if passed else SFTheme.WARN)
 	test_view.add_text("採点：%d / %d 件合格" % [int(result.get("passed_count", 0)), int(result.get("total", 0))])
 	test_view.pop()
@@ -1278,7 +1321,7 @@ func _close_sample_confirm_dialog() -> void:
 		sample_confirm_dialog = null
 	sample_confirm_button = null
 	sample_cancel_button = null
-	if practice_panel == null and quiz_panel == null:
+	if practice_panel == null and quiz_panel == null and freedev_panel == null:
 		_set_background_locked(false)
 
 
@@ -1558,6 +1601,8 @@ func open_preview() -> void:
 		if bridge != null:
 			bridge.preview(JSON.stringify(files))
 			status_label.text = "あなたのページを開きました"
+		else:
+			status_label.text = "▲ プレビューを表示できませんでした"
 		return
 	var first: bool = not preview.is_running()
 	var folder: String = ProjectSettings.globalize_path("user://preview").path_join(
@@ -1777,11 +1822,16 @@ func _build_ui() -> void:
 	side_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	side_scroll.size_flags_stretch_ratio = 1.15 if (game_mode and has_lesson()) else (1.2 if game_mode else 1.0)
 	split.add_child(side_scroll)
+	var side_margin := MarginContainer.new()
+	side_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	side_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	side_margin.add_theme_constant_override("margin_right", 8)
+	side_scroll.add_child(side_margin)
 	var side := VBoxContainer.new()
 	side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	side.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	side.add_theme_constant_override("separation", 6)
-	side_scroll.add_child(side)
+	side_margin.add_child(side)
 
 	if game_mode:
 		game_panel = GamePanel.new()
@@ -1884,7 +1934,7 @@ func _build_lesson_panel() -> Control:
 	test_view.add_theme_stylebox_override("normal", SFTheme.box(Color(SFTheme.BG, 0.92), SFTheme.ACCENT_DIM))
 	test_view.add_text("「採点」を押すと、課題のテストを実行します。")
 	panel.add_child(test_view)
-	render_lesson(lesson_view, lesson)
+	render_lesson(lesson_view, lesson, ui_scale)
 	return panel
 
 
@@ -1921,10 +1971,10 @@ func _refresh_lesson_progress_ui() -> void:
 
 
 ## レッスンの解説と課題を表示する。教材の文字は BBCode として解釈しない（push_* で組み立てる）。
-static func render_lesson(view: RichTextLabel, data: Dictionary) -> void:
+static func render_lesson(view: RichTextLabel, data: Dictionary, p_ui_scale: float = 1.0) -> void:
 	view.clear()
 	var code_font := SFTheme.code_font()
-	view.push_font_size(22)
+	view.push_font_size(SFTheme.scaled_size(22, p_ui_scale))
 	view.push_color(SFTheme.ACCENT)
 	view.add_text(str(data.get("title", "")))
 	view.pop()
@@ -1962,7 +2012,7 @@ static func render_lesson(view: RichTextLabel, data: Dictionary) -> void:
 	var task: Dictionary = data.get("task", {})
 	if not task.is_empty():
 		view.add_text("\n\n")
-		view.push_font_size(20)
+		view.push_font_size(SFTheme.scaled_size(20, p_ui_scale))
 		view.push_color(SFTheme.ACCENT)
 		view.add_text("■ 課題")
 		view.pop()
@@ -2097,8 +2147,9 @@ func _on_back_pressed() -> void:
 func _caption(text: String) -> Label:
 	var label := Label.new()
 	label.text = text
-	label.add_theme_font_size_override("font_size", 14)
+	label.add_theme_font_size_override("font_size", SFTheme.scaled_size(14, ui_scale))
 	label.add_theme_color_override("font_color", SFTheme.MUTED)
+	_caption_labels.append(label)
 	return label
 
 

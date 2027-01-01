@@ -117,6 +117,8 @@ func apply_settings() -> void:
 		if want_fullscreen != is_fullscreen:
 			DisplayServer.window_set_mode(
 				DisplayServer.WINDOW_MODE_FULLSCREEN if want_fullscreen else DisplayServer.WINDOW_MODE_WINDOWED)
+	if settings_panel != null and is_instance_valid(settings_panel):
+		settings_panel.apply_ui_scale(_ui_scale)
 	if _screen_root != null and _screen_root.get_child_count() > 0:
 		var active_editor: EditorScreen = _screen_root.get_child(0) as EditorScreen
 		if active_editor != null:
@@ -258,10 +260,10 @@ func show_course(genre: Dictionary) -> void:
 			var badge_info: Dictionary = _lesson_badge_info(lesson_status, lesson_id == next_lesson_id)
 			var badge := Label.new()
 			badge.text = str(badge_info.get("text", ""))
-			badge.custom_minimum_size = Vector2(156, 0)
+			badge.custom_minimum_size = Vector2(int(round(156.0 * _ui_scale)), 0)
 			badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 			badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-			badge.add_theme_font_size_override("font_size", 15)
+			badge.add_theme_font_size_override("font_size", SFTheme.scaled_size(15, _ui_scale))
 			var badge_color_var: Variant = badge_info.get("color", SFTheme.MUTED)
 			var badge_color: Color = badge_color_var if badge_color_var is Color else SFTheme.MUTED
 			badge.add_theme_color_override("font_color", badge_color)
@@ -353,7 +355,8 @@ func _freedev_store() -> FreeDevStore:
 func show_freedev_hub() -> void:
 	var column: VBoxContainer = _begin_screen("freedev_hub", 760)
 	column.add_child(_label("自由開発モード", 30, SFTheme.ACCENT))
-	column.add_child(_label("盤面やルールを変えて、自分のゲームを作れます。作品はこの PC の中だけに保存されます。", 16, SFTheme.MUTED))
+	var save_where: String = "このブラウザーの中だけに保存されます。" if OS.has_feature("web") else "この PC の中だけに保存されます。"
+	column.add_child(_label("盤面やルールを変えて、自分のゲームを作れます。作品は" + save_where, 16, SFTheme.MUTED))
 	freedev_hub = FreeDevHub.new()
 	freedev_hub.setup(_freedev_store(), _freedev_sources())
 	freedev_hub.open_requested.connect(open_freedev_project)
@@ -414,6 +417,8 @@ func open_review(rng: RandomNumberGenerator = null) -> void:
 	_set_background_locked(true)
 	review_panel = ReviewPanel.new()
 	review_panel.setup(progress_store, content, lang_id, genre_id, ReviewScheduler.DEFAULT_LIMIT, null, rng)
+	if settings_store != null:
+		review_panel.apply_font_sizes(settings_store.get_ui_scale(), settings_store.get_code_font_size())
 	review_panel.review_finished.connect(_on_review_finished)
 	add_child(review_panel)
 
@@ -425,6 +430,7 @@ func open_settings() -> void:
 	_set_background_locked(true)
 	settings_panel = SettingsPanel.new()
 	settings_panel.setup(settings_store)
+	settings_panel.apply_ui_scale(_ui_scale)
 	settings_panel.settings_changed.connect(apply_settings)
 	settings_panel.replay_onboarding_requested.connect(_on_settings_replay_onboarding)
 	settings_panel.about_requested.connect(_on_settings_about)
@@ -462,6 +468,7 @@ func open_about(p_third_party_path: String = "") -> void:
 	_set_background_locked(true)
 	about_panel = AboutPanel.new()
 	about_panel.setup(p_third_party_path)
+	about_panel.apply_ui_scale(_ui_scale)
 	about_panel.closed.connect(_on_about_closed)
 	add_child(about_panel)
 
@@ -482,6 +489,7 @@ func open_onboarding(p_mode: String = OnboardingPanel.MODE_ONBOARDING) -> void:
 	_set_background_locked(true)
 	onboarding_panel = OnboardingPanel.new()
 	onboarding_panel.setup(p_mode)
+	onboarding_panel.apply_ui_scale(_ui_scale)
 	onboarding_panel.closed.connect(_on_onboarding_closed)
 	add_child(onboarding_panel)
 
@@ -782,6 +790,10 @@ func show_message(title: String, detail: String) -> void:
 	var column: VBoxContainer = _begin_screen("message")
 	column.add_child(_label(title, 28, SFTheme.WARN))
 	column.add_child(_label(detail, 16, SFTheme.MUTED))
+	column.add_child(_spacer(16))
+	var back_btn: Button = _button("タイトルへ戻る", show_title)
+	column.add_child(back_btn)
+	_focus_control(back_btn)
 
 
 ## 起動時チェックで問題があったときの原因別トラブル案内画面。
@@ -887,6 +899,7 @@ func _begin_screen(screen_name: String, min_width: int = 480) -> VBoxContainer:
 	scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	scroll.follow_focus = true
 	_screen_root.add_child(scroll)
 	var margin := MarginContainer.new()
 	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -914,13 +927,17 @@ func _clear_screen(screen_name: String) -> void:
 
 
 func _has_active_overlay() -> bool:
-	return (
-		review_panel != null
-		or reset_dialog != null
-		or settings_panel != null
-		or about_panel != null
-		or onboarding_panel != null
-	)
+	if (review_panel != null
+			or reset_dialog != null
+			or settings_panel != null
+			or about_panel != null
+			or onboarding_panel != null):
+		return true
+	if _screen_root != null and _screen_root.get_child_count() > 0:
+		var active_editor: EditorScreen = _screen_root.get_child(0) as EditorScreen
+		if active_editor != null and active_editor.has_active_overlay():
+			return true
+	return false
 
 
 func _close_overlays() -> void:

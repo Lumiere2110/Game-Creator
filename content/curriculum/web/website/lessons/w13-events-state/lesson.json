@@ -276,7 +276,7 @@
       "files": {
         "index.html": "<!DOCTYPE html>\n<html lang=\"ja\">\n<head>\n  <meta charset=\"UTF-8\">\n  <title>星の図鑑</title>\n  <script src=\"script.js\" defer></script>\n</head>\n<body>\n  <button id=\"b\" type=\"button\">0</button>\n</body>\n</html>\n"
       },
-      "code": "let count = 0;\nconst btn = document.querySelector(\"#b\");\n\nfunction addOne() {\n  count += 1;\n  btn.textContent = count;\n}\n\nbtn.addEventListener(\"click\", ___);\n",
+      "code": "let count = 0;\nconst btn = document.querySelector(\"#b\");\n\nfunction addOne() {\n  count = count + 1;\n  btn.textContent = count;\n}\n\nbtn.addEventListener(\"click\", ___);\n",
       "choices": [
         "addOne",
         "addOne()",

@@ -75,6 +75,10 @@ var _question_section: VBoxContainer
 var _answer_container: VBoxContainer
 var _action_bar: HFlowContainer
 var _summary_section: VBoxContainer
+var _answer_hint_label: Label = null
+var _reorder_code_labels: Array[Label] = []
+var _fixed_reorder_captions: Array[Label] = []
+var _fixed_reorder_code_labels: Array[Label] = []
 var _ui_scale: float = 1.0
 var _code_font_size: int = SettingsStore.DEFAULT_CODE_FONT_SIZE
 
@@ -159,6 +163,19 @@ func apply_font_sizes(ui_scale: float, code_font_size: int) -> void:
 		code_view.add_theme_font_size_override("font_size", _code_font_size)
 	if answer_edit != null:
 		answer_edit.add_theme_font_size_override("font_size", _code_font_size)
+	if _answer_hint_label != null and is_instance_valid(_answer_hint_label):
+		_answer_hint_label.add_theme_font_size_override("font_size", SFTheme.scaled_size(14, _ui_scale))
+	for lbl: Label in _reorder_code_labels:
+		if is_instance_valid(lbl):
+			lbl.add_theme_font_size_override("font_size", _code_font_size)
+	var cap_sz: int = SFTheme.scaled_size(13, _ui_scale)
+	for cap: Label in _fixed_reorder_captions:
+		if is_instance_valid(cap):
+			cap.add_theme_font_size_override("font_size", cap_sz)
+	var fixed_code_sz: int = maxi(12, _code_font_size - 2)
+	for flbl: Label in _fixed_reorder_code_labels:
+		if is_instance_valid(flbl):
+			flbl.add_theme_font_size_override("font_size", fixed_code_sz)
 
 
 func _shortcut_input(event: InputEvent) -> void:
@@ -559,6 +576,7 @@ func _ensure_built() -> void:
 	scroll_container.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	scroll_container.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll_container.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	scroll_container.follow_focus = true
 	add_child(scroll_container)
 
 	var margin := MarginContainer.new()
@@ -575,6 +593,7 @@ func _ensure_built() -> void:
 
 	panel_container = PanelContainer.new()
 	panel_container.custom_minimum_size = Vector2(800, 0)
+	panel_container.add_theme_stylebox_override("panel", SFTheme.box(Color(SFTheme.PANEL, 0.96), SFTheme.ACCENT))
 	center.add_child(panel_container)
 
 	var root_col := VBoxContainer.new()
@@ -848,8 +867,10 @@ func _configure_meta_and_code(item: Dictionary, qtype: String) -> void:
 
 func _build_predict_output_ui() -> void:
 	var hint := Label.new()
+	_answer_hint_label = hint
 	hint.text = "実行結果を入力してください（Enter で改行、Ctrl+Enter または「判定する」で回答）"
-	hint.add_theme_font_size_override("font_size", 14)
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.add_theme_font_size_override("font_size", SFTheme.scaled_size(14, _ui_scale))
 	hint.add_theme_color_override("font_color", SFTheme.MUTED)
 	_answer_container.add_child(hint)
 
@@ -884,8 +905,10 @@ func _build_choice_ui(item: Dictionary, qtype: String) -> void:
 	choice_answer_display_index = int(shuffled.get("answer", -1))
 
 	var hint := Label.new()
+	_answer_hint_label = hint
 	hint.text = "選択肢を選んでください（数字キー 1〜%d でも選べます）" % raw_choices.size()
-	hint.add_theme_font_size_override("font_size", 14)
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.add_theme_font_size_override("font_size", SFTheme.scaled_size(14, _ui_scale))
 	hint.add_theme_color_override("font_color", SFTheme.MUTED)
 	_answer_container.add_child(hint)
 
@@ -914,8 +937,10 @@ func _rebuild_reorder_rows(focus_pos: int, prefer_up: bool) -> void:
 	var lines: Array = lines_var if lines_var is Array else []
 
 	var hint := Label.new()
+	_answer_hint_label = hint
 	hint.text = "↑ / ↓ ボタンで行を正しい順に並べ替え、「判定する」（Ctrl+Enter）を押してください。"
-	hint.add_theme_font_size_override("font_size", 14)
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.add_theme_font_size_override("font_size", SFTheme.scaled_size(14, _ui_scale))
 	hint.add_theme_color_override("font_color", SFTheme.MUTED)
 	_answer_container.add_child(hint)
 
@@ -944,8 +969,9 @@ func _rebuild_reorder_rows(focus_pos: int, prefer_up: bool) -> void:
 		code_lbl.text = line_text
 		code_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		code_lbl.add_theme_font_override("font", SFTheme.code_font())
-		code_lbl.add_theme_font_size_override("font_size", 18)
+		code_lbl.add_theme_font_size_override("font_size", _code_font_size)
 		code_lbl.add_theme_color_override("font_color", SFTheme.TEXT)
+		_reorder_code_labels.append(code_lbl)
 		row.add_child(code_lbl)
 
 		var up_btn := _make_button("↑")
@@ -998,8 +1024,9 @@ func _add_fixed_reorder_block(raw_lines_var: Variant, caption_text: String) -> v
 		return
 	var caption := Label.new()
 	caption.text = caption_text
-	caption.add_theme_font_size_override("font_size", 13)
+	caption.add_theme_font_size_override("font_size", SFTheme.scaled_size(13, _ui_scale))
 	caption.add_theme_color_override("font_color", SFTheme.MUTED)
+	_fixed_reorder_captions.append(caption)
 	_answer_container.add_child(caption)
 
 	var lines_packed: PackedStringArray = PackedStringArray()
@@ -1011,8 +1038,9 @@ func _add_fixed_reorder_block(raw_lines_var: Variant, caption_text: String) -> v
 	var lbl := Label.new()
 	lbl.text = "\n".join(lines_packed)
 	lbl.add_theme_font_override("font", SFTheme.code_font())
-	lbl.add_theme_font_size_override("font_size", 16)
+	lbl.add_theme_font_size_override("font_size", maxi(12, _code_font_size - 2))
 	lbl.add_theme_color_override("font_color", SFTheme.MUTED)
+	_fixed_reorder_code_labels.append(lbl)
 	block.add_child(lbl)
 
 
@@ -1064,6 +1092,10 @@ func _show_summary() -> void:
 
 func _clear_answer_container() -> void:
 	answer_edit = null
+	_answer_hint_label = null
+	_reorder_code_labels = []
+	_fixed_reorder_captions = []
+	_fixed_reorder_code_labels = []
 	choice_buttons = []
 	reorder_up_buttons = []
 	reorder_down_buttons = []

@@ -41,7 +41,7 @@
       "question": "このプログラムの実行結果は？",
       "code": "terrain = [\n    \"#####\",\n    \"#..=#\",\n    \"#!#.#\",\n    \"#####\",\n]\nx, y = (1, 2)\nprint(terrain[y][x])\nprint(len(terrain), len(terrain[0]))\n",
       "answer": "!\n4 5\n",
-      "explanation": "座標 (1, 2) は x = 1、y = 2 なので、terrain[2][1]（上から 2 番目、左から 1 番目）の \"!\" です。len(terrain) は行の数（高さ 4）、len(terrain[0]) は1行の文字数（幅 5）になります。"
+      "explanation": "座標 (1, 2) は x = 1、y = 2 なので、terrain[2][1]（0 から数えて 2 番目の行、1 番目の列）の \"!\" です。len(terrain) は行の数（高さ 4）、len(terrain[0]) は1行の文字数（幅 5）になります。"
     },
     {
       "id": "q2-fill",

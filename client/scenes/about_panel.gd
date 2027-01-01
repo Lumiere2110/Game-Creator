@@ -21,6 +21,7 @@ var godot_copyright_tab_button: Button = null
 var content_view: TextEdit = null
 var close_button: Button = null
 
+var _title_label: Label = null
 var _built: bool = false
 var _emitted_closed: bool = false
 var _cached_copyright_text: String = ""
@@ -32,6 +33,13 @@ func setup(p_third_party_path: String = "") -> void:
 	_ensure_built()
 	_update_version_info()
 	select_tab(TAB_THIRD_PARTY)
+
+
+func apply_ui_scale(ui_scale: float) -> void:
+	if _title_label != null:
+		_title_label.add_theme_font_size_override("font_size", SFTheme.scaled_size(24, ui_scale))
+	if content_view != null:
+		content_view.add_theme_font_size_override("font_size", SFTheme.scaled_size(14, ui_scale))
 
 
 func _ready() -> void:
@@ -170,6 +178,7 @@ func _ensure_built() -> void:
 	panel_container.add_child(col)
 
 	var title := Label.new()
+	_title_label = title
 	title.text = "このアプリについて・ライセンス"
 	title.add_theme_font_size_override("font_size", 24)
 	title.add_theme_color_override("font_color", SFTheme.ACCENT)

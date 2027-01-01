@@ -27,10 +27,20 @@ const CODE_SYMBOL := Color("#9ab8c4")
 
 
 static func _web_font(file_name: String, weight: int) -> Font:
+	var wght_tag: int = TextServerManager.get_primary_interface().name_to_tag("wght")
 	var font := FontVariation.new()
 	font.base_font = load(WEB_FONT_DIR + file_name)
-	font.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): weight}  # 太さを変えられるフォントは、指定しないと一番細い字になる
-	font.fallbacks = [load(WEB_FONT_DIR + "ui.ttf"), load(WEB_FONT_DIR + "symbols.ttf")]  # コード用のフォントにない「：」や、日本語のフォントにない ✗ を補う
+	font.variation_opentype = {wght_tag: weight}  # 太さを変えられるフォントは、指定しないと一番細い字になる
+	var fallbacks: Array[Font] = []
+	if file_name != "ui.ttf":
+		var ui_fb := FontVariation.new()
+		ui_fb.base_font = load(WEB_FONT_DIR + "ui.ttf")
+		ui_fb.variation_opentype = {wght_tag: 500}
+		fallbacks.append(ui_fb)
+	var symbols_font: Font = load(WEB_FONT_DIR + "symbols.ttf") as Font
+	if symbols_font != null:
+		fallbacks.append(symbols_font)  # コード用のフォントにない「：」や、日本語のフォントにない ✗ を補う
+	font.fallbacks = fallbacks
 	return font
 
 
