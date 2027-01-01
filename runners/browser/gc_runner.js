@@ -95,6 +95,16 @@
   const PREVIEW_CSP = "default-src 'none'; script-src data:; style-src data: 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'";
   const TYPES = { html: "text/html", css: "text/css", js: "text/javascript", svg: "image/svg+xml" };
 
+  // 切り離した枠の中では、ブラウザーが「#場所」へのリンクを止めてしまうので、代わりにその場所まで動かす
+  function followHash(event) {
+    const link = event.target.closest?.('a[href^="#"]');
+    if (!link || event.defaultPrevented) return;
+    event.preventDefault();
+    const id = decodeURIComponent(link.getAttribute("href").slice(1));
+    (document.getElementById(id) ?? (id === "" || id === "top" ? document.documentElement : null))?.scrollIntoView();
+  }
+  const HELPER = `<script src="data:text/javascript,${encodeURIComponent(`addEventListener("click",${followHash})`)}"></script>`;
+
   function previewPage(files) {
     const dataUrl = (name) => {
       const bytes = new TextEncoder().encode(name.endsWith(".css") ? linkCss(files[name]) : files[name]);
@@ -106,7 +116,7 @@
       (all, before, _quote, name) => known(name) ? `${before}"${dataUrl(name)}"` : all);
     const meta = `<meta http-equiv="Content-Security-Policy" content="${PREVIEW_CSP}">`;
     const doctype = /^\s*<!doctype[^>]*>/i.exec(page)?.[0] ?? "";
-    return doctype + meta + page.slice(doctype.length);
+    return doctype + meta + HELPER + page.slice(doctype.length);
   }
 
   let previewBox = null;
