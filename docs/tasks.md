@@ -38,10 +38,20 @@ C（公式サイト）は、対象になるサイトがまだないため行っ�
 | 番号 | 担当 | 仕事 | 変えてよいファイル | 状態 |
 |---|---|---|---|---|
 | G1 | Gemini | 言語に依存する所の調査 | なし（報告だけ） | 取り込み済み |
-| G2 | Gemini | C の 30 レッスンの設計 | `docs/c_curriculum_plan.md` | 確認中（PR 待ち） |
-| G3 | Claude Code | 実験、方式の決定、設計書 | `docs/c_language_design.md` | 確認中 |
+| G2 | Gemini | C の 30 レッスンの設計 | `docs/c_curriculum_plan.md` | 取り込み済み（PR 19） |
+| G3 | Claude Code | 実験、方式の決定、設計書 | `docs/c_language_design.md` | 取り込み済み（PR 19） |
 | G4 | Gemini | 設計書の見直し | なし（報告だけ） | 取り込み済み |
 
 段階 11-B からは、設計が承認されてから始める。
 
 確認の結果（Claude Code）：G4 の指摘 14 件を全部採用し、2つの文書を直した。G2 は、採点の方法、ゲームの関数の形、15 課の範囲外の調べ方を直して採用。
+
+## 2027-01-01：段階 11-B（多言語の土台）
+
+| 番号 | 担当 | 仕事 | 変えてよいファイル | 状態 |
+|---|---|---|---|---|
+| H1 | Gemini | 画面側で言語を最後まで渡す | `client/` | 確認中 |
+| H2 | Gemini（試験と仕上げは Claude Code） | 教材の検証を言語ごとに分ける | `tools/validate/`、`tests/python/` | 確認中 |
+| H3 | Claude Code | 言語の一覧、ブラウザー側、配布の確認、統合 | `content/catalog.json`、`runners/browser/`、`tests/web/`、`.github/` | 確認中 |
+
+H2 は途中で Gemini の利用枠が切れたため、残りを Claude Code が引き継いだ。
