@@ -151,6 +151,9 @@ static func _test_game_runner_session(tree: SceneTree, check_fn: Callable) -> vo
 
 	# 2) c の runner.py がないときは environment / LanguageNotReady で session_started を返す
 	var c_session := GameRunnerSession.new()
+	var no_c_dir: String = ProjectSettings.globalize_path(TEST_RUNNERS + "_without_c")
+	_write_text(no_c_dir.path_join("python/runner.py"), "# dummy\n")
+	c_session.runner_dir = no_c_dir
 	var c_box: Dictionary = {"done": false, "resp": {}}
 	c_session.session_started.connect(func(resp: Dictionary) -> void:
 		c_box["done"] = true
