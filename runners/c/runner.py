@@ -97,7 +97,7 @@ def _check_toolchain() -> dict:
 
 def _run_worker(request: dict, seconds: float, memory: int) -> dict | None:
     """制限つきの子プロセスで1つ動かす。時間内に終わらなければ None。"""
-    limiter = StrictLimiter(memory, seconds + STARTUP_SECONDS)
+    limiter = StrictLimiter(memory, seconds + STARTUP_SECONDS + 5)  # CPU 時間は予備。先に下の時間切れが効くようにする
     with tempfile.TemporaryDirectory(prefix="gc_c_") as folder:
         proc = None
         try:

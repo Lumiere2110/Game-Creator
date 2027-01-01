@@ -17,6 +17,15 @@ RAW = "https://raw.githubusercontent.com/"
 WASMTIME = "v51.0.0"  # runners/c/requirements.txt と同じ版
 YOWASP = "develop"
 LLVM = "llvmorg-22.1.6"
+# 配られている部品に原文が入っていないもの。作者のリポジトリにある原文を使う（2027-01-02 に確かめた）
+UPSTREAM = {
+    "codespan-reporting": "brendanzab/codespan/v0.11.1/LICENSE",
+    "fxprof-processed-profile": "mstange/samply/main/LICENSE-MIT",
+    "ittapi": "intel/ittapi/master/LICENSES/BSD-3-Clause.txt",
+    "ittapi-sys": "intel/ittapi/master/LICENSES/BSD-3-Clause.txt",
+    "souper-ir": "rust-lang/rust/main/LICENSE-APACHE",  # 作者の所にも原文がない。宣言は「MIT か Apache-2.0」なので、Apache-2.0 の共通の原文を付ける
+    "wast": "bytecodealliance/wasm-tools/main/LICENSE-Apache-2.0_WITH_LLVM-exception",
+}
 NAMES = re.compile(r"^(licen[sc]e|copying|copyright|notice|unlicense)", re.I)
 
 
@@ -57,7 +66,10 @@ def main() -> int:
                        ("Clang", f"{RAW}llvm/llvm-project/{LLVM}/clang/LICENSE.TXT"),
                        ("LLD", f"{RAW}llvm/llvm-project/{LLVM}/lld/LICENSE.TXT"),
                        ("compiler-rt", f"{RAW}llvm/llvm-project/{LLVM}/compiler-rt/LICENSE.TXT"),
-                       ("YoWASP Clang", f"{RAW}YoWASP/clang/{YOWASP}/LICENSE.txt")):
+                       ("YoWASP Clang", f"{RAW}YoWASP/clang/{YOWASP}/LICENSE.txt"),
+                       ("wasmtime（Python 版）", f"{RAW}bytecodealliance/wasmtime-py/{WASMTIME[1:]}/LICENSE"),
+                       ("Rust の標準ライブラリ", f"{RAW}rust-lang/rust/main/COPYRIGHT"),
+                       ("Rust の標準ライブラリ（MIT）", f"{RAW}rust-lang/rust/main/LICENSE-MIT")):
         add(title, fetch(url))
     with tempfile.TemporaryDirectory() as place:
         folder = Path(place)
@@ -77,6 +89,9 @@ def main() -> int:
             own = [one for one in sorted(path.iterdir()) if one.is_file() and NAMES.match(one.name)]
             if not own and (folder / "wasmtime") in path.parents:
                 own = [folder / "wasmtime" / "LICENSE"]
+            if not own and name in UPSTREAM and license_name:
+                add(f"{name} {version}（{license_name}）", fetch(RAW + UPSTREAM[name]))
+                continue
             if not own or not license_name:
                 problems.append(f"{name} {version}（{license_name}）のライセンスの原文が見つかりません: {path}")
             for one in own:
