@@ -4,7 +4,7 @@
   "concepts": ["@dataclass(frozen=True)", "コンポジション（クラスの協調）", "単一責任の原則", "複数クラスの設計"],
   "review": {"status": "unreviewed"},
   "sections": [
-    {"type": "text", "body": "探索・視界・エネルギー管理がそろってくると、同じデータ（terrain・terrain_costs・drones など）をあちこちの関数に毎回渡すのが大変になります。いつも一緒に使うデータと処理は、クラス（class）にまとめられます。クラスは設計図で、そこから作った実物をインスタンスといいます。クラスの中に def で書く関数をメソッドといい、1つ目の引数 self にはインスタンス自身が自動で入ります。self.名前 = 値 で属性にデータを持ち、self.名前 で読み出します。"},
+    {"type": "text", "body": "探索・視界・エネルギー管理がそろってくると、同じデータ（terrain・terrain_costs・drones など）をあちこちの関数に毎回渡すのが大変になります。いつも一緒に使うデータと処理は、クラス（class）にまとめられます。クラスは設計図で、そこから作った実物をインスタンスといいます。クラスの中に def で書く関数をメソッドといい、1つ目の引数 self にはインスタンス自身が自動で入ります。self.名前 = 値 で属性にデータを持ち、self.名前 で読み出します。__init__ はインスタンスを作るときに自動で呼ばれるメソッドで、最初の属性をここで用意します。"},
     {"type": "code", "code": "class EnergyMeter:\n    def __init__(self, energy):\n        self.energy = energy\n\n    def spend(self, cost):\n        self.energy -= cost\n        return self.energy\n\nmeter = EnergyMeter(20)\nprint(meter.spend(3))\nprint(meter.spend(5))\n", "output": "17\n12\n"},
     {"type": "text", "body": "メソッドの定義に1つ目の引数 self を書き忘れると、呼び出したときにインスタンス自身が1つ余分に渡されるため TypeError になります。"},
     {"type": "code", "code": "class EnergyMeter:\n    def current():\n        return 20\n\nmeter = EnergyMeter()\nprint(meter.current())\n", "error": "TypeError", "error_line": 6},

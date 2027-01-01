@@ -6,7 +6,7 @@
   "sections": [
     {"type": "text", "body": "セクター探索の盤面には、エネルギーを回復できる補給キャッシュが置かれています。キャッシュには、確実に回復する \"stable\"（安定）と、確率で結果が変わる \"unstable\"（不安定）の2種類があります。不安定キャッシュを開けると、確率 success_prob で energy だけ回復しますが、失敗（確率 1 - success_prob）すると逆に penalty だけエネルギーが減ります。"},
     {"type": "text", "body": "確率で結果が変わる選択が得かどうかを数値で比べるには、期待値（平均してどれくらい増減するかの見込み）を使います。成功確率を p、成功したときの増加量を G、失敗したときの減少量を L とすると、キャッシュ1回あたりの期待利得は p * G - (1 - p) * L です。キャッシュまで寄り道して使うエネルギー detour_cost があるときは、期待利得から detour_cost を引いた「純期待利得」で判断します。"},
-    {"type": "code", "code": "prob = 0.6\ngain = 24\npenalty = 6\ndetour_cost = 6\nexpected_gain = prob * gain - (1 - prob) * penalty\nnet_ev = expected_gain - detour_cost\nprint(expected_gain)\nprint(net_ev)\n", "output": "12.0\n6.0\n"},
+    {"type": "code", "code": "prob = 0.5\ngain = 24\npenalty = 6\ndetour_cost = 6\nexpected_gain = prob * gain - (1 - prob) * penalty\nnet_ev = expected_gain - detour_cost\nprint(expected_gain)\nprint(net_ev)\n", "output": "9.0\n3.0\n"},
     {"type": "text", "body": "ここで気をつけたい1つ目の落とし穴が「上限の切り詰め」です。エネルギーは上限 max_energy を超えて回復しません。たとえば残り 80（上限 85）のときに回復量 20 のキャッシュが成功しても、実際に増える量（実効回復量）は min(85, 80 + 20) - 80 = 5 だけです。満タン近くでは実効回復量が小さくなるため、見た目の回復量だけで計算すると損な寄り道をしてしまいます。"},
     {"type": "code", "code": "after_move = 80\nmax_energy = 85\neffective_gain = min(max_energy, after_move + 20) - after_move\nexpected_gain = 0.5 * effective_gain - 0.5 * 6\nnet_ev = expected_gain - 2\nprint(effective_gain)\nprint(expected_gain)\nprint(net_ev)\n", "output": "5\n-0.5\n-2.5\n"},
     {"type": "text", "body": "2つ目の落とし穴が「破産リスク（最悪ケースの安全制約）」です。期待値は何度も繰り返したときの平均なので、たとえ純期待利得が大きくプラスでも、失敗した1回でエネルギーが 0 以下（ガス欠）になればその場でゲームオーバーになります。また、キャッシュのマスへ着く前に current_energy - detour_cost <= 0 でガス欠になるなら、そもそも取りに行けません。"},

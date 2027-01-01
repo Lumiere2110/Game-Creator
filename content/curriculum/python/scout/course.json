@@ -31,7 +31,8 @@
       "lessons": [
         "s08-heapq-dijkstra",
         "s09-astar-path",
-        "s10-probability-ev"
+        "s10-probability-ev",
+        "s11-game-path-ai"
       ]
     },
     {
@@ -39,7 +40,8 @@
       "title": "設計：役割を分けて仕上げる",
       "lessons": [
         "s12-multi-class",
-        "s13-state-persistence"
+        "s13-state-persistence",
+        "s14-game-final"
       ]
     }
   ]
