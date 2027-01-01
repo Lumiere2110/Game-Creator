@@ -11,6 +11,7 @@
 #   content/                  教材データ
 #   python/                   Windows 用の embeddable Python（プレイヤーの PC に Python がなくても動く）
 #   README_Windows.txt        Windows 向け起動・トラブル案内
+#   LICENSE                   Game Creator 本体のライセンス（MIT）
 #   THIRD_PARTY_LICENSES.txt  Godot / Python の公式ライセンス・著作権原文（ビルド時に生成）
 
 name: Release
@@ -113,6 +114,8 @@ jobs:
           Copy-Item -Recurse content $dist/content
           if (-not (Test-Path "README_Windows.txt")) { throw "README_Windows.txt が見つかりません" }
           Copy-Item README_Windows.txt "$dist/README_Windows.txt"
+          if (-not (Test-Path "LICENSE")) { throw "LICENSE が見つかりません" }
+          Copy-Item LICENSE "$dist/LICENSE"
           Get-ChildItem $dist -Recurse -Directory -Filter __pycache__ | Remove-Item -Recurse -Force
 
           $url = "https://www.python.org/ftp/python/$ver/python-$ver-embed-amd64.zip"
