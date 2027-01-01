@@ -68,11 +68,33 @@ func get_genres_for(language_id: String) -> Array:
 	return result
 
 
-static func is_selectable(entry: Dictionary) -> bool:
+## 今の実行環境（"browser" または "windows"）。
+static func current_platform() -> String:
+	return "browser" if OS.has_feature("web") else "windows"
+
+
+## この項目が指定の環境（省略時は今の環境）で使えるか。platforms がなければ全部で使える。
+static func is_supported_on_platform(entry: Dictionary, platform: String = "") -> bool:
+	var platforms_var: Variant = entry.get("platforms")
+	if not (platforms_var is Array):
+		return true
+	var platforms: Array = platforms_var
+	var active: String = platform if platform != "" else current_platform()
+	for item: Variant in platforms:
+		if str(item) == active:
+			return true
+	return false
+
+
+static func is_selectable(entry: Dictionary, platform: String = "") -> bool:
+	if not is_supported_on_platform(entry, platform):
+		return false
 	return entry.get("status", "planned") != "planned"
 
 
-static func status_label(entry: Dictionary) -> String:
+static func status_label(entry: Dictionary, platform: String = "") -> String:
+	if not is_supported_on_platform(entry, platform):
+		return STATUS_LABELS["planned"]
 	return STATUS_LABELS.get(entry.get("status", "planned"), "")
 
 
@@ -163,6 +185,21 @@ func get_challenges(genre_id: String) -> Array[Dictionary]:
 			for item: Variant in list:
 				if item is Dictionary:
 					result.append(item)
+	return result
+
+
+## 指定した言語の見本（samples[言語]）を持つ自由開発のお題だけを返す。
+func get_challenges_for(genre_id: String, language_id: String) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	if not ProjectStore.is_safe_name(language_id):
+		return result
+	for challenge: Dictionary in get_challenges(genre_id):
+		var samples_var: Variant = challenge.get("samples")
+		if samples_var is Dictionary:
+			var samples: Dictionary = samples_var
+			var path_var: Variant = samples.get(language_id)
+			if path_var is String and str(path_var) != "":
+				result.append(challenge)
 	return result
 
 

@@ -56,6 +56,19 @@ static func run(overrides: Dictionary = {}) -> Dictionary:
 	else:
 		python_ok = is_python_available(python_path, path_env, is_windows)
 
+	var c_runner_path: String = runner_dir.path_join("c/runner.py") if runner_dir != "" else ""
+	var c_runner_ok: bool = false
+	if overrides.has("c_runner_available"):
+		c_runner_ok = bool(overrides["c_runner_available"])
+	elif runner_dir != "":
+		c_runner_ok = FileAccess.file_exists(c_runner_path)
+	var optional: Dictionary = {
+		"c_runner": {
+			"available": c_runner_ok,
+			"path": c_runner_path,
+		},
+	}
+
 	var write_check: Dictionary = {}
 	if overrides.has("user_dir_writable"):
 		write_check = {
@@ -145,6 +158,7 @@ static func run(overrides: Dictionary = {}) -> Dictionary:
 	var diagnostics: String = format_diagnostics({
 		"paths": paths,
 		"issues": issues,
+		"optional": optional,
 		"zip_suspected": zip_suspected,
 		"content_ok": content_ok,
 		"runner_ok": runner_ok,
@@ -158,6 +172,7 @@ static func run(overrides: Dictionary = {}) -> Dictionary:
 		"can_continue": content_ok,
 		"zip_suspected": zip_suspected,
 		"issues": issues,
+		"optional": optional,
 		"diagnostics": diagnostics,
 		"paths": paths,
 	}
@@ -230,6 +245,11 @@ static func format_diagnostics(info: Dictionary) -> String:
 	var paths: Dictionary = paths_var if paths_var is Dictionary else {}
 	var issues_var: Variant = info.get("issues", [])
 	var issues: Array = issues_var if issues_var is Array else []
+	var optional_var: Variant = info.get("optional", {})
+	var optional_dict: Dictionary = optional_var if optional_var is Dictionary else {}
+	var c_runner_var: Variant = optional_dict.get("c_runner", {})
+	var c_runner_info: Dictionary = c_runner_var if c_runner_var is Dictionary else {}
+	var c_runner_ok: bool = bool(c_runner_info.get("available", false))
 
 	var lines: PackedStringArray = PackedStringArray([
 		"=== Game Creator 起動診断情報 ===",
@@ -240,6 +260,7 @@ static func format_diagnostics(info: Dictionary) -> String:
 		"教材フォルダ (content): %s" % _fmt_path(str(paths.get("content_dir", "")), bool(info.get("content_ok", false))),
 		"ランナー (runners): %s" % _fmt_path(str(paths.get("runner_dir", "")), bool(info.get("runner_ok", false))),
 		"Python: %s" % _fmt_path(str(paths.get("python_path", "")), bool(info.get("python_ok", false))),
+		"C ランナー (任意): %s" % ("利用可能" if c_runner_ok else "未導入"),
 		"保存先 (user://): %s" % _fmt_path(str(paths.get("user_dir", "")), bool(info.get("user_dir_ok", false))),
 		"zip 未展開の疑い: %s" % ("はい" if bool(info.get("zip_suspected", false)) else "いいえ"),
 	])

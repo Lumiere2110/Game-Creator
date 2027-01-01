@@ -196,6 +196,8 @@ func show_course(genre: Dictionary) -> void:
 	course_lesson_badges = {}
 	review_button = null
 	reset_course_button = null
+	freedev_button = null
+	freedev_unlock_label = null
 	_course_initial_focus_button = null
 
 	column.add_child(_label(str(course.get("title", genre.get("name", ""))), 30, SFTheme.ACCENT))
@@ -297,7 +299,7 @@ func show_course(genre: Dictionary) -> void:
 
 	if not course.is_empty():
 		column.add_child(_spacer(16))
-		if not content.get_challenges(genre_id).is_empty():
+		if not content.get_challenges_for(genre_id, language_id).is_empty():
 			_add_freedev_entry(column, summary)
 		reset_course_button = _button("このコースの進捗をリセット", request_reset_course)
 		column.add_child(reset_course_button)
@@ -368,8 +370,10 @@ func _show_unlock_notice_once(column: VBoxContainer) -> void:
 
 
 func _freedev_store() -> FreeDevStore:
+	var language_id: String = str(selected_language.get("id", ""))
 	var genre_id: String = str(selected_genre.get("id", ""))
-	return FreeDevStore.new(freedev_root, str(selected_language.get("id", "")), genre_id, content.get_genre_config(genre_id))
+	var file_name: String = str(content.get_editor_config(language_id).get("file_name", FreeDevStore.CODE_FILE))
+	return FreeDevStore.new(freedev_root, language_id, genre_id, content.get_genre_config(genre_id), file_name)
 
 
 ## 自由開発モードの作品一覧。
@@ -400,7 +404,7 @@ func _freedev_sources() -> Array[Dictionary]:
 	sources.append({"name": "最小のコードから", "code": starter, "config": {}, "challenge_id": ""})
 	sources.append({"name": "見本の AI から", "code": content.get_genre_template(genre_id, language_id, "sample"),
 		"config": {}, "challenge_id": ""})
-	for challenge: Dictionary in content.get_challenges(genre_id):
+	for challenge: Dictionary in content.get_challenges_for(genre_id, language_id):
 		sources.append({"name": "お題：" + str(challenge["title"]), "code": own_code if own_code != "" else starter,
 			"config": challenge["config"], "challenge_id": str(challenge["id"])})
 	return sources

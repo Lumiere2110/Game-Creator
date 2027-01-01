@@ -24,6 +24,11 @@ const MAX_TICK_TIMEOUT_SEC := 1.0  # runner.py の SESSION_MAX_TICK_TIMEOUT に�
 const MIN_SESSION_TIMEOUT_SEC := 0.1
 const MAX_SESSION_TIMEOUT_SEC := 300.0  # runner.py の SESSION_DEFAULT_TIMEOUT に合わせる
 const USE_BLOCKING_PIPE := false
+const CODE_EXTENSIONS := {
+	"python": "py",
+	"c": "c",
+	"web": "js",
+}
 
 var python_path: String = ""
 var runner_dir: String = ""
@@ -350,6 +355,11 @@ static func compute_init_watchdog_msec(
 	return maxi(200, int(ceilf((allowance + wait_sec + extra) * 1000.0)))
 
 
+## ランナー名に対応する一時コードファイルの拡張子を返す。
+static func code_extension_for(runner_id: String) -> String:
+	return str(CODE_EXTENSIONS.get(runner_id, "txt"))
+
+
 ## 常駐セッションを開始し、init リクエストを送る。結果は session_started シグナルで返る。
 func start(code: String, options: Dictionary = {}) -> bool:
 	if _thread != null or is_active():
@@ -358,8 +368,18 @@ func start(code: String, options: Dictionary = {}) -> bool:
 	_generation += 1
 	var gen: int = _generation
 
+	var runner_id: String = "python"
+	if options.has("runner") and options["runner"] != null:
+		var runner_var: Variant = options["runner"]
+		runner_id = str(runner_var) if runner_var is String else ""
+	if not RunnerClient.is_allowed_runner(runner_id):
+		var bad_req: Dictionary = _make_response("init", -1,
+			_make_error("crash", "BadRequest", "対応していない実行環境（runner）が指定されました。"))
+		_emit_started.call_deferred(gen, bad_req)
+		return false
+
 	if OS.has_feature("web"):
-		return _start_web(gen, code, options)
+		return _start_web(gen, code, options, runner_id)
 
 	if runner_dir == "":
 		var not_found: Dictionary = _make_response("init", -1,
@@ -367,10 +387,17 @@ func start(code: String, options: Dictionary = {}) -> bool:
 		_emit_started.call_deferred(gen, not_found)
 		return false
 
+	var runner_script: String = runner_dir.path_join("%s/runner.py" % runner_id)
+	if not FileAccess.file_exists(runner_script):
+		var not_ready: Dictionary = _make_response("init", -1,
+			_make_error("environment", "LanguageNotReady", RunnerClient.LANGUAGE_NOT_READY_MESSAGE))
+		_emit_started.call_deferred(gen, not_ready)
+		return false
+
 	var work_dir: String = OS.get_user_data_dir().path_join("runner")
 	DirAccess.make_dir_recursive_absolute(work_dir)
 	var stamp: String = "%d_%d" % [Time.get_ticks_usec(), randi()]
-	var code_path: String = work_dir.path_join("session_%s.py" % stamp)
+	var code_path: String = work_dir.path_join("session_%s.%s" % [stamp, code_extension_for(runner_id)])
 	var file: FileAccess = FileAccess.open(code_path, FileAccess.WRITE)
 	if file == null:
 		var write_err: Dictionary = _make_response("init", -1,
@@ -424,7 +451,7 @@ func start(code: String, options: Dictionary = {}) -> bool:
 
 	var args := PackedStringArray([
 		"-I", "-B", "-u", "-X", "utf8",
-		runner_dir.path_join("python/runner.py"),
+		runner_script,
 		"--session",
 	])
 
@@ -483,7 +510,7 @@ func start(code: String, options: Dictionary = {}) -> bool:
 
 
 ## ブラウザー版（試作）。スレッドもパイプも使えないので、ページ側の gc_runner.js に頼み、返事を関数で受け取る。
-func _start_web(gen: int, code: String, options: Dictionary) -> bool:
+func _start_web(gen: int, code: String, options: Dictionary, runner_id: String = "python") -> bool:
 	_web_bridge = JavaScriptBridge.get_interface("gcRunner")
 	if _web_bridge == null:
 		_emit_started.call_deferred(gen, _make_response("init", -1,
@@ -495,6 +522,7 @@ func _start_web(gen: int, code: String, options: Dictionary) -> bool:
 	_in_flight = true
 	var request: Dictionary = options.duplicate()
 	request["code"] = code
+	request["runner"] = runner_id
 	_web_callback = JavaScriptBridge.create_callback(func(args: Array) -> void:
 		var parsed: Variant = JSON.parse_string(str(args[0]))
 		var response: Dictionary = parsed if parsed is Dictionary else _make_response("tick", -1,
