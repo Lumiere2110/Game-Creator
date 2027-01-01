@@ -19,7 +19,9 @@ static func run_all(tree: SceneTree, check_fn: Callable) -> void:
 	await _test_onboarding_panel(tree, check_fn)
 	await _test_game_and_practice_and_quiz_polish(tree, check_fn)
 	await _test_editor_polish_and_sample_confirm(tree, check_fn)
+	await _test_autosave(tree, check_fn)
 	await _test_main_polish_and_startup_error(tree, check_fn)
+	await _test_course_layout_and_focus(tree, check_fn)
 	_remove_dir(TEST_ROOT)
 
 
@@ -339,7 +341,7 @@ static func _test_game_and_practice_and_quiz_polish(tree: SceneTree, check_fn: C
 	gp.refresh("", false)
 	check_fn.call(gp.state_label.text.begins_with("▶ "), "GamePanel：実行中に記号が付く")
 	gp.refresh("", true)
-	check_fn.call(gp.state_label.text.begins_with("⏸ "), "GamePanel：一時停止に記号が付く")
+	check_fn.call(gp.state_label.text.begins_with("Ⅱ "), "GamePanel：一時停止に記号が付く")
 	gp.apply_reduce_motion(true)
 	check_fn.call(true, "GamePanel：reduce_motion プロパティ未定義キャンバスでもエラーなく動作する")
 	gp.queue_free()
@@ -433,7 +435,7 @@ static func _test_editor_polish_and_sample_confirm(tree: SceneTree, check_fn: Ca
 	screen.is_running = true
 	screen.is_game_paused = false
 	screen._shortcut_input(_make_key_event(KEY_F6))
-	check_fn.call(screen.is_game_paused and "一時停止" in screen.status_label.text,
+	check_fn.call(screen.is_game_paused and screen.status_label.text.begins_with("Ⅱ ") and "一時停止" in screen.status_label.text,
 		"EditorScreen：F6 でゲームを一時停止できる")
 	screen._shortcut_input(_make_key_event(KEY_F6))
 	check_fn.call(not screen.is_game_paused, "EditorScreen：F6 もう1回で再開できる")
@@ -564,4 +566,270 @@ static func _test_main_polish_and_startup_error(tree: SceneTree, check_fn: Calla
 		and "zip_not_extracted" in main_err.last_copied_diagnostics,
 		"Main：「診断情報をコピー」で診断情報がコピーされる")
 	main_err.queue_free()
+	await tree.process_frame
+
+
+static func _test_autosave(tree: SceneTree, check_fn: Callable) -> void:
+	print("[EditorScreen autosave]")
+	_remove_dir(TEST_PROJECTS_DIR)
+
+	# 1) 自動保存の時間の判定（純粋関数）
+	check_fn.call(not EditorScreen.should_autosave(false, 999.0, 999.0, false)
+		and not EditorScreen.should_autosave(false, 999.0, 999.0, true),
+		"自動保存判定：変更がなければ保存しない")
+	check_fn.call(not EditorScreen.should_autosave(true, 1.9, 1.9, true)
+		and EditorScreen.should_autosave(true, 2.0, 2.0, true),
+		"自動保存判定（ブラウザー版）：手が 2 秒止まると保存する")
+	check_fn.call(not EditorScreen.should_autosave(true, 9.9, 0.5, true)
+		and EditorScreen.should_autosave(true, 10.0, 0.5, true),
+		"自動保存判定（ブラウザー版）：書き続けていても最長 10 秒で保存する")
+	check_fn.call(not EditorScreen.should_autosave(true, 2.0, 2.0, false)
+		and not EditorScreen.should_autosave(true, 10.0, 10.0, false)
+		and not EditorScreen.should_autosave(true, 29.9, 29.9, false)
+		and EditorScreen.should_autosave(true, 30.0, 0.5, false),
+		"自動保存判定（デスクトップ版）：30 秒で保存する")
+
+	var db := ContentDB.new()
+	db.load_catalog()
+	var python: Dictionary = db.get_languages()[0]
+	var snake: Dictionary = db.get_genres_for("python")[0]
+
+	# 2) 通常レッスンで自動保存されること（デスクトップ 30 秒・ブラウザー 2 秒停止 / 10 秒上限・失敗時の抑止）
+	var lesson: Dictionary = db.get_lesson("python", "snake", "l01-print")
+	var lesson_screen := EditorScreen.new()
+	lesson_screen.setup(db, python, snake, TEST_PROJECTS_DIR, lesson, false)
+	tree.root.add_child(lesson_screen)
+	await tree.process_frame
+
+	var initial_test_text: String = lesson_screen.test_view.get_parsed_text()
+	lesson_screen.status_label.text = "採点が終わりました：合格"
+	lesson_screen.editor.text = "print('lesson autosave desktop')\n"
+	lesson_screen._on_text_changed()
+	check_fn.call(not lesson_screen._autosave_step(29.0, false) and lesson_screen.is_dirty,
+		"レッスン自動保存（デスクトップ）：30 秒未満では保存しない")
+	check_fn.call(lesson_screen._autosave_step(1.0, false)
+		and not lesson_screen.is_dirty
+		and lesson_screen.save_label.text == "✓ 保存済み"
+		and lesson_screen.store.load_code() == "print('lesson autosave desktop')\n"
+		and lesson_screen.status_label.text == "採点が終わりました：合格"
+		and lesson_screen.test_view.get_parsed_text() == initial_test_text
+		and not lesson_screen.is_running,
+		"レッスン自動保存（デスクトップ）：30 秒で保存し採点や実行の状態を変えない")
+
+	# ブラウザー版：手が 2 秒止まったら保存
+	lesson_screen.editor.text = "print('lesson autosave web idle')\n"
+	lesson_screen._on_text_changed()
+	check_fn.call(not lesson_screen._autosave_step(1.5, true) and lesson_screen.is_dirty,
+		"レッスン自動保存（ブラウザー）：1.5 秒ではまだ保存しない")
+	check_fn.call(lesson_screen._autosave_step(0.5, true)
+		and not lesson_screen.is_dirty
+		and lesson_screen.store.load_code() == "print('lesson autosave web idle')\n",
+		"レッスン自動保存（ブラウザー）：2 秒止まると保存する")
+
+	# ブラウザー版：書き続けていても最長 10 秒で保存
+	lesson_screen.editor.text = "print('typing 0')\n"
+	lesson_screen._on_text_changed()
+	var saved_early: bool = false
+	for sec: int in range(9):
+		if lesson_screen._autosave_step(1.0, true):
+			saved_early = true
+		lesson_screen.editor.text = "print('typing %d')\n" % (sec + 1)
+		lesson_screen._on_text_changed()
+	check_fn.call(not saved_early and lesson_screen.is_dirty,
+		"レッスン自動保存（ブラウザー）：書き続けている間は 9 秒で保存しない")
+	check_fn.call(lesson_screen._autosave_step(1.0, true)
+		and not lesson_screen.is_dirty
+		and lesson_screen.store.load_code() == "print('typing 9')\n",
+		"レッスン自動保存（ブラウザー）：書き続けていても 10 秒で保存する")
+
+	# 保存失敗時に毎フレームやり直したりお知らせを出し続けたりしない
+	lesson_screen.store.slot = "../bad"
+	lesson_screen.editor.text = "print('fail once')\n"
+	lesson_screen._on_text_changed()
+	check_fn.call(not lesson_screen._autosave_step(2.0, true)
+		and lesson_screen.is_dirty
+		and "保存できませんでした" in lesson_screen.status_label.text,
+		"レッスン自動保存：保存に失敗したときは 1 回お知らせする")
+	lesson_screen.status_label.text = "元の表示"
+	var retried_after_fail: bool = false
+	for _i: int in range(5):
+		if lesson_screen._autosave_step(5.0, true):
+			retried_after_fail = true
+	check_fn.call(not retried_after_fail and lesson_screen.status_label.text == "元の表示",
+		"レッスン自動保存：保存失敗後は毎フレームやり直さずお知らせも出し続けない")
+	lesson_screen.store.slot = "l01-print"
+	check_fn.call(lesson_screen._autosave_step(5.0, true) and not lesson_screen.is_dirty, "レッスン自動保存：失敗から 30 秒たつと、もう一度保存する")
+	lesson_screen.editor.text = "print('recovered')\n"
+	lesson_screen._on_text_changed()
+	check_fn.call(lesson_screen._autosave_step(2.0, true)
+		and lesson_screen.store.load_code() == "print('recovered')\n",
+		"レッスン自動保存：保存できた後は、また 2 秒で保存する")
+
+	lesson_screen.queue_free()
+	await tree.process_frame
+
+	# 3) 「自由に書く」でも自動保存される
+	var free_screen := EditorScreen.new()
+	free_screen.setup(db, python, snake, TEST_PROJECTS_DIR, {}, false)
+	tree.root.add_child(free_screen)
+	await tree.process_frame
+	free_screen.editor.text = "print('free autosave')\n"
+	free_screen._on_text_changed()
+	check_fn.call(free_screen._autosave_step(EditorScreen.AUTOSAVE_SEC, false)
+		and not free_screen.is_dirty
+		and free_screen.store.load_code() == "print('free autosave')\n",
+		"自由に書く：自動保存される")
+	free_screen.queue_free()
+	await tree.process_frame
+
+	# 4) 「ゲームを動かす」でも自動保存され、保存後も「見本を読む」の上書き確認が壊れない
+	var game_screen := EditorScreen.new()
+	game_screen.setup(db, python, snake, TEST_PROJECTS_DIR, {}, true)
+	tree.root.add_child(game_screen)
+	await tree.process_frame
+	game_screen.editor.text = "# custom game code\ndef update(state):\n    return 'up'\n"
+	game_screen._on_text_changed()
+	check_fn.call(game_screen._autosave_step(EditorScreen.AUTOSAVE_SEC, false)
+		and not game_screen.is_dirty
+		and game_screen.store.load_code() == game_screen.editor.text,
+		"ゲームを動かす：自動保存される")
+	game_screen.load_sample_code()
+	await tree.process_frame
+	check_fn.call(game_screen.sample_confirm_dialog != null and "# custom game code" in game_screen.editor.text,
+		"ゲームを動かす：自動保存で保存済みになった後も「見本を読む」の上書き確認が出る")
+	game_screen.cancel_load_sample()
+	game_screen.queue_free()
+	await tree.process_frame
+	_remove_dir(TEST_PROJECTS_DIR)
+
+
+static func _find_buttons_by_text(root_node: Node, exact_text: String) -> Array[Button]:
+	var matched: Array[Button] = []
+	for child_var: Variant in root_node.find_children("*", "Button", true, false):
+		var btn: Button = child_var as Button
+		if btn != null and btn.text == exact_text:
+			matched.append(btn)
+	return matched
+
+
+static func _test_course_layout_and_focus(tree: SceneTree, check_fn: Callable) -> void:
+	print("[Course screen layout & focus]")
+	_remove_dir(TEST_SETTINGS_DIR)
+	_remove_dir(TEST_PROGRESS_DIR)
+	_remove_dir(TEST_PROJECTS_DIR)
+
+	var settings_file: String = TEST_SETTINGS_DIR + "/course_layout_settings.json"
+	var progress_file: String = TEST_PROGRESS_DIR + "/course_layout_progress.json"
+	var scene: PackedScene = load("res://scenes/main.tscn")
+	var main: Node = scene.instantiate()
+	main.settings_path = settings_file
+	main.progress_path = progress_file
+	main.project_root = TEST_PROJECTS_DIR
+	tree.root.add_child(main)
+	await tree.process_frame
+	if main.onboarding_panel != null:
+		main.onboarding_panel.close(true)
+		await tree.process_frame
+
+	var python: Dictionary = main.content.get_languages()[0]
+	var snake: Dictionary = main.content.get_genres_for("python")[0]
+	main.show_genre_select(python)
+	main.show_course(snake)
+	await tree.process_frame
+	await tree.process_frame
+
+	var back_btns: Array[Button] = _find_buttons_by_text(main._screen_root, "戻る")
+	var game_btns: Array[Button] = _find_buttons_by_text(main._screen_root, "ゲームを動かす")
+	var free_btns: Array[Button] = _find_buttons_by_text(main._screen_root, "自由に書く")
+	var review_btns: Array[Button] = _find_buttons_by_text(main._screen_root, "復習する（0 問）")
+	var lesson1_btns: Array[Button] = _find_buttons_by_text(main._screen_root, "1. 画面に文字を出す")
+	var lesson2_btns: Array[Button] = _find_buttons_by_text(main._screen_root, "2. 変数と計算で盤面の大きさを表す")
+
+	check_fn.call(back_btns.size() == 1 and review_btns.size() == 1
+		and game_btns.size() == 1 and free_btns.size() == 1,
+		"コース画面：「戻る」「復習する」「ゲームを動かす」「自由に書く」が重複なく 1 つずつある")
+
+	var back_btn: Button = back_btns[0] if not back_btns.is_empty() else null
+	var lesson1_btn: Button = lesson1_btns[0] if not lesson1_btns.is_empty() else null
+	var actions_flow: HFlowContainer = back_btn.get_parent() as HFlowContainer if back_btn != null else null
+	check_fn.call(actions_flow != null
+		and actions_flow.alignment == FlowContainer.ALIGNMENT_CENTER
+		and main.review_button != null and main.review_button.get_parent() == actions_flow
+		and not game_btns.is_empty() and game_btns[0].get_parent() == actions_flow
+		and not free_btns.is_empty() and free_btns[0].get_parent() == actions_flow,
+		"コース画面：4つのボタンが中央寄せの HFlowContainer にまとまっている")
+
+	check_fn.call(back_btn != null and lesson1_btn != null
+		and back_btn.get_global_rect().position.y < lesson1_btn.get_global_rect().position.y
+		and main.review_button != null and main.review_button.get_global_rect().position.y < lesson1_btn.get_global_rect().position.y
+		and main.freedev_button != null and main.freedev_button.get_global_rect().position.y > lesson1_btn.get_global_rect().position.y
+		and main.reset_course_button != null and main.reset_course_button.get_global_rect().position.y > lesson1_btn.get_global_rect().position.y,
+		"コース画面：「戻る」「復習する」がレッスンより上にあり、自由開発モードと進捗リセットは下にある")
+
+	# 最初のフォーカス 1) 未クリアあり：次のおすすめ（レッスン1）
+	check_fn.call(lesson1_btn != null and lesson1_btn.has_focus() and back_btn != null and not back_btn.has_focus(),
+		"コース画面：最初のフォーカスは次のおすすめのレッスン（レッスン 1）")
+
+	# 最初のフォーカス 2) レッスン1クリア済み：次のおすすめ（レッスン2）
+	main.progress_store.record_task_pass("python", "snake", "l01-print")
+	main.progress_store.record_quiz_session("python", "snake", "l01-print", {
+		"lesson_id": "l01-print", "completed": true, "passed": true,
+		"items": [{"quiz_id": "q1-output", "outcome": "first_try", "mistakes": 0}],
+	})
+	main.show_course(snake)
+	await tree.process_frame
+	lesson2_btns = _find_buttons_by_text(main._screen_root, "2. 変数と計算で盤面の大きさを表す")
+	check_fn.call(not lesson2_btns.is_empty() and lesson2_btns[0].has_focus(),
+		"コース画面：レッスン 1 クリア後の最初のフォーカスは次のおすすめ（レッスン 2）")
+
+	# 最初のフォーカス 3) 全レッスン完了（おすすめなし）：最初のレッスン（レッスン1）
+	var course: Dictionary = main.content.get_course("python", "snake")
+	var units_var: Variant = course.get("units", [])
+	var units: Array = units_var if units_var is Array else []
+	for unit_var: Variant in units:
+		if not (unit_var is Dictionary):
+			continue
+		var unit: Dictionary = unit_var
+		var lids_var: Variant = unit.get("lessons", [])
+		var lids: Array = lids_var if lids_var is Array else []
+		for lid_var: Variant in lids:
+			var lid: String = str(lid_var)
+			main.progress_store.record_task_pass("python", "snake", lid)
+			main.progress_store.record_quiz_session("python", "snake", lid, {
+				"lesson_id": lid, "completed": true, "passed": true,
+				"items": [{"quiz_id": "q1", "outcome": "first_try", "mistakes": 0}],
+			})
+	main.show_course(snake)
+	await tree.process_frame
+	lesson1_btns = _find_buttons_by_text(main._screen_root, "1. 画面に文字を出す")
+	check_fn.call(not lesson1_btns.is_empty() and lesson1_btns[0].has_focus(),
+		"コース画面：全レッスン完了後の最初のフォーカスは最初のレッスン")
+
+	# 最初のフォーカス 4) レッスンがないコース：最初の押せるボタン（「戻る」）
+	main.show_course({"id": "no-such-genre", "name": "準備中ジャンル"})
+	await tree.process_frame
+	var empty_back_btns: Array[Button] = _find_buttons_by_text(main._screen_root, "戻る")
+	check_fn.call(not empty_back_btns.is_empty() and empty_back_btns[0].has_focus(),
+		"コース画面：レッスンがないときは最初の押せるボタンにフォーカスがある")
+
+	# 文字 140% でも操作ボタン行が画面幅からはみ出さない
+	main.settings_store.set_value("ui_scale", 1.4)
+	main.apply_settings()
+	main.show_course(snake)
+	await tree.process_frame
+	await tree.process_frame
+	var large_back_btns: Array[Button] = _find_buttons_by_text(main._screen_root, "戻る")
+	var large_flow: HFlowContainer = large_back_btns[0].get_parent() as HFlowContainer if not large_back_btns.is_empty() else null
+	var vp_rect: Rect2 = main.get_viewport_rect()
+	var fits_140: bool = large_flow != null and large_flow.get_combined_minimum_size().x <= 960.0
+	if large_flow != null:
+		for child_var: Variant in large_flow.get_children():
+			var c: Control = child_var as Control
+			if c != null:
+				var r: Rect2 = c.get_global_rect()
+				if r.position.x < -1.0 or r.end.x > vp_rect.size.x + 1.0:
+					fits_140 = false
+	check_fn.call(fits_140, "コース画面：文字を 140% にしても操作ボタンが画面幅からはみ出さない")
+
+	main.queue_free()
 	await tree.process_frame

@@ -187,7 +187,7 @@ func refresh(error_overlay: String = "", is_paused: bool = false) -> void:
 		match game.status:
 			"running":
 				if is_paused:
-					status_text = "⏸ 一時停止"
+					status_text = "Ⅱ 一時停止"
 					status_color = SFTheme.WARN
 				else:
 					status_text = "▶ 実行中"
