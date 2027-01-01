@@ -3,7 +3,7 @@
 - ProgramHost：プレイヤーのプログラム用。標準入力・標準出力・標準エラーと、検査の結果の出口だけ。
 - ToolHost：コンパイラ用。メモリ上の作業場所（合計の大きさに上限つき）と、読み取り専用のヘッダーだけ。
 
-口の中身を変えるときは、ブラウザー用の runners/browser/c_wasi.js も同じにする。
+口の中身を変えるときは、ブラウザー用の runners/browser/c_worker.js も同じにする。
 """
 
 OK, BADF, EXIST, FAULT, INVAL, ISDIR, NOENT, NOTDIR, NOTEMPTY, PERM, SPIPE, NOTCAPABLE = 0, 8, 20, 21, 28, 31, 44, 54, 55, 63, 70, 76

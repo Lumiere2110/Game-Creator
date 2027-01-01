@@ -6,6 +6,7 @@
 (() => {
   const FILES = ["runners/python/runner.py", "runners/python/worker.py", "runners/python/limits.py", "runners/python/grader.py",
     "runners/python/snake_sim.py", "runners/python/scout_sim.py", "runners/browser/bridge.py",
+    "runners/c/core.py", "runners/c/wasmfile.py",
     "content/genres/snake/config.json", "content/genres/scout/config.json", "runners/web/runner.py", "runners/web/worker_js.py",
     ...["html", "css", "dom", "grade", "player"].map((name) => `runners/web/js/${name}.js`)];
   const sources = Promise.all(FILES.map(async (path) => {
@@ -17,8 +18,8 @@
   const GRACE_MS = 150;
 
   class PyWorker {
-    constructor(role) {
-      this.worker = new Worker("worker.js");
+    constructor(role, script = "worker.js") {
+      this.worker = new Worker(script);
       this.waiting = new Map();
       this.next = 1;
       this.ready = new Promise((resolve, reject) => {
@@ -88,6 +89,54 @@
       drop();
       return { crashed: error.message };
     }
+  }
+
+  // C 言語。何をするかは host の中の runners/c/core.py が決め、コンパイルと実行は c_worker.js が wasm の中で行う。
+  const cWorkers = {}; // 時間切れで止めるまで使い回す。プログラムのメモリは1回ごとに新しくなる
+
+  async function askC(role, args, seconds) {
+    const used = cWorkers[role] ??= new PyWorker(role, "c_worker.js");
+    const drop = () => { used.worker.terminate(); if (cWorkers[role] === used) delete cWorkers[role]; };
+    try {
+      await used.ready;
+      const answer = await within(used.call(role, args), seconds);
+      if (answer === null) drop();
+      return answer;
+    } catch (error) {
+      drop();
+      throw error;
+    }
+  }
+
+  async function doC({ op, limits, timeout, stdins, ...job }) {
+    if (op === "tool") {
+      return await askC("tool", { ...job, limits }, limits.time * job.steps.length) ?? { steps: [{ exit: null, trap: "time", text: "" }], files: {} };
+    }
+    const runs = [], end = performance.now() + Math.max(timeout, limits.total) * 1000;
+    for (const stdin of stdins) {
+      const seconds = Math.max(0.05, Math.min(timeout, (end - performance.now()) / 1000));
+      runs.push(await askC("program", { wasm: job.wasm, stdin, limits }, seconds)
+        ?? { exit: null, trap: "time", frames: [], stdout: "", stderr: "", report: null, leak: null, result: "", done: false });
+    }
+    return { runs };
+  }
+
+  let cTurn = Promise.resolve(); // host の中の作業は1度に1つ
+
+  function runC(request) {
+    const turn = cTurn.then(async () => {
+      await sources;
+      await host.ready;
+      let step = JSON.parse(await host.call("c_start", request));
+      try {
+        while (step.job) step = JSON.parse(await host.call("c_next", JSON.stringify(await doC(step.job))));
+      } catch (error) {
+        return host.call("c_failure", String(error.message));
+      }
+      return JSON.stringify(step.done);
+    });
+    cTurn = turn.catch(() => {});
+    return turn;
   }
 
   // 書いたページを、ゲームの上に重ねた枠に出す。枠は別の出どころ（origin）として扱われ、ゲームの保存データには触れない。
@@ -273,9 +322,10 @@
       current = null;
     },
     run(request, done) {
-      const refused = notReady({ runner: JSON.parse(request).runner });
+      const { runner } = JSON.parse(request);
+      const refused = runner === "c" ? null : notReady({ runner });
       if (refused) return void setTimeout(() => done(JSON.stringify(refused)));
-      run(request).then(done, (error) => done(JSON.stringify({ protocol: 1, ok: false, stdout: "", stderr: "", truncated: false, exit_code: null,
+      (runner === "c" ? runC : run)(request).then(done, (error) => done(JSON.stringify({ protocol: 1, ok: false, stdout: "", stderr: "", truncated: false, exit_code: null,
         error: { kind: "crash", name: "RunnerCrash", message: String(error.message), file: null, line: null, column: null, traceback: [] } })));
     },
   };

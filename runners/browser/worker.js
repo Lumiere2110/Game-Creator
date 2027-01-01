@@ -15,11 +15,12 @@ async function start(role, sources) {
     if (!response.ok) throw new Error(`JavaScript を動かす部品を読めません（${response.status}）`);
     pyodide.unpackArchive(await response.arrayBuffer(), "whl");
   }
-  pyodide.runPython(`import sys; sys.path[:0] = ["/gc/runners/python", "/gc/runners/browser"${role === "web" ? ', "/gc/runners/web"' : ""}]`);
+  pyodide.runPython(`import sys; sys.path[:0] = ["/gc/runners/python", "/gc/runners/browser", "/gc/runners/c"${role === "web" ? ', "/gc/runners/web"' : ""}]`);
   const bridge = pyodide.pyimport("bridge");
   if (role === "host") {
     functions = { plan: bridge.plan, finish: bridge.finish, failure: bridge.failure, sim_next: bridge.sim_next,
-      session_plan: bridge.session_plan, session_failure: bridge.session_failure };
+      session_plan: bridge.session_plan, session_failure: bridge.session_failure,
+      c_start: bridge.c_start, c_next: bridge.c_next, c_failure: bridge.c_failure };
     functions.failure("準備"); // runner.py を先に読み込んでおく
   } else if (role === "web") {
     functions = { run_web: bridge.run_web };

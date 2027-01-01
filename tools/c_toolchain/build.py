@@ -9,6 +9,7 @@
 
 import argparse
 import base64
+import gzip
 import hashlib
 import json
 import shutil
@@ -23,6 +24,7 @@ sys.path[:0] = [str(ROOT / "runners" / "c"), str(ROOT / "runners" / "python")]
 
 import core  # noqa: E402
 import engine  # noqa: E402
+import wasmfile  # noqa: E402
 
 VERSION = "22.0.0-git20695-13"
 URL = f"https://registry.npmjs.org/@yowasp/clang/-/clang-{VERSION}.tgz"
@@ -51,10 +53,48 @@ def is_needed(name: str) -> bool:
             or (folder == "usr/include" and (file in HEADERS or file.startswith("__std"))))
 
 
+def number(value: int) -> bytes:
+    out = bytearray()
+    while value > 127:
+        out.append(value & 127 | 128)
+        value >>= 7
+    return bytes([*out, value])
+
+
+def cap_memory(data: bytes, pages: int) -> bytes:
+    """ブラウザーには外からメモリの上限をかける方法がないので、wasm に書かれた上限を書き換える。"""
+    top = wasmfile._Reader(data, 8)
+    while top.pos < len(data):
+        begin = top.pos
+        kind, size = top.byte(), top.num()
+        part = wasmfile._Reader(top.take(size))
+        if kind == 5:
+            count, limits = part.num(), part.limits()
+            if count != 1 or limits["flags"] > 1 or part.pos != size or limits["min"] > pages:
+                raise SystemExit(f"コンパイラのメモリの書き方が、思っていたものと違います: {limits}")
+            body = b"\1\1" + number(limits["min"]) + number(pages)
+            return data[:begin] + b"\5" + number(len(body)) + body + data[top.pos:]
+    raise SystemExit("コンパイラのメモリの上限が見つかりません")
+
+
+def write_web(out: Path, folder: Path, core_wasm: bytes) -> None:
+    """ブラウザー版が読む形（圧縮した wasm と、ヘッダーなどを1つにまとめたもの）。"""
+    capped = cap_memory(core_wasm, core.TOOL_LIMITS["memory"] >> 16)
+    if wasmfile.parse(capped)["memories"][0]["max"] != core.TOOL_LIMITS["memory"] >> 16:
+        raise SystemExit("メモリの上限を書き換えられません")
+    library = {str(path.relative_to(out)).replace("\\", "/"): base64.b64encode(path.read_bytes()).decode()
+               for path in sorted((out / "usr").rglob("*")) if path.is_file()}
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, data in (("llvm.wasm.gz", capped), ("library.json.gz", json.dumps(library).encode("ascii"))):
+        (folder / name).write_bytes(gzip.compress(data, 9, mtime=0))
+        print(f"ブラウザー用 {name}: {(folder / name).stat().st_size / 1e6:.1f} MB")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", type=Path, default=ROOT / "runners" / "c" / "toolchain")
     parser.add_argument("--download", type=Path, default=ROOT / "build" / "c_download")
+    parser.add_argument("--web", type=Path, help="ブラウザー版が読む形も、このフォルダに作る")
     args = parser.parse_args()
     import wasmtime
 
@@ -96,6 +136,8 @@ def main() -> None:
     files = {str(path.relative_to(out)).replace("\\", "/"): hashlib.sha256(path.read_bytes()).hexdigest()
              for path in sorted(out.rglob("*")) if path.is_file()}
     (out / "manifest.json").write_text(json.dumps({"version": VERSION, "files": files}, indent=1), encoding="utf-8")
+    if args.web:
+        write_web(out, args.web, core_wasm)
     size = sum(path.stat().st_size for path in out.rglob("*") if path.is_file())
     print(f"準備ができました: {len(files)} 個、{size / 1e6:.0f} MB、{time.monotonic() - begin:.0f} 秒")
 
