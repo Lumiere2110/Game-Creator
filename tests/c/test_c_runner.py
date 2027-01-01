@@ -65,6 +65,7 @@ class RequestTest(unittest.TestCase):
             result = runner.handle_request(bad)
             self.assertEqual(result["error"]["name"], "BadRequest", bad)
         self.assertEqual(runner.handle_request({"code": " " * (core.MAX_CODE_CHARS + 1)})["error"]["name"], "InputLimit")
+        self.assertEqual(runner.handle_request({"code": "// \ud800\nint main(void){return 0;}", "stdin": "\ud800"})["ok"], True)
         self.assertEqual(runner.handle_request({"code": "int main(void){return 0;}\0"})["error"]["kind"], "compile")
 
     def test_time_limits_of_every_stage(self):

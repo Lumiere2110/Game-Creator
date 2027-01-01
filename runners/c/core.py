@@ -22,6 +22,7 @@ DEFAULT_TIMEOUT, MAX_TIMEOUT = 5.0, 30.0
 MAX_CODE_CHARS = 256 * 1024
 MAX_STDIN_CHARS = 100_000
 MAX_CASES = 50
+MAX_PROGRAM_BYTES = 4 << 20  # これより大きいと、動かす準備だけで時間とメモリを使いすぎる
 MAX_WARNINGS = 50
 
 TOOL_LIMITS = {"time": 10.0, "memory": 512 << 20, "output": 64 * 1024, "disk": 16 << 20}
@@ -204,8 +205,11 @@ def _build(code: str):
     failure = _tool_failure(linked, "リンク")
     if failure or linked["exit"] != 0:
         raise _Stop(failure or _link_error(linked["text"]), warnings)
-    _refuse(lambda: wasmfile.check_program(answer["files"]["main.wasm"], testing=False), warnings)
-    return answer["files"]["main.wasm"], warnings
+    wasm = answer["files"]["main.wasm"]
+    if len(wasm) > MAX_PROGRAM_BYTES:
+        raise _Stop(make_error("limit", "CompileLimit", "できたプログラムが大きすぎます。最初の値が入った大きな配列などを小さくしてください。"), warnings)
+    _refuse(lambda: wasmfile.check_program(wasm, testing=False), warnings)
+    return wasm, warnings
 
 
 def _refuse(check, warnings: list) -> None:
@@ -282,7 +286,7 @@ def _build_harnesses(code: str, sources: list):
     steps = [[*COMPILE, "-w", f"-Dmain={PLAYER_MAIN}", "-c", SOURCE, "-o", "main.o"]]
     files = {SOURCE: code.encode("utf-8")}
     for index, source in enumerate(sources):
-        files[f"harness{index}.c"] = source.encode("utf-8")
+        files[f"harness{index}.c"] = source.encode("utf-8", "replace")
         steps.append([*_BASE, "-Wall", "-Werror", "-c", f"harness{index}.c", "-o", f"harness{index}.o"])
     answer = yield {"op": "tool", "files": files, "steps": steps, "keep": ["main.o", *(f"harness{i}.o" for i in range(len(sources)))]}
     bad = next((i for i, step in enumerate(answer["steps"]) if step["exit"] != 0), None)
@@ -376,11 +380,16 @@ def _check_request(request: object) -> str | None:
     return "採点のテストが正しくありません: " + " / ".join(problems) if problems else None
 
 
+def _clean(text: str) -> str:
+    """改行をそろえ、UTF-8 で書けない文字を置き換える。"""
+    return text.replace("\r\n", "\n").encode("utf-8", "replace").decode("utf-8")
+
+
 def steps(request: object):
     problem = _check_request(request)
     if problem:
         return make_response(make_error("crash", "BadRequest", problem))
-    code, stdin = request["code"].replace("\r\n", "\n"), request.get("stdin", "").replace("\r\n", "\n")
+    code, stdin = (_clean(request[key]) if key in request else "" for key in ("code", "stdin"))
     if len(code) > MAX_CODE_CHARS:
         return make_response(make_error("limit", "InputLimit", f"コードが長すぎます（{MAX_CODE_CHARS} 文字まで）。"))
     if "\0" in code:

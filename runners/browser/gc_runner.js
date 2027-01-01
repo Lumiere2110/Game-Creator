@@ -131,7 +131,8 @@
       try {
         while (step.job) step = JSON.parse(await host.call("c_next", JSON.stringify(await doC(step.job))));
       } catch (error) {
-        return host.call("c_failure", String(error.message));
+        console.warn(error);
+        return host.call("c_failure");
       }
       return JSON.stringify(step.done);
     });

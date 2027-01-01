@@ -3,6 +3,7 @@
 // 隔離の口の中身は、Windows 版の runners/c/wasi.py と同じにする（tests/web/c_runner.mjs が、結果が同じことを確かめる）。
 (() => {
   const OK = 0, BADF = 8, EXIST = 20, FAULT = 21, INVAL = 28, ISDIR = 31, NOENT = 44, NOTDIR = 54, PERM = 63, SPIPE = 70, NOTCAPABLE = 76;
+  const MAX_VECTORS = 1024; // 一度に渡せる場所の数。多すぎる指定で、外側のメモリを使い切らせない
   const CHARACTER = 2, DIRECTORY = 3, REGULAR = 4;
   const encode = (text) => new TextEncoder().encode(text);
   const decode = (bytes) => new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes);
@@ -64,7 +65,8 @@
       }
     }
     vectors(start, count) {
-      const raw = this.read(start, Math.min((count >>> 0) * 8, 0xFFFFFFFF)), at = new DataView(raw.buffer, raw.byteOffset, raw.length);
+      if (count >>> 0 > MAX_VECTORS) throw new Fault();
+      const raw = this.read(start, count * 8), at = new DataView(raw.buffer, raw.byteOffset, raw.length);
       return Array.from({ length: raw.length / 8 }, (_, i) => [at.getUint32(i * 8, true), at.getUint32(i * 8 + 4, true)]);
     }
     scatter(vectors, data) {

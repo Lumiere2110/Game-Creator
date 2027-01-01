@@ -80,7 +80,7 @@ def run_tool(engine, module, argv, files, library, limits) -> dict:
 
 def run_program(engine, module, stdin: str, limits) -> dict:
     """プレイヤーのプログラムを、まっさらなメモリで1回動かす。"""
-    host = wasi.ProgramHost(stdin.encode("utf-8"), limits["output"])
+    host = wasi.ProgramHost(stdin.encode("utf-8", "replace"), limits["output"])
     store, exports = _start(engine, module, host, limits["memory"], limits["time"])
     result = {"exit": None, "trap": None, "frames": [], **_call(store, exports["_start"], limits["time"])}
     if result["trap"] == "memory" and exports["__stack_pointer"].value(store) < 0:

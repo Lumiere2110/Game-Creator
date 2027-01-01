@@ -8,6 +8,7 @@
 
 OK, BADF, EXIST, FAULT, INVAL, ISDIR, NOENT, NOTDIR, NOTEMPTY, PERM, SPIPE, NOTCAPABLE = 0, 8, 20, 21, 28, 31, 44, 54, 55, 63, 70, 76
 DIRECTORY, REGULAR, CHARACTER = 3, 4, 2
+MAX_VECTORS = 1024  # 一度に渡せる場所の数。多すぎる指定で、外側のメモリを使い切らせない
 
 
 class Stop(Exception):
@@ -59,7 +60,9 @@ class Host:
         self.write(start, b"".join((value & (1 << 8 * size) - 1).to_bytes(size, "little") for value, size in values))
 
     def vectors(self, start: int, count: int) -> list:
-        raw = self.read(start, (count & 0xFFFFFFFF) * 8)
+        if not 0 <= count <= MAX_VECTORS:
+            raise _Fault
+        raw = self.read(start, count * 8)
         return [(int.from_bytes(raw[i:i + 4], "little"), int.from_bytes(raw[i + 4:i + 8], "little")) for i in range(0, len(raw), 8)]
 
     def scatter(self, vectors: list, data: bytes) -> int:

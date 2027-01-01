@@ -278,9 +278,8 @@ def c_next(answer_text: str) -> str:
     return _c_answer(answer)
 
 
-def c_failure(message: str) -> str:
+def c_failure() -> str:
     """コンパイラを読み込めないときなど。学習者の間違いではない。"""
     import core
 
-    print(message, file=sys.stderr)
     return json.dumps(core.environment("お使いの環境では、C 言語を動かせません。Python やウェブのコースは使えます。", "SandboxUnavailable"), ensure_ascii=False)
