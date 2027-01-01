@@ -72,6 +72,8 @@ func _ready() -> void:
 		progress_store = ProgressStore.new(progress_path, progress_clock)
 	_load_progress_store()
 
+	if OS.has_feature("web"):  # Python はページ側（gc_runner.js）が用意する
+		startup_overrides.merge({"runner_dir": "web", "assume_runner_exists": true, "python_available": true})
 	last_startup_report = StartupCheck.run(startup_overrides)
 	if not bool(last_startup_report.get("ok", false)):
 		if bool(last_startup_report.get("can_continue", false)):
@@ -141,7 +143,8 @@ func show_title() -> void:
 	column.add_child(_button("設定", open_settings))
 	column.add_child(_button("操作一覧（F1）", func() -> void: open_onboarding(OnboardingPanel.MODE_SHORTCUTS)))
 	column.add_child(_button("このアプリについて", func() -> void: open_about()))
-	column.add_child(_button("終了", func() -> void: get_tree().quit()))
+	if not OS.has_feature("web"):  # ブラウザーでは、タブを閉じて終わる
+		column.add_child(_button("終了", func() -> void: get_tree().quit()))
 	_focus_control(start_btn)
 
 
@@ -860,7 +863,8 @@ func show_startup_error(report: Dictionary) -> void:
 	if bool(report.get("can_continue", false)) and not content.catalog.is_empty():
 		actions_row.add_child(_button("このままタイトルへ進む", show_title))
 
-	actions_row.add_child(_button("終了", func() -> void: get_tree().quit()))
+	if not OS.has_feature("web"):
+		actions_row.add_child(_button("終了", func() -> void: get_tree().quit()))
 	_focus_control(copy_diagnostics_button)
 
 

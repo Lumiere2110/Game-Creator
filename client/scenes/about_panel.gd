@@ -90,6 +90,7 @@ static func find_third_party_license_path() -> String:
 	var candidates: Array[String] = [
 		OS.get_executable_path().get_base_dir().path_join("THIRD_PARTY_LICENSES.txt"),
 		ProjectSettings.globalize_path("res://").path_join("../THIRD_PARTY_LICENSES.txt").simplify_path(),
+		"res://THIRD_PARTY_LICENSES.txt",  # ブラウザー版
 	]
 	for path: String in candidates:
 		if FileAccess.file_exists(path):

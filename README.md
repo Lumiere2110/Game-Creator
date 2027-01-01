@@ -21,6 +21,11 @@
 | 9 | ウェブサイト制作（HTML / CSS / JavaScript） | 確認中（16 / 16 レッスン） |
 | 10 | 2つ目の Python ジャンル「セクター探索」 | 確認中（14 / 14 レッスン） |
 
+## 遊び方
+
+- ブラウザー：<https://lumiere2110.github.io/Game-Creator/>（パソコン向け。初めて開くときは読み込みに時間がかかります。進み具合はそのブラウザーの中に保存されます）
+- Windows：[Releases](https://github.com/Lumiere2110/Game-Creator/releases/latest) の zip をダウンロードします。
+
 ## テスト
 
 ```
@@ -37,3 +42,4 @@ Windows での Python のテストは [.github/workflows/release.yml](.github/wo
 
 Game Creator のソースコードと教材データは [MIT License](LICENSE) で公開しています。
 Windows 配布版に同梱する Godot Engine と Python のライセンスは、配布版の `THIRD_PARTY_LICENSES.txt` に原文があります（[THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt) も参照）。
+ブラウザー版で使う部品（Godot Engine・Python・Pyodide・QuickJS-NG・フォント）のライセンスは、公開しているページの [THIRD_PARTY_LICENSES.txt](https://lumiere2110.github.io/Game-Creator/THIRD_PARTY_LICENSES.txt) に原文があります。

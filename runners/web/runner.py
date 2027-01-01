@@ -129,7 +129,7 @@ def main(argv: list | None = None) -> None:
     request = None
     try:
         text = Path(args.request_file).read_text(encoding="utf-8") if args.request_file else sys.stdin.buffer.read().decode("utf-8")
-        request = json.loads(text)
+        request = base.load_request(text)
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         print(f"依頼を読めません: {exc}", file=sys.stderr)
     response = json.dumps(handle_request(request), ensure_ascii=False)

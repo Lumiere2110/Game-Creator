@@ -18,6 +18,8 @@ var last_error: String = ""
 
 ## content/ フォルダを探す。開発中は client/ の1つ上、書き出し後は実行ファイルの隣。
 static func find_content_dir() -> String:
+	if OS.has_feature("web"):  # ブラウザー版は、組み立てるときに client/content へ写したものを使う
+		return "res://content"
 	var candidates: Array[String] = [
 		ProjectSettings.globalize_path("res://").path_join("../content").simplify_path(),
 		OS.get_executable_path().get_base_dir().path_join("content"),

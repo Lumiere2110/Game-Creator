@@ -189,5 +189,17 @@ class GradeTest(unittest.TestCase):
         self.assertEqual(result["cases"][0]["error"]["name"], "HtmlUnclosedTag")
 
 
+class RequestNumberTest(unittest.TestCase):
+    def test_whole_numbers_from_godot_are_shown_as_integers(self):
+        # Godot は 1 を 1.0 と書いて送る
+        request = ('{"files": {"index.html": "<!DOCTYPE html><html lang=\\"ja\\"><head><title>a</title>'
+                   '<script src=\\"script.js\\" defer></script></head><body><p>a</p></body></html>",'
+                   '"script.js": "function add(a, b) { return a + b; }"}, "timeout": 2.0,'
+                   '"cases": [{"name": "t", "call": "add", "args": [1.0, 2.0], "expect": 4.0}]}')
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(RUNNER)], input=request.encode(), capture_output=True, check=True)
+        entry = json.loads(done.stdout)["cases"][0]
+        self.assertEqual((entry["call"], entry["expected"], entry["actual"]), ("add(1, 2)", "4", "3"))
+
+
 if __name__ == "__main__":
     unittest.main()

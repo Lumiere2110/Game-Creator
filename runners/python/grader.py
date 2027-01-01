@@ -314,15 +314,19 @@ def _sim_timeout_error(message: str) -> dict:
     }
 
 
-def _grade_sim_case(
+def sim_case_steps(
     code: str,
     case: dict,
     *,
-    session_cls,
     genre_config: dict | None,
     sim_deadline: float,
     total_budget: float,
-) -> dict:
+):
+    """盤面を使うテスト1件を進めるジェネレーター。戻り値が採点結果になる。
+
+    最初にセッションの設定（辞書）を yield し、start() の結果を受け取る。そのあとは (ティック番号, state) を
+    yield し、tick() の結果を受け取る。セッションの動かし方が違うブラウザー版（runners/browser/bridge.py）と共用する。
+    """
     hidden = bool(case.get("hidden", False))
     sim_spec = case["sim"]
     require_spec = sim_spec["require"]
@@ -375,22 +379,6 @@ def _grade_sim_case(
             "",
         )
 
-    if session_cls is None:
-        sim.status = "error"
-        sim.end_reason = "error"
-        return make_entry(
-            {
-                "kind": "crash",
-                "name": "RunnerCrash",
-                "message": "シミュレーション採点用のセッション機能が利用できません。",
-                "file": None,
-                "line": None,
-                "column": None,
-                "traceback": [],
-            },
-            "",
-        )
-
     case_timeout = min(float(sim_spec.get("timeout", SIM_DEFAULT_CASE_TIMEOUT)), remaining)
     init_timeout = min(float(sim_spec.get("init_timeout", timing.get("init_timeout_sec", 2.0))), case_timeout)
     tick_timeout = min(float(sim_spec.get("tick_timeout", timing.get("tick_timeout_sec", 0.2))), case_timeout)
@@ -411,59 +399,89 @@ def _grade_sim_case(
         stdout_len += len(piece)
 
     error = None
-    with session_cls(
-        entry=entry_name,
-        init_timeout=init_timeout,
-        tick_timeout=tick_timeout,
-        session_timeout=case_timeout,
-        cpu_limit=cpu_limit,
-        memory_bytes=memory_bytes,
-        actions=actions,
-    ) as session:
-        init_res = session.start(code=code)
-        append_stdout(init_res.get("stdout", ""))
-        if not init_res.get("ok"):
-            error = init_res.get("error")
-            sim.status = "error"
-            sim.end_reason = "error"
-        else:
-            for tick_idx in range(sim_spec["ticks"]):
-                if sim.is_finished():
-                    break
-                if (
-                    sim_spec.get("targets") and not sim.has_target
-                    and sim.tick >= require_spec.get("min_ticks_survived", 0)
-                ):
-                    break  # 固定の目標をすべて取り、必要なティック数も過ぎたら、通しテストを終える
-                if time.monotonic() >= sim_deadline:
-                    error = _sim_timeout_error(f"採点全体の制限時間（{total_budget:g} 秒）を超えました。")
-                    sim.status = "error"
-                    sim.end_reason = "error"
-                    break
-                inp = inputs_map.get(tick_idx)
-                tick_res = session.tick(tick_idx, sim.build_state(inp))
-                append_stdout(tick_res.get("stdout", ""))
-                if not tick_res.get("ok"):
-                    error = tick_res.get("error")
-                    sim.status = "error"
-                    sim.end_reason = "error"
-                    break
-                step_res = sim.step(tick_res.get("action"))
-                if not step_res.get("ok"):
-                    error = {
-                        "kind": "game",
-                        "name": "InvalidAction",
-                        "message": f"使えない向きが返されました: {tick_res.get('action')!r}",
-                        "file": "main.py",
-                        "line": None,
-                        "column": None,
-                        "traceback": [],
-                    }
-                    sim.status = "error"
-                    sim.end_reason = "error"
-                    break
+    init_res = yield {
+        "entry": entry_name,
+        "init_timeout": init_timeout,
+        "tick_timeout": tick_timeout,
+        "session_timeout": case_timeout,
+        "cpu_limit": cpu_limit,
+        "memory_bytes": memory_bytes,
+        "actions": actions,
+    }
+    if init_res is None:
+        sim.status = "error"
+        sim.end_reason = "error"
+        return make_entry(
+            {
+                "kind": "crash",
+                "name": "RunnerCrash",
+                "message": "シミュレーション採点用のセッション機能が利用できません。",
+                "file": None,
+                "line": None,
+                "column": None,
+                "traceback": [],
+            },
+            "",
+        )
+
+    append_stdout(init_res.get("stdout", ""))
+    if not init_res.get("ok"):
+        error = init_res.get("error")
+        sim.status = "error"
+        sim.end_reason = "error"
+    else:
+        for tick_idx in range(sim_spec["ticks"]):
+            if sim.is_finished():
+                break
+            if (
+                sim_spec.get("targets") and not sim.has_target
+                and sim.tick >= require_spec.get("min_ticks_survived", 0)
+            ):
+                break  # 固定の目標をすべて取り、必要なティック数も過ぎたら、通しテストを終える
+            if time.monotonic() >= sim_deadline:
+                error = _sim_timeout_error(f"採点全体の制限時間（{total_budget:g} 秒）を超えました。")
+                sim.status = "error"
+                sim.end_reason = "error"
+                break
+            inp = inputs_map.get(tick_idx)
+            tick_res = yield tick_idx, sim.build_state(inp)
+            append_stdout(tick_res.get("stdout", ""))
+            if not tick_res.get("ok"):
+                error = tick_res.get("error")
+                sim.status = "error"
+                sim.end_reason = "error"
+                break
+            step_res = sim.step(tick_res.get("action"))
+            if not step_res.get("ok"):
+                error = {
+                    "kind": "game",
+                    "name": "InvalidAction",
+                    "message": f"使えない向きが返されました: {tick_res.get('action')!r}",
+                    "file": "main.py",
+                    "line": None,
+                    "column": None,
+                    "traceback": [],
+                }
+                sim.status = "error"
+                sim.end_reason = "error"
+                break
 
     return make_entry(error, "".join(stdout_parts))
+
+
+def _grade_sim_case(code: str, case: dict, *, session_cls, **options) -> dict:
+    """盤面を使うテスト1件を、runner.py の GameSession で動かして採点する。"""
+    steps = sim_case_steps(code, case, **options)
+    try:
+        session_options = next(steps)
+        if session_cls is None:
+            steps.send(None)
+        with session_cls(**session_options) as session:
+            seq, state = steps.send(session.start(code=code))
+            while True:
+                seq, state = steps.send(session.tick(seq, state))
+    except StopIteration as done:
+        return done.value
 
 
 def grade(

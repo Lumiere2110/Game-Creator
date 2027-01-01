@@ -48,6 +48,9 @@ var _in_flight: bool = false
 var _has_pending_request: bool = false
 var _pending_request: Dictionary = {}
 
+var _web_bridge: JavaScriptObject = null
+var _web_callback: JavaScriptObject = null  # 参照を持っておかないと、返事が届く前に消える
+
 
 ## 低レベルなパイプ送受信だけを担当するトランスポート。
 ## open / write_line / poll_read_line / drain_stderr は専用スレッドのみから呼ぶ。
@@ -355,6 +358,9 @@ func start(code: String, options: Dictionary = {}) -> bool:
 	_generation += 1
 	var gen: int = _generation
 
+	if OS.has_feature("web"):
+		return _start_web(gen, code, options)
+
 	if runner_dir == "":
 		var not_found: Dictionary = _make_response("init", -1,
 			_make_error("crash", "RunnerNotFound", "実行ランナー（runners フォルダ）が見つかりません。"))
@@ -476,6 +482,43 @@ func start(code: String, options: Dictionary = {}) -> bool:
 	return true
 
 
+## ブラウザー版（試作）。スレッドもパイプも使えないので、ページ側の gc_runner.js に頼み、返事を関数で受け取る。
+func _start_web(gen: int, code: String, options: Dictionary) -> bool:
+	_web_bridge = JavaScriptBridge.get_interface("gcRunner")
+	if _web_bridge == null:
+		_emit_started.call_deferred(gen, _make_response("init", -1,
+			_make_error("crash", "RunnerNotFound", "ブラウザー用の実行のしくみを読み込めませんでした。")))
+		return false
+	_stop_requested = false
+	_is_active = true
+	_is_ready = false
+	_in_flight = true
+	var request: Dictionary = options.duplicate()
+	request["code"] = code
+	_web_callback = JavaScriptBridge.create_callback(func(args: Array) -> void:
+		var parsed: Variant = JSON.parse_string(str(args[0]))
+		var response: Dictionary = parsed if parsed is Dictionary else _make_response("tick", -1,
+			_make_error("crash", "RunnerCrash", "ランナーから不正な応答を受け取りました。"))
+		_receive_web.call_deferred(gen, response))
+	_web_bridge.sessionStart(JSON.stringify(request), _web_callback)
+	return true
+
+
+func _receive_web(gen: int, response: Dictionary) -> void:
+	if gen != _generation:
+		return
+	var is_init: bool = str(response.get("op", "")) == "init"
+	var ok: bool = bool(response.get("ok", false))
+	if not ok:
+		_set_not_ready()
+	if is_init:
+		_emit_started(gen, response)
+	else:
+		_emit_tick(gen, response)
+	if not ok:
+		_emit_closed(gen, "init_failed" if is_init else "error")
+
+
 ## 1 ティックの実行依頼を送る（前ティック完了後のみ受け付ける）。結果は tick_received で返る。
 func send_tick(seq: int, state: Dictionary) -> bool:
 	_mutex.lock()
@@ -491,6 +534,8 @@ func send_tick(seq: int, state: Dictionary) -> bool:
 	_has_pending_request = true
 	_in_flight = true
 	_mutex.unlock()
+	if _web_bridge != null:
+		_web_bridge.sessionTick(seq, JSON.stringify(state))
 	return true
 
 
@@ -521,6 +566,10 @@ func _stop_internal(force_kill: bool, emit_signal: bool) -> void:
 
 
 func _reap_thread_and_cleanup() -> void:
+	if _web_bridge != null:
+		_web_bridge.sessionStop()
+		_web_bridge = null
+		_web_callback = null
 	if _thread != null:
 		_thread.wait_to_finish()
 		_thread = null
