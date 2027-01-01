@@ -1,0 +1,162 @@
+{
+  "id": "s09-astar-path",
+  "title": "A* 探索と経路復元で最初の一歩を決める",
+  "concepts": ["A* 探索（f = g + h）", "ヒューリスティック関数 h(n)", "許容性（過大評価しない条件）", "parent 辞書による経路復元"],
+  "review": {"status": "unreviewed"},
+  "sections": [
+    {"type": "text", "body": "前回のダイクストラ法は、出発点から全方向へ均等に広げて最小コストを求めます。しかし「目的地が右下にある」と分かっているのに、左上の方まで同じように調べるのは無駄が多くなります。そこで、出発点からの実コスト g に「ゴールまでの見込みコスト h（ヒューリスティック関数）」を足した f = g + h が小さいマスから順に調べる方法を A*（エースター）探索といいます。"},
+    {"type": "text", "body": "A* が本当の最小コスト経路を見つけるには、どのマスでも h が「実際の残り最小コスト以下」である必要があります。この性質を許容性（過大評価しない条件）といいます。上下左右にしか動けないセクター探索の盤面では、マンハッタン距離 abs(x - gx) + abs(y - gy) に「1歩の最小コスト min(terrain_costs.values())」を掛けた値は、どんなに安い床ばかり通っても必ずそれ以上かかる下限なので、決して過大評価しません。"},
+    {"type": "code", "code": "def manhattan(a, b):\n    return abs(a[0] - b[0]) + abs(a[1] - b[1])\n\nterrain_costs = {\".\": 2, \"=\": 5, \"!\": 9}\nmin_cost = min(terrain_costs.values())\ngoal = (5, 1)\n\nfor pos, g in [((2, 1), 9), ((1, 2), 2)]:\n    h = manhattan(pos, goal) * min_cost\n    print(pos, \"g=\", g, \"h=\", h, \"f=\", g + h)\n", "output": "(2, 1) g= 9 h= 6 f= 15\n(1, 2) g= 2 h= 10 f= 12\n"},
+    {"type": "text", "body": "もし h に最大コストを掛けるなどして過大評価すると、本当は安い遠回りより「ゴールに近く見える高コストの道」の f が小さくなり、最適でない道でゴールに着いて探索を終えてしまいます。ヒープには (f, g, pos) のタプルを入れ、best_g[pos] より大きい古い g のエントリを continue で読み飛ばす仕組みはダイクストラ法と同じです。"},
+    {"type": "text", "body": "AI が実際に動くには、最小コストの数値だけでなく「最初にどの向きへ 1 歩進むか」が必要です。そこで、探索中に best_g[nxt] を更新するたびに「どのマスから来たか」を辞書 parent[nxt] = pos に記録します。ゴールに着いたら、cur = goal から始めて while parent[cur] != start: cur = parent[cur] と逆向きにたどることで、start のすぐ次の 1 マス目 cur を見つけられます。"},
+    {"type": "code", "code": "start = (1, 1)\ngoal = (3, 2)\nparent = {\n    (1, 2): (1, 1),\n    (2, 2): (1, 2),\n    (3, 2): (2, 2),\n}\ncur = goal\nwhile parent[cur] != start:\n    cur = parent[cur]\nprint(\"最初の一歩の先:\", cur)\n", "output": "最初の一歩の先: (1, 2)\n"},
+    {"type": "text", "body": "start == goal のときに parent[goal] を読もうとすると、start は parent に登録されていないため KeyError になります。出発点と目的地が同じときは、探索を始める前に \"wait\" を返すようにしましょう。"},
+    {"type": "code", "code": "start = (1, 1)\ngoal = (1, 1)\nparent = {}\nprint(parent[goal])\n", "error": "KeyError", "error_line": 4}
+  ],
+  "task": {
+    "prompt": "関数 first_step_astar(start, goal, terrain, terrain_costs, blocked) を完成させよう。出発点 start = (x, y) から目的地 goal = (x, y) までの最小エネルギー経路を見つけ、その最初の一歩の向き（\"up\"・\"down\"・\"left\"・\"right\" のどれか）を return します。\n\n- terrain は1行ごとの文字列が入ったリストで、terrain[y][x] が座標 (x, y) の地形\n- 通れるマス nxt に入るとき、terrain_costs[terrain[ny][nx]] のエネルギーを消費する（terrain_costs の値はすべて 1 以上の整数）\n- 盤面の外、壁 \"#\"、および blocked（座標タプルのリストまたは集合）に含まれるマスには入れない\n- start == goal のときは \"wait\" を返す\n- start が blocked に含まれていても、そこから動き出せる\n- goal へたどり着けないときは None を返す\n- 最小コストとなる経路が複数あるときは、そのどれかの最初の一歩を返せば正解です\n\n許容的なヒューリスティック関数（マンハッタン距離 × 最小コスト）と parent 辞書による逆向き経路復元を使って実装しよう。",
+    "starter": "starter.py",
+    "solution": "solution.py",
+    "tests": [
+      {
+        "name": "同じマスなら wait",
+        "call": "first_step_astar",
+        "args": "(2, 1), (2, 1), ['#####', '#...#', '#####'], {'.': 1, '=': 2, '!': 3}, []",
+        "expect": "'wait'"
+      },
+      {
+        "name": "まっすぐ上へ進む",
+        "call": "first_step_astar",
+        "args": "(1, 3), (1, 1), ['###', '#.#', '#.#', '#.#', '###'], {'.': 1, '=': 2, '!': 3}, []",
+        "expect": "'up'"
+      },
+      {
+        "name": "壁を回り込んで進む",
+        "call": "first_step_astar",
+        "args": "(1, 1), (3, 3), ['#####', '#...#', '###.#', '###.#', '#####'], {'.': 1, '=': 2, '!': 3}, []",
+        "expect": "'right'"
+      },
+      {
+        "name": "高負荷帯を避けて下へ迂回する",
+        "call": "first_step_astar",
+        "args": "(1, 1), (5, 1), ['#######', '#.!!!.#', '#.....#', '#######'], {'.': 1, '=': 2, '!': 3}, []",
+        "expect": "'down'"
+      },
+      {
+        "name": "最小コスト経路が2通りあるときはどちらでも正解",
+        "call": "first_step_astar",
+        "args": "(1, 1), (4, 3), ['######', '#....#', '#.##.#', '#....#', '######'], {'.': 1, '=': 2, '!': 3}, []",
+        "expect_in": "('right', 'down')"
+      },
+      {
+        "name": "blocked と壁でたどり着けないときは None",
+        "call": "first_step_astar",
+        "args": "(1, 1), (4, 1), ['######', '#.#..#', '#....#', '######'], {'.': 1, '=': 2, '!': 3}, [(2, 2)]",
+        "expect": "None"
+      },
+      {
+        "name": "最小コストが 1 より大きいコスト表でも最適経路を選ぶ",
+        "call": "first_step_astar",
+        "args": "(1, 2), (5, 2), ['#######', '#.....#', '#.!!!.#', '#######'], {'.': 2, '=': 5, '!': 9}, [(1, 2)]",
+        "expect": "'up'",
+        "hidden": true
+      }
+    ],
+    "wrong_solutions": [
+      {
+        "file": "wrong_overestimate.py",
+        "why": "ヒューリスティックに最大コストを掛けて過大評価すると、高負荷帯を直進する非最適な経路でゴールに届いてしまう",
+        "fails": [
+          "高負荷帯を避けて下へ迂回する",
+          "最小コストが 1 より大きいコスト表でも最適経路を選ぶ"
+        ]
+      },
+      {
+        "file": "wrong_last_step.py",
+        "why": "parent を start の1つ先までさかのぼらずゴール直前の向きを返すと、曲がる経路で最初の一歩と合わなくなる",
+        "fails": [
+          "壁を回り込んで進む",
+          "高負荷帯を避けて下へ迂回する",
+          "最小コストが 1 より大きいコスト表でも最適経路を選ぶ"
+        ]
+      },
+      {
+        "file": "wrong_bfs.py",
+        "why": "地形コストを無視した BFS を使うと、高負荷帯を突っ切る歩数最小の道を選んでしまう",
+        "fails": [
+          "高負荷帯を避けて下へ迂回する",
+          "最小コストが 1 より大きいコスト表でも最適経路を選ぶ"
+        ]
+      },
+      {
+        "file": "wrong_ignore_blocked.py",
+        "why": "blocked に含まれるマスを避けないと、塞がれた通路を通って到達可能と誤判定する",
+        "fails": [
+          "blocked と壁でたどり着けないときは None"
+        ]
+      },
+      {
+        "file": "wrong_same_cell_none.py",
+        "why": "start == goal のときに \"wait\" ではなく None を返してしまう",
+        "fails": [
+          "同じマスなら wait"
+        ]
+      }
+    ]
+  },
+  "quiz": [
+    {
+      "id": "q1-output",
+      "type": "predict_output",
+      "question": "このプログラムの実行結果は？",
+      "code": "start = (1, 1)\ngoal = (3, 3)\nparent = {\n    (2, 1): (1, 1),\n    (3, 1): (2, 1),\n    (3, 2): (3, 1),\n    (3, 3): (3, 2),\n}\ncur = goal\nsteps = 0\nwhile parent[cur] != start:\n    cur = parent[cur]\n    steps += 1\nprint(cur, steps)\n",
+      "answer": "(2, 1) 3\n",
+      "explanation": "(3, 3) → (3, 2) → (3, 1) → (2, 1) と 3 回さかのぼったところで parent[(2, 1)] == (1, 1) になりループが終わります。そのため (2, 1) 3 を出力します。"
+    },
+    {
+      "id": "q2-reorder",
+      "type": "reorder",
+      "question": "parent 辞書をゴールから逆向きにたどり、start のすぐ次のマス (1, 2) を出力するように、4行を正しい順に並べよう。",
+      "prefix": "start = (1, 1)\ngoal = (3, 2)\nparent = {(1, 2): (1, 1), (2, 2): (1, 2), (3, 2): (2, 2)}",
+      "lines": [
+        "cur = goal",
+        "while parent[cur] != start:",
+        "    cur = parent[cur]",
+        "print(cur)"
+      ],
+      "suffix": "",
+      "initial_order": [1, 3, 0, 2],
+      "expect_output": "(1, 2)\n",
+      "explanation": "まず cur = goal でゴールから出発し、parent[cur] が start になるまで cur = parent[cur] をくり返し、最後に print(cur) で最初の一歩のマスを表示します。"
+    },
+    {
+      "id": "q3-choice",
+      "type": "choice",
+      "question": "A* 探索でヒューリスティック関数 h が実際の残り最小コストより大きい値（過大評価）を返すと、どんな問題が起きる？",
+      "choices": [
+        "ゴールに近く見える高コストの道が先にゴールへ届き、本当の最小コスト経路を逃すことがある",
+        "どんな盤面でも必ず無限ループになって終わらなくなる",
+        "heapq.heappop() が毎回 IndexError になる",
+        "壁 \"#\" をすり抜ける経路を返してしまう"
+      ],
+      "answer": 0,
+      "explanation": "h を過大評価すると、ゴールから一時的に遠ざかる安い迂回路の f = g + h が大きく見積もられて後回しになり、高コストでもゴールに近い道が先に確定して最適解を逃すことがあります。"
+    },
+    {
+      "id": "q4-fill",
+      "type": "fill_blank",
+      "question": "どのマスもコスト 2 以上の盤面で、実際の残りコストを過大評価しない最大の下限（8）を計算したい。空欄に入る式は？",
+      "code": "def manhattan(a, b):\n    return abs(a[0] - b[0]) + abs(a[1] - b[1])\n\ncosts = {\".\": 2, \"=\": 5, \"!\": 9}\nh = manhattan((1, 1), (4, 2)) * ___\nprint(h)\n",
+      "blank": "___",
+      "choices": [
+        "min(costs.values())",
+        "max(costs.values())",
+        "sum(costs.values())",
+        "len(costs)"
+      ],
+      "answer": 0,
+      "expect_output": "8\n",
+      "explanation": "マンハッタン距離は 4 マスなので、1歩の最小コスト min(costs.values()) = 2 を掛けた 8 が、実際の残りコストを絶対に超えない下限になります。"
+    }
+  ]
+}
