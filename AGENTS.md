@@ -1,6 +1,6 @@
 # AGENTS.md — このリポジトリで作業する AI 共通のルール
 
-Claude Code・Gemini・Antigravity で分担して開発する（2027-01-02 に変更。それまでは Gemini への依頼を限っていた）。
+Claude Code・Gemini・Antigravity で分担して開発する（2027-01-01 に変更。それまでは Gemini への依頼を限っていた）。
 分担と頼み方は `docs/ai_workflow.md`、いまの作業と担当は `docs/tasks.md` にある。
 コマンドの実行、テスト、差分の確認、コミット、PR、公開は、どの AI が作った変更でも Claude Code が行う。
 
