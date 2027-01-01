@@ -111,9 +111,20 @@
 
   let previewBox = null;
 
+  // ゲーム（Godot）は、日本語入力のために 0.1 秒ごとに自分へ入力先を戻す。ページを見ている間は受け取れないようにする。
+  let imeShown = false;
+
+  function holdGame(hold) {
+    const ime = document.querySelector(".ime");
+    if (hold) imeShown = ime?.style.display === "block";
+    for (const one of document.querySelectorAll("canvas, .ime")) one.inert = hold;
+    if (!hold && imeShown) ime.style.display = "block";
+  }
+
   function closePreview() {
     previewBox?.remove();
     previewBox = null;
+    holdGame(false);
     document.querySelector("canvas")?.focus();
   }
 
@@ -125,7 +136,8 @@
   }, true);
 
   function openPreview(files) {
-    previewBox?.remove();
+    if (previewBox) closePreview();
+    holdGame(true);
     previewBox = document.createElement("div");
     previewBox.style.cssText = "position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;background:#0b1220";
     const bar = document.createElement("div");
