@@ -30,11 +30,11 @@ R["imports"] = sorted({i.module + "." + i.name for i in mod.imports}); R["export
 print(R["imports"], R["exports"])
 # 資源から C に要るものだけ
 root = here / "root"; full = here / "fullroot"
-with tarfile.open(gen / "llvm-resources.tar") as t: t.extractall(full, filter="data")
+with tarfile.open(gen / "llvm-resources.tar") as t: t.extractall(full / "usr", filter="data")
 files = [(str(p.relative_to(full)).replace("\\", "/"), p.stat().st_size) for p in full.rglob("*") if p.is_file()]
 (out / "resources.txt").write_text("\n".join(f"{s:>10} {n}" for n, s in sorted(files)), encoding="utf-8")
 print("resources", len(files), sum(s for _, s in files) / 1e6, sorted(files, key=lambda x: -x[1])[:25])
-keep = [n for n, s in files if "c++" not in n and "libcxx" not in n and "unwind" not in n]
+keep = [n for n, s in files if ("/lib/" in n and n.rsplit("/", 1)[1] in ("crt1-command.o", "crt1-reactor.o", "libc.a", "libm.a", "libclang_rt.builtins.a", "libc-printscan-long-double.a")) or ("/include/wasm32-wasip1/" in n and "/c++/" not in n) or n.rsplit("/", 1)[1] in ("float.h", "inttypes.h", "iso646.h", "limits.h", "stdalign.h", "stdarg.h", "stdatomic.h", "stdbool.h", "stdckdint.h", "stddef.h", "stdint.h", "stdnoreturn.h", "tgmath.h") or "/include/__std" in n]
 for n in keep: (root / n).parent.mkdir(parents=True, exist_ok=True); shutil.copy(full / n, root / n)
 R["c_resources_mb"] = sum(s for n, s in files if n in set(keep)) / 1e6
 
@@ -46,7 +46,7 @@ def tool(argv, work, secs=20, mem=768 << 20):
     """コンパイラを1回動かす。見えるのは /usr（読み取り）と /work だけ。"""
     st = W.Store(eng); st.set_limits(memory_size=mem); st.set_epoch_deadline(1)
     wc = W.WasiConfig(); wc.argv = argv; e = tempfile.mktemp(); wc.stderr_file = e; o = tempfile.mktemp(); wc.stdout_file = o
-    wc.preopen_dir(str(root / "usr"), "/usr", W.DirPerms.READ_ONLY, W.FilePerms.READ_ONLY); wc.preopen_dir(str(work), "/work", W.DirPerms.READ_WRITE, W.FilePerms.READ_WRITE)
+    wc.preopen_dir(str(root / "usr"), "/usr", False); wc.preopen_dir(str(work), ".", True)
     st.set_wasi(wc); ln = W.Linker(eng); ln.define_wasi(); code = 0; why = ""
     t = time.perf_counter()
     try:
@@ -59,12 +59,12 @@ def tool(argv, work, secs=20, mem=768 << 20):
     except Exception: m = 0
     st.close() if hasattr(st, "close") else None
     return code, (Path(o).read_text("utf-8", "replace") + Path(e).read_text("utf-8", "replace") + why), dt, m
-BASE = ["--target=wasm32-wasip1", "--sysroot=/usr", "-std=c17"]
+BASE = ["--target=wasm32-wasip1", "-std=c17"]
 WARN = ["-Wall", "-Wextra", "-pedantic-errors", "-fno-color-diagnostics"]
 SAN = ["-fsanitize=undefined", "-fno-sanitize-recover=undefined", "-fno-sanitize=alignment"]
 for argv in (["llvm", "clang", "--version"], ["clang", "--version"], ["llvm", "wasm-ld", "--version"], ["wasm-ld", "--version"]):
     w = Path(tempfile.mkdtemp()); print(argv, tool(argv, w))
-    if argv == ["clang", "--version"]: print("dump", tool(["clang", *BASE, "-v", "-E", "/work/none.c"], w)[1][:2000])
+    if argv == ["clang", "--version"]: print("dump", tool(["clang", *BASE, "-v", "-E", "none.c"], w)[1][:2000])
 libs = {p.name: "/" + str(p.relative_to(root)).replace("\\", "/") for p in root.rglob("*") if p.suffix in (".a", ".o")}
 print(sorted(libs.items()))
 def pick(name, pref="wasm32-wasip1"):
@@ -75,10 +75,10 @@ inc = pick("stdio.h"); CRT, LIBC, BI = pick("crt1-command.o"), pick("libc.a"), (
 print("use", inc, CRT, LIBC, BI)
 def build(src, san=True, extra_ld=(), secs=20, mem=768 << 20, opt="-O1"):
     w = Path(tempfile.mkdtemp()); (w / "main.c").write_text(src, encoding="utf-8")
-    c = tool(["clang", *BASE, *WARN, *(SAN if san else []), opt, "-c", "main.c" if False else "/work/main.c", "-o", "/work/main.o"], w, secs, mem)
+    c = tool(["clang", *BASE, *WARN, *(SAN if san else []), opt, "-c", "main.c" if False else "main.c", "-o", "main.o"], w, secs, mem)
     if c[0] != 0: return w, c, None
     if san and RTO.exists(): shutil.copy(RTO, w / "rt.o")
-    l = tool(["wasm-ld", CRT, "/work/main.o", *(["/work/rt.o", "--wrap=malloc", "--wrap=free"] if san else []), LIBC, BI, "--stack-first", "-z", "stack-size=262144", "--max-memory=67108864", *extra_ld, "-o", "/work/main.wasm"], w, secs, mem)
+    l = tool(["wasm-ld", CRT, "main.o", *(["rt.o", "--wrap=malloc", "--wrap=free"] if san else []), LIBC, BI, "--stack-first", "-z", "stack-size=262144", "--max-memory=67108864", *extra_ld, "-o", "main.wasm"], w, secs, mem)
     return w, c, l
 class Stop(Exception): pass
 def run(path, stdin=b"", secs=2.0, mem=64 << 20, cap=100000):
@@ -118,7 +118,7 @@ def run(path, stdin=b"", secs=2.0, mem=64 << 20, cap=100000):
         if "exit" not in code: why = code.get("why") or str(x).strip()[:400]
     return {"exit": code.get("exit"), "out": bytes(buf[1][:200]).decode("utf-8", "replace"), "err": bytes(buf[2][:300]).decode("utf-8", "replace"), "why": why, "s": round(time.perf_counter() - t, 3)}
 RTO = here / "rt.o"
-w = Path(tempfile.mkdtemp()); (w / "main.c").write_text(RT); r = tool(["clang", *BASE, "-O1", "-c", "/work/main.c", "-o", "/work/main.o"], w); print("rt", r)
+w = Path(tempfile.mkdtemp()); (w / "main.c").write_text(RT); r = tool(["clang", *BASE, "-O1", "-c", "main.c", "-o", "main.o"], w); print("rt", r)
 if r[0] == 0: shutil.copy(w / "main.o", RTO)
 for name, src in CASES.items():
     lim = dict(secs=8) if name.startswith("b_") else {}
@@ -127,6 +127,7 @@ for name, src in CASES.items():
     p = w / "main.wasm"
     if p.exists():
         e["wasm_kb"] = p.stat().st_size // 1024; e["sha"] = hashlib.sha256(p.read_bytes()).hexdigest()[:16]; e["run"] = run(p, b"21\n")
+    ob = w / "main.o"; e["osha"] = hashlib.sha256(ob.read_bytes()).hexdigest()[:16] if ob.exists() else ""
     e["work_mb"] = round(sum(f.stat().st_size for f in w.iterdir()) / 1e6, 1)
     R["cases"][name] = e; print("==", name, json.dumps(e, ensure_ascii=False)[:900], flush=True); shutil.rmtree(w, ignore_errors=True)
 # ゲームのティック
