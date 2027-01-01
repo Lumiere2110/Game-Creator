@@ -47,6 +47,7 @@ LINK = [
     "--wrap=malloc", "--wrap=free", "--wrap=calloc", "--wrap=realloc",
 ]
 PLAYER_MAIN = "gc_player_main"
+MAIN_SYMBOLS = (b"__original_main", b"__main_void", b"__main_argc_argv")  # Clang が main に付ける名前
 
 _UNDEFINED = {  # 見張りが見つけた種類 → (名前, 説明)
     "null": ("NullPointer", "NULL ポインタの先を使おうとしました。"),
@@ -199,15 +200,14 @@ def _build(code: str):
     if failure or compiled["exit"] != 0:
         raise _Stop(failure or make_error("compile", "CompileError", compiled["text"].strip()[:500]), warnings)
     _refuse(lambda: wasmfile.check_object(answer["files"]["main.o"]), warnings)
+    if not any(name in answer["files"]["main.o"] for name in MAIN_SYMBOLS):  # main がなくてもリンクは通り、始めたとたんに止まる形になる
+        raise _Stop(_link_error("undefined symbol: main"), warnings)
     linked = answer["steps"][1]
     failure = _tool_failure(linked, "リンク")
     if failure or linked["exit"] != 0:
         raise _Stop(failure or _link_error(linked["text"]), warnings)
     _refuse(lambda: wasmfile.check_program(answer["files"]["main.wasm"], testing=False), warnings)
-    wasm = answer["files"]["main.wasm"]
-    if b"undefined_weak:__main_argc_argv" in wasm:  # main がなくてもリンクは通り、始めたとたんに止まる形になる
-        raise _Stop(_link_error("undefined symbol: main"), warnings)
-    return wasm, warnings
+    return answer["files"]["main.wasm"], warnings
 
 
 def _refuse(check, warnings: list) -> None:
