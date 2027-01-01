@@ -2025,7 +2025,17 @@
      "hints": [
       "表示された文字の前後に、値がある？",
       "演算子が続いていたり、余分な ) や , がない？",
-      "文字列の \" を閉じ忘れたときも、このエラーになります。"
+      "計算の途中で、行が終わっていない？"
+     ]
+    },
+    {
+     "id": "string",
+     "match": "^missing terminating",
+     "cause": "引用符 \" か ' が閉じていません。",
+     "fix": "文字列の終わりに、同じ引用符を書き足します。",
+     "hints": [
+      "その行の \" の数を数えよう。",
+      "文字列は、同じ行の中で閉じます。"
      ]
     }
    ],
@@ -2038,7 +2048,7 @@
     {
      "code": "#include <stdio.h>\nint main(void) {\n    puts(\"abc);\n    return 0;\n}\n",
      "line": 3,
-     "pattern": "expression"
+     "pattern": "string"
     },
     {
      "code": "#include <stdio.h>\nint main(void) {\n    int x = 0;\n    x = 12abc;\n    return x;\n}\n",
