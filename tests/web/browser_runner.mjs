@@ -106,14 +106,20 @@ async function main() {
     jobs.push([{ protocol: 1, code, timeout: 2 }, (result) => check(name ? result.error?.name === name : result.stdout === "[]\n", `${code} → ${JSON.stringify(result)}`)]);
   }
 
+  // 言語の指定。まだ動かせない言語は、Python で動かさずに断る
+  jobs.push([{ protocol: 1, runner: "python", code: "print(1)", timeout: 2 }, (result) => check(result.stdout === "1\n", `runner: python → ${JSON.stringify(result)}`)]);
+  for (const runner of ["c", "../python", ""]) {
+    jobs.push([{ protocol: 1, runner, code: "print(1)", timeout: 2 }, (result) => check(result.error?.kind === "environment" && result.stdout === "" && !result.ok, `runner: ${runner} → ${JSON.stringify(result)}`)]);
+  }
+
   // 盤面を動かす窓口（sessionStart など）。1つの窓口で続けて使う
   async function sessions(runner) {
-    const play = async (code, states) => {
+    const play = async (code, states, options = {}) => {
       let next;
       const got = [];
       const reply = () => new Promise((resolve) => { next = resolve; });
       let one = reply();
-      runner.sessionStart(JSON.stringify({ code, tick_timeout: 0.2, actions: ["up", "down", "left", "right"] }), (text) => next(JSON.parse(text)));
+      runner.sessionStart(JSON.stringify({ code, tick_timeout: 0.2, actions: ["up", "down", "left", "right"], ...options }), (text) => next(JSON.parse(text)));
       got.push(await one);
       for (const [seq, state] of states.entries()) {
         if (!got.at(-1).ok) break;
@@ -135,6 +141,8 @@ async function main() {
       ["使えないモジュール", "def update(state):\n    import js", (r) => r[1].error.name === "SandboxError"],
       ["止めたあとも次が動く", "def update(state):\n    return 'left'", (r) => r[3].action === "left"],
     ];
+    const refused = await play("def update(state):\n    return 'up'", [state], { runner: "c" });
+    check(refused.length === 1 && refused[0].op === "init" && refused[0].error.kind === "environment", `盤面：まだない言語 → ${JSON.stringify(refused)}`);
     for (const [name, code, ok] of cases) {
       const got = await play(code, [state, state, state]);
       check(ok(got), `盤面：${name} → ${JSON.stringify(got)}`);

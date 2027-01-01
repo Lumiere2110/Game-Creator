@@ -254,7 +254,7 @@ jobs:
 
       - name: 同梱した Python で教材を検証する
         run: |
-          & dist/GameCreator/python/python.exe -X utf8 tools/validate/validate_content.py --content dist/GameCreator/content
+          & dist/GameCreator/python/python.exe -X utf8 tools/validate/validate_content.py --skip-planned --content dist/GameCreator/content
           if ($LASTEXITCODE -ne 0) { throw "教材の検証が失敗しました" }
 
       - name: 同梱した Python でランナーと教材のテストを通す

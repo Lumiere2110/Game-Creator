@@ -241,6 +241,15 @@
     return host.call("finish", request, JSON.stringify(results));
   }
 
+  // 言語ごとの動かし方。まだないものは、学習者の間違いではないと分かる形で断る。
+  const RUNNERS = ["python", "web"];
+  function notReady(request) {
+    const { runner = "python", op, seq = -1 } = request;
+    if (RUNNERS.includes(runner)) return null;
+    return { protocol: 1, ...(op ? { op, seq, elapsed_ms: 0 } : { exit_code: null }), ok: false, stdout: "", stderr: "", truncated: false,
+      error: { kind: "environment", name: "LanguageNotReady", message: "この言語は、お使いの環境ではまだ動かせません。", file: null, line: null, column: null, traceback: [] } };
+  }
+
   let current = null; // 動いている盤面。1度に1つだけ
 
   window.gcRunner = {
@@ -248,7 +257,10 @@
     previewPage,
     sessionStart(request, done) {
       this.sessionStop();
-      const session = current = new Session(JSON.parse(request));
+      const options = JSON.parse(request);
+      const refused = notReady({ runner: options.runner, op: "init" });
+      if (refused) return void setTimeout(() => done(JSON.stringify(refused)));
+      const session = current = new Session(options);
       session.done = (result) => { if (session === current && result) done(JSON.stringify(result)); };
       session.start().catch((error) => session.fail("init", -1, "crash", String(error.message))).then(session.done);
     },
@@ -261,6 +273,8 @@
       current = null;
     },
     run(request, done) {
+      const refused = notReady({ runner: JSON.parse(request).runner });
+      if (refused) return void setTimeout(() => done(JSON.stringify(refused)));
       run(request).then(done, (error) => done(JSON.stringify({ protocol: 1, ok: false, stdout: "", stderr: "", truncated: false, exit_code: null,
         error: { kind: "crash", name: "RunnerCrash", message: String(error.message), file: null, line: null, column: null, traceback: [] } })));
     },

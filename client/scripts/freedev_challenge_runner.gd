@@ -11,6 +11,7 @@ var is_running: bool = false
 
 var _session: GameRunnerSession = null
 var _code: String = ""
+var _runner_name: String = "python"
 var _config: Dictionary = {}
 var _goal: Dictionary = {}
 var _seeds: Array = []
@@ -21,7 +22,7 @@ var _drone_dirs: Dictionary = {}
 
 
 ## お題の盤面とルールで判定を始める。結果は finished で返る。
-func verify(code: String, challenge: Dictionary, genre_cfg: Dictionary) -> bool:
+func verify(code: String, challenge: Dictionary, genre_cfg: Dictionary, p_runner_name: String = "python") -> bool:
 	if is_running:
 		return false
 	var seeds_var: Variant = challenge.get("seeds")
@@ -35,6 +36,7 @@ func verify(code: String, challenge: Dictionary, genre_cfg: Dictionary) -> bool:
 	if _seeds.is_empty():
 		return false
 	_code = code
+	_runner_name = p_runner_name if p_runner_name != "" else "python"
 	_results = []
 	is_running = true
 	_session = GameRunnerSession.new()
@@ -58,6 +60,7 @@ func _start_seed() -> void:
 	_drone_dirs = {}
 	var timing: Dictionary = _config.get("timing", {})
 	_session.start(_code, {
+		"runner": _runner_name,
 		"entry": str(_config.get("entry_function", "update")),
 		"init_timeout": float(timing.get("init_timeout_sec", 2.0)),
 		"tick_timeout": float(timing.get("tick_timeout_sec", 0.2)),

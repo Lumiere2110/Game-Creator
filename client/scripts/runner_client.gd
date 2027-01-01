@@ -1,21 +1,28 @@
 class_name RunnerClient
 extends RefCounted
-## 実行ランナー（runners/python/runner.py か runners/web/runner.py）を別プロセスで起動して、プレイヤーのコードを動かす。
-## 依頼に "files" があればウェブ用を使う。
+## 実行ランナー（runners/<runner>/runner.py）を別プロセスで起動して、プレイヤーのコードを動かす。
+## 依頼に "runner" がなければ、"files" があれば "web"、なければ "python" を使う。
 ##
 ## 依頼と結果はファイルで受け渡す（標準入出力の文字コードが OS によって違うため）。
 ## run() は実行が終わるまで待つので、画面からは Thread の中で呼ぶ。
 
 const PROTOCOL := 1
+const ALLOWED_RUNNERS: Array[String] = ["python", "web", "c"]
+const LANGUAGE_NOT_READY_MESSAGE := "この言語は、お使いの環境ではまだ動かせません。"
 
 ## error.kind を画面に出す名前。
 const KIND_LABELS := {
 	"syntax": "構文エラー（実行前）",
 	"runtime": "実行時エラー",
+	"compile": "コンパイルエラー",
+	"link": "リンクエラー",
+	"undefined": "未定義動作",
+	"warning": "警告",
 	"limit": "制限を超えました",
 	"sandbox": "このゲームでは使えない操作",
 	"grading": "採点のエラー",
 	"game": "ゲームのルール違反",
+	"environment": "環境の問題",
 	"crash": "実行のしくみの異常",
 }
 
@@ -54,10 +61,32 @@ static func find_python() -> String:
 	return "python" if windows else "python3"
 
 
+## 許可されたランナー名か。
+static func is_allowed_runner(name: String) -> bool:
+	return name in ALLOWED_RUNNERS
+
+
+## 依頼の辞書から使うランナー名を決める。許可していない名前なら空文字を返す。
+static func runner_name(request: Dictionary) -> String:
+	if request.has("runner") and request["runner"] != null:
+		var raw: Variant = request["runner"]
+		if raw is String:
+			var selected: String = raw
+			if is_allowed_runner(selected):
+				return selected
+		return ""
+	return "web" if request.has("files") else "python"
+
+
 ## ブラウザー版（試作）。別のプロセスを作れないので、ページ側の gc_runner.js に頼み、終わったら on_done を呼ぶ。
 func run_web(request: Dictionary, on_done: Callable) -> void:
+	var selected_runner: String = runner_name(request)
+	if selected_runner == "":
+		on_done.call_deferred(error_result("crash", "BadRequest", "対応していない実行環境（runner）が指定されました。"))
+		return
 	var payload := request.duplicate()
 	payload["protocol"] = PROTOCOL
+	payload["runner"] = selected_runner
 	var bridge: JavaScriptObject = JavaScriptBridge.get_interface("gcRunner")
 	if bridge == null:
 		on_done.call_deferred(error_result("crash", "RunnerNotFound", "ブラウザー用の実行のしくみを読み込めませんでした。"))
@@ -73,8 +102,14 @@ func run_web(request: Dictionary, on_done: Callable) -> void:
 
 ## 依頼（{"code": ..., "stdin": ..., "timeout": ...}）を実行して、結果の辞書を返す。
 func run(request: Dictionary) -> Dictionary:
+	var selected_runner: String = runner_name(request)
+	if selected_runner == "":
+		return error_result("crash", "BadRequest", "対応していない実行環境（runner）が指定されました。")
 	if runner_dir == "":
 		return error_result("crash", "RunnerNotFound", "実行ランナー（runners フォルダ）が見つかりません。")
+	var runner_script: String = runner_dir.path_join("%s/runner.py" % selected_runner)
+	if not FileAccess.file_exists(runner_script):
+		return error_result("environment", "LanguageNotReady", LANGUAGE_NOT_READY_MESSAGE)
 
 	var work_dir := OS.get_user_data_dir().path_join("runner")
 	DirAccess.make_dir_recursive_absolute(work_dir)
@@ -83,6 +118,7 @@ func run(request: Dictionary) -> Dictionary:
 	var response_path := work_dir.path_join("response_%s.json" % stamp)
 
 	var payload := request.duplicate()
+	payload.erase("runner")
 	payload["protocol"] = PROTOCOL
 	var file := FileAccess.open(request_path, FileAccess.WRITE)
 	if file == null:
@@ -92,7 +128,7 @@ func run(request: Dictionary) -> Dictionary:
 	file.close()
 
 	var args := PackedStringArray([
-		"-I", "-X", "utf8", runner_dir.path_join("web/runner.py" if request.has("files") else "python/runner.py"),
+		"-I", "-X", "utf8", runner_script,
 		"--request-file", request_path, "--response-file", response_path,
 	])
 	var output: Array = []

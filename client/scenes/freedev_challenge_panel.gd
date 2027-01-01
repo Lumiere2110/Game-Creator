@@ -7,6 +7,8 @@ signal board_requested(challenge: Dictionary)
 var challenges: Array[Dictionary] = []
 var genre_config: Dictionary = {}
 var code: String = ""
+var runner_name: String = "python"
+var language_id: String = "python"
 var current: Dictionary = {}
 var runner := FreeDevChallengeRunner.new()
 var last_report: Dictionary = {}
@@ -21,13 +23,39 @@ var result_label: Label = null
 var _hints_shown: int = 0
 
 
-func setup(p_challenges: Array[Dictionary], p_genre_config: Dictionary, p_code: String, challenge_id: String = "") -> void:
+func setup(p_challenges: Array[Dictionary], p_genre_config: Dictionary, p_code: String,
+		challenge_id: String = "", p_runner_name: String = "python", p_language_id: String = "") -> void:
 	challenges = p_challenges
 	genre_config = p_genre_config
 	code = p_code
+	runner_name = p_runner_name if p_runner_name != "" else "python"
+	language_id = p_language_id if p_language_id != "" else runner_name
 	for challenge: Dictionary in challenges:
 		if current.is_empty() or str(challenge["id"]) == challenge_id:
 			current = challenge
+
+
+## 言語別のヒント（hints_by_language[言語]）があればそれを使い、なければ既定の hints を返す。
+static func hints_for(challenge: Dictionary, lang_id: String = "python") -> Array:
+	var by_lang_var: Variant = challenge.get("hints_by_language")
+	if by_lang_var is Dictionary:
+		var by_lang: Dictionary = by_lang_var
+		var lang_hints_var: Variant = by_lang.get(lang_id)
+		if lang_hints_var is Array and not (lang_hints_var as Array).is_empty():
+			return lang_hints_var
+	var fallback_var: Variant = challenge.get("hints", [])
+	return fallback_var if fallback_var is Array else []
+
+
+## 言語別の見本コードの相対パス（samples[言語]）があれば返す。なければ空文字。
+static func sample_path_for(challenge: Dictionary, lang_id: String = "python") -> String:
+	var samples_var: Variant = challenge.get("samples")
+	if samples_var is Dictionary:
+		var samples: Dictionary = samples_var
+		var path_var: Variant = samples.get(lang_id)
+		if path_var is String:
+			return str(path_var)
+	return ""
 
 
 func _ready() -> void:
@@ -105,7 +133,7 @@ func show_challenge(challenge: Dictionary) -> void:
 
 
 func show_next_hint() -> void:
-	var hints: Array = current["hints"]
+	var hints: Array = hints_for(current, language_id)
 	_hints_shown = mini(_hints_shown + 1, hints.size())
 	var lines: PackedStringArray = PackedStringArray()
 	for i: int in range(_hints_shown):
@@ -115,7 +143,7 @@ func show_next_hint() -> void:
 
 
 func judge() -> void:
-	if current.is_empty() or not runner.verify(code, current, genre_config):
+	if current.is_empty() or not runner.verify(code, current, genre_config, runner_name):
 		return
 	judge_button.disabled = true
 	_set_result("判定中…（0 / 3）", SFTheme.MUTED)

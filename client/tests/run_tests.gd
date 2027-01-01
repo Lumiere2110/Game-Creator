@@ -42,6 +42,8 @@ func _run() -> void:
 	await web_script.run_all(self, _check)
 	var polish_script: GDScript = load("res://tests/test_polish.gd")
 	await polish_script.run_all(self, _check)
+	var multilang_script: GDScript = load("res://tests/test_multilang.gd")
+	await multilang_script.run_all(self, _check)
 	print("%d 件中 %d 件失敗" % [_count, _failures])
 	if _failures == 0:
 		print("GC_TESTS_PASSED")

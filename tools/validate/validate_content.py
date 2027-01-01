@@ -18,13 +18,16 @@
 """
 
 import argparse
+import importlib.util
 import itertools
 import json
 import os
 import re
 import sys
+from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
+from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "runners" / "python"))
@@ -39,7 +42,7 @@ import web_content  # noqa: E402
 EXAMPLE_TIMEOUT = 5
 REORDER_PERM_TIMEOUT = 2
 LESSON_REQUIRED_KEYS = {"id", "title", "concepts", "review", "sections", "task", "quiz"}
-LESSON_KEYS = LESSON_REQUIRED_KEYS | {"game_mode"}
+LESSON_KEYS = LESSON_REQUIRED_KEYS | {"game_mode", "basic_task"}
 TEXT_SECTION_KEYS = {"type", "body"}
 CODE_SECTION_KEYS = {"code_lang", "files", "type", "code", "stdin", "output", "error", "error_line"}
 TASK_KEYS = {"prompt", "starter", "solution", "tests", "wrong_solutions"}
@@ -56,7 +59,13 @@ QUIZ_TYPES = ("predict_output", "choice", "fill_blank", "error_cause", "reorder"
 REVIEW_STATUSES = {"unreviewed", "reviewed"}
 ERROR_KEYS = {"name", "kind", "python_error", "title", "meaning", "concepts", "hints", "cause", "fix",
               "patterns", "examples", "practice"}
-ERROR_KINDS = {"syntax", "runtime", "limit", "sandbox", "grading", "game"}
+ERROR_KINDS = {"syntax", "runtime", "limit", "sandbox", "grading", "game",
+               "compile", "link", "undefined", "warning"}
+ALLOWED_RUNNERS = ("python", "web", "c")
+ALLOWED_C_STANDARDS = {"c17"}
+CATALOG_PLATFORMS = {"windows", "browser"}
+C_RUNNER_PATH = ROOT / "runners" / "c" / "runner.py"
+C_RUNNER_MISSING_MESSAGE = "C を動かす部品がないので、確かめられません"
 PATTERN_KEYS = {"id", "match", "cause", "fix", "hints"}
 EXAMPLE_KEYS = {"code_lang", "files", "code", "line", "pattern", "stdin", "timeout", "mode", "kind", "entry",
                 "init_timeout", "tick_timeout", "session_timeout", "actions"}
@@ -80,6 +89,7 @@ class Report:
         self.errors: list = []
         self.warnings: list = []
         self.unreviewed: list = []
+        self.skipped_languages: list = []
         self.verified = 0  # 実際に動かして確かめた数
 
     def error(self, where: str, message: str) -> None:
@@ -128,17 +138,216 @@ def is_valid_id(value) -> bool:
     return isinstance(value, str) and bool(ID_PATTERN.match(value))
 
 
-def run_item(code: str, item: dict, timeout: float = EXAMPLE_TIMEOUT, check: dict | None = None) -> dict:
-    """教材のコードを動かす。code_lang があればウェブ用、なければ Python 用のランナーを使う。"""
-    if "code_lang" in item:
-        return web_content.run_item(code, item, check)
+class LanguageSpec(NamedTuple):
+    run: Callable
+    check_syntax: Callable
+    ext: str
+
+
+_c_runner_cache: dict = {"key": None, "module": None}
+
+
+def _load_c_runner():
+    """runners/c/runner.py を runners/web/runner.py と同じ方法で読み込む。なければ None。"""
+    path = C_RUNNER_PATH
+    if not path.is_file():
+        return None
+    key = (path, path.stat().st_mtime_ns)
+    if _c_runner_cache["key"] == key and _c_runner_cache["module"] is not None:
+        return _c_runner_cache["module"]
+    spec = importlib.util.spec_from_file_location("gc_c_runner", path)
+    if spec is None or spec.loader is None:
+        return None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    _c_runner_cache["key"] = key
+    _c_runner_cache["module"] = module
+    return module
+
+
+def _c_missing_result() -> dict:
+    return {
+        "ok": False,
+        "stdout": "",
+        "error": {
+            "kind": "environment",
+            "name": "RunnerNotFound",
+            "message": C_RUNNER_MISSING_MESSAGE,
+            "file": None,
+            "line": None,
+            "column": None,
+            "traceback": [],
+        },
+        "warnings": [],
+    }
+
+
+def _is_missing_c_runner(result: object) -> bool:
+    if not isinstance(result, dict):
+        return False
+    err = result.get("error")
+    return (isinstance(err, dict)
+            and err.get("kind") == "environment"
+            and err.get("message") == C_RUNNER_MISSING_MESSAGE)
+
+
+def _run_python(code: str, item: dict, timeout: float = EXAMPLE_TIMEOUT,
+                check: dict | None = None, cases: list | None = None) -> dict:
+    if cases is not None:
+        return runner.handle_request({"code": code, "cases": cases, "timeout": timeout})
     if check is not None:
         return runner.run_code(code, timeout, stdin=item.get("stdin", ""), checks=[check], grading=True)
     return runner.run_code(code, timeout, stdin=item.get("stdin", ""))
 
 
-def check_code_lang(item: dict, report: Report, where: str) -> bool:
-    problem = web_content.check_code_item(item) if "code_lang" in item else ""
+def _check_python_syntax(code: str, filename: str = "main.py") -> str | None:
+    try:
+        compile(code, filename, "exec")
+    except SyntaxError as exc:
+        return f"構文エラーがあります（{exc.lineno} 行目: {exc.msg}）"
+    except ValueError as exc:
+        return f"構文エラーがあります（{exc}）"
+    return None
+
+
+def _run_web(code: str, item: dict, timeout: float = EXAMPLE_TIMEOUT,
+             check: dict | None = None, cases: list | None = None) -> dict:
+    return web_content.run_item(code, item, check)
+
+
+def _check_web_syntax(code: str, filename: str = "index.html") -> str | None:
+    return None
+
+
+def _run_c(code: str, item: dict, timeout: float = EXAMPLE_TIMEOUT,
+           check: dict | None = None, cases: list | None = None) -> dict:
+    c_runner = _load_c_runner()
+    if c_runner is None:
+        return _c_missing_result()
+    if cases is not None:
+        return c_runner.handle_request({"code": code, "cases": cases, "timeout": timeout})
+    request: dict = {"code": code, "stdin": item.get("stdin", ""), "timeout": timeout}
+    if check is not None:
+        request["cases"] = [{**check, "name": "check"}]
+    result = c_runner.handle_request(request)
+    if check is not None and isinstance(result, dict) and "checks" not in result and "cases" in result:
+        case0 = result["cases"][0] if result["cases"] else {}
+        return {
+            **result,
+            "error": result.get("error"),
+            "stdout": case0.get("stdout", result.get("stdout", "")),
+            "checks": result["cases"],
+        }
+    return result
+
+
+def _check_c_syntax(code: str, filename: str = "main.c") -> str | None:
+    c_runner = _load_c_runner()
+    if c_runner is None:
+        return C_RUNNER_MISSING_MESSAGE
+    result = c_runner.handle_request({"code": code, "mode": "compile"})
+    err = result.get("error") if isinstance(result, dict) else None
+    if err:
+        line = err.get("line")
+        msg = err.get("message") or err.get("name") or "エラー"
+        if line is not None:
+            return f"構文エラーがあります（{line} 行目: {msg}）"
+        return f"構文エラーがあります（{msg}）"
+    return None
+
+
+LANGUAGE_SPECS: dict[str, LanguageSpec] = {
+    "python": LanguageSpec(run=_run_python, check_syntax=_check_python_syntax, ext=".py"),
+    "web": LanguageSpec(run=_run_web, check_syntax=_check_web_syntax, ext=".html"),
+    "c": LanguageSpec(run=_run_c, check_syntax=_check_c_syntax, ext=".c"),
+}
+
+
+def _catalog_languages(catalog: dict | None) -> dict[str, dict]:
+    if not isinstance(catalog, dict):
+        return {}
+    result = {}
+    for lang in catalog.get("languages", []):
+        if isinstance(lang, dict) and isinstance(lang.get("id"), str):
+            result[lang["id"]] = lang
+    return result
+
+
+def check_catalog(catalog: dict, report: Report) -> None:
+    """catalog.json の言語設定（runner・platforms）を確かめる。"""
+    languages = catalog.get("languages")
+    if languages is None:
+        return
+    if not isinstance(languages, list):
+        report.error("catalog.json", "languages はリストにしてください")
+        return
+    seen_ids = set()
+    for i, lang in enumerate(languages):
+        lwhere = f"catalog.json languages[{i}]"
+        if not isinstance(lang, dict):
+            report.error(lwhere, "言語の項目が辞書ではありません")
+            continue
+        lang_id = lang.get("id")
+        if is_text(lang_id):
+            lwhere = f"catalog.json 言語 {lang_id}"
+            if lang_id in seen_ids:
+                report.error(lwhere, f"言語の id が重複しています: {lang_id}")
+            seen_ids.add(lang_id)
+        if "runner" in lang:
+            runner_name = lang["runner"]
+            if not isinstance(runner_name, str) or runner_name not in ALLOWED_RUNNERS:
+                report.error(lwhere, f"runner は {list(ALLOWED_RUNNERS)} のどれかにしてください（{runner_name!r}）")
+        if "platforms" in lang:
+            platforms = lang["platforms"]
+            if (not isinstance(platforms, list) or not platforms
+                    or not all(isinstance(p, str) and p in CATALOG_PLATFORMS for p in platforms)
+                    or len(set(platforms)) != len(platforms)):
+                report.error(lwhere, "platforms は 'windows'・'browser' の重複のない空でない配列にしてください")
+
+
+def resolve_runner(language: str, catalog: dict | None, report: Report | None = None,
+                   where: str = "") -> str | None:
+    """言語 ID から catalog.json の languages[].runner（python / web / c）を求める。"""
+    langs = _catalog_languages(catalog)
+    if language in langs:
+        runner_name = langs[language].get("runner", "python")
+    elif catalog is None and language in ALLOWED_RUNNERS:
+        runner_name = language
+    else:
+        if report is not None:
+            report.error(where, f"catalog.json にない言語です: {language}")
+        return None
+    if not isinstance(runner_name, str) or runner_name not in ALLOWED_RUNNERS:
+        if report is not None:
+            report.error(where, f"対応していない runner です: {runner_name!r}（{', '.join(ALLOWED_RUNNERS)} のどれか）")
+        return None
+    return runner_name
+
+
+def _infer_runner_name(item: dict | None = None) -> str:
+    if isinstance(item, dict) and ("code_lang" in item or "files" in item):
+        return "web"
+    return "python"
+
+
+def run_item(code: str, item: dict, timeout: float = EXAMPLE_TIMEOUT,
+             check: dict | None = None, runner_name: str | None = None) -> dict:
+    """教材のコードを、言語ごとの表（LANGUAGE_SPECS）で動かす。"""
+    resolved = runner_name if runner_name is not None else _infer_runner_name(item)
+    return LANGUAGE_SPECS[resolved].run(code, item, timeout, check)
+
+
+def check_code_lang(item: dict, report: Report, where: str,
+                    runner_name: str | None = None, require_web_lang: bool = False) -> bool:
+    resolved = runner_name if runner_name is not None else _infer_runner_name(item)
+    if resolved != "web":
+        return True
+    if "code_lang" in item:
+        problem = web_content.check_code_item(item)
+    elif require_web_lang:
+        problem = "ウェブの項目には code_lang（html・css・js）が必要です"
+    else:
+        problem = ""
     if problem:
         report.error(where, problem)
     return not problem
@@ -146,7 +355,8 @@ def check_code_lang(item: dict, report: Report, where: str) -> bool:
 
 # --- 解説のコード例 -----------------------------------------------------------
 
-def check_section(section: dict, report: Report, where: str) -> None:
+def check_section(section: dict, report: Report, where: str,
+                  runner_name: str | None = None) -> None:
     if not isinstance(section, dict):
         report.error(where, "辞書ではありません")
         return
@@ -163,22 +373,27 @@ def check_section(section: dict, report: Report, where: str) -> None:
     if not is_text(section.get("code")):
         report.error(where, "code がありません")
         return
-    if not check_code_lang(section, report, where):
+    resolved = runner_name if runner_name is not None else _infer_runner_name(section)
+    if not check_code_lang(section, report, where, resolved, require_web_lang=True):
         return
-    if "code_lang" in section and not {"output", "error"} & set(section):
+    if resolved == "web" and not {"output", "error"} & set(section):
         section = {**section, "output": ""}  # 出力のない例（ページや見た目）は、エラーが出ないことを確かめる
     if ("output" in section) == ("error" in section):
         report.error(where, "コード例には output か error のどちらか一方を書いてください")
         return
-    result = run_item(section["code"], section)
+    result = run_item(section["code"], section, runner_name=resolved)
+    if _is_missing_c_runner(result):
+        report.error(where, C_RUNNER_MISSING_MESSAGE)
+        return
     report.verified += 1
     actual_error = (result.get("error") or {}).get("name")
+    stdout = result.get("stdout", "")
     if "output" in section:
         if actual_error:
             report.error(where, f"出力 {section['output']!r} のはずが {actual_error} になりました: "
                                 f"{result['error'].get('message')}")
-        elif result["stdout"] != section["output"]:
-            report.error(where, f"出力が違います。書いてある出力 {section['output']!r} / 実際 {result['stdout']!r}")
+        elif stdout != section["output"]:
+            report.error(where, f"出力が違います。書いてある出力 {section['output']!r} / 実際 {stdout!r}")
         return
     if actual_error != section["error"]:
         report.error(where, f"エラー {section['error']} のはずが {actual_error or 'エラーなし'} になりました")
@@ -208,11 +423,13 @@ def failed_names(result: dict) -> set:
     return {case["name"] for case in result["cases"] if not case["passed"]}
 
 
-def check_task(task: dict, lesson_dir: Path, report: Report, where: str) -> None:
+def check_task(task: dict, lesson_dir: Path, report: Report, where: str,
+               runner_name: str | None = None) -> None:
     if not isinstance(task, dict):
         report.error(where, "task が辞書ではありません")
         return
-    if "files" in task:
+    resolved = runner_name if runner_name is not None else ("web" if "files" in task else "python")
+    if resolved == "web":
         web_content.check_task(task, lesson_dir, report, where)
         return
     warn_unknown(task, TASK_KEYS, report, where)
@@ -226,26 +443,39 @@ def check_task(task: dict, lesson_dir: Path, report: Report, where: str) -> None
     if problems:
         return
     test_names = {case["name"] for case in task["tests"]}
+    lang = LANGUAGE_SPECS[resolved]
 
     solution = read_code(lesson_dir, task["solution"], report, f"{where} 正解コード")
     if solution is not None:
-        result = runner.handle_request({"code": solution, "cases": task["tests"], "timeout": EXAMPLE_TIMEOUT})
-        report.verified += 1
-        for case in result["cases"]:
-            if not case["passed"]:
-                detail = (case["error"] or {}).get("message") or f"実際の結果 {case['actual']!r}"
-                report.error(f"{where} 正解コード", f"テスト「{case['name']}」に通りません: {detail}")
+        result = lang.run(solution, {}, EXAMPLE_TIMEOUT, cases=task["tests"])
+        if _is_missing_c_runner(result):
+            report.error(f"{where} 正解コード", C_RUNNER_MISSING_MESSAGE)
+        elif not isinstance(result, dict) or "cases" not in result:
+            err = (result.get("error") if isinstance(result, dict) else None) or {}
+            report.error(f"{where} 正解コード", f"採点できません: {err.get('message') or err.get('name') or '不明なエラー'}")
+        else:
+            report.verified += 1
+            for case in result["cases"]:
+                if not case["passed"]:
+                    detail = (case["error"] or {}).get("message") or f"実際の結果 {case['actual']!r}"
+                    report.error(f"{where} 正解コード", f"テスト「{case['name']}」に通りません: {detail}")
 
     starter = read_code(lesson_dir, task["starter"], report, f"{where} 最初のコード")
     if starter is not None:
-        try:
-            compile(starter, "starter.py", "exec")
-        except SyntaxError as exc:
-            report.error(f"{where} 最初のコード", f"構文エラーがあります（{exc.lineno} 行目: {exc.msg}）")
-        result = runner.handle_request({"code": starter, "cases": task["tests"], "timeout": EXAMPLE_TIMEOUT})
-        report.verified += 1
-        if result["passed"]:
-            report.error(f"{where} 最初のコード", "何も書かなくても全テストに通ってしまいます")
+        syntax_error = lang.check_syntax(starter, f"starter{lang.ext}")
+        if syntax_error:
+            report.error(f"{where} 最初のコード", syntax_error)
+        else:
+            result = lang.run(starter, {}, EXAMPLE_TIMEOUT, cases=task["tests"])
+            if _is_missing_c_runner(result):
+                report.error(f"{where} 最初のコード", C_RUNNER_MISSING_MESSAGE)
+            elif not isinstance(result, dict) or "cases" not in result:
+                err = (result.get("error") if isinstance(result, dict) else None) or {}
+                report.error(f"{where} 最初のコード", f"採点できません: {err.get('message') or err.get('name') or '不明なエラー'}")
+            else:
+                report.verified += 1
+                if result.get("passed"):
+                    report.error(f"{where} 最初のコード", "何も書かなくても全テストに通ってしまいます")
 
     wrongs = task.get("wrong_solutions", [])
     if not isinstance(wrongs, list) or not wrongs:
@@ -268,7 +498,14 @@ def check_task(task: dict, lesson_dir: Path, report: Report, where: str) -> None
         code = read_code(lesson_dir, wrong["file"], report, wwhere)
         if code is None:
             continue
-        result = runner.handle_request({"code": code, "cases": task["tests"], "timeout": EXAMPLE_TIMEOUT})
+        result = lang.run(code, {}, EXAMPLE_TIMEOUT, cases=task["tests"])
+        if _is_missing_c_runner(result):
+            report.error(wwhere, C_RUNNER_MISSING_MESSAGE)
+            continue
+        if not isinstance(result, dict) or "cases" not in result:
+            err = (result.get("error") if isinstance(result, dict) else None) or {}
+            report.error(wwhere, f"採点できません: {err.get('message') or err.get('name') or '不明なエラー'}")
+            continue
         report.verified += 1
         actual = failed_names(result)
         if actual != expected:
@@ -305,7 +542,8 @@ def _validate_check_spec(check: object, report: Report, where: str, web: bool = 
     return True
 
 
-def _validate_expect_spec(item: dict, report: Report, where: str) -> bool:
+def _validate_expect_spec(item: dict, report: Report, where: str,
+                          runner_name: str = "python") -> bool:
     has_out = "expect_output" in item
     has_check = "check" in item
     if has_out == has_check:
@@ -316,19 +554,24 @@ def _validate_expect_spec(item: dict, report: Report, where: str) -> bool:
             report.error(where, "expect_output は文字列にしてください")
             return False
         return True
-    return _validate_check_spec(item["check"], report, where, "code_lang" in item)
+    return _validate_check_spec(item["check"], report, where, runner_name == "web")
 
 
-def _run_expect_code(code: str, item: dict, report: Report, timeout: float = EXAMPLE_TIMEOUT) -> tuple:
+def _run_expect_code(code: str, item: dict, report: Report, timeout: float = EXAMPLE_TIMEOUT,
+                     runner_name: str | None = None) -> tuple:
     if "check" in item:
-        result = run_item(code, item, timeout, item["check"])
+        result = run_item(code, item, timeout, item["check"], runner_name=runner_name)
+        if _is_missing_c_runner(result):
+            return False, C_RUNNER_MISSING_MESSAGE
         report.verified += 1
         check_res = (result.get("checks") or [{}])[0]
         works = result.get("error") is None and check_res.get("error") is None and bool(check_res.get("passed"))
         detail = ((result.get("error") or check_res.get("error") or {}).get("name")
                   or f"結果 {check_res.get('actual')!r}")
         return works, detail
-    result = run_item(code, item, timeout)
+    result = run_item(code, item, timeout, runner_name=runner_name)
+    if _is_missing_c_runner(result):
+        return False, C_RUNNER_MISSING_MESSAGE
     report.verified += 1
     works = result.get("error") is None and result.get("stdout") == item["expect_output"]
     detail = (result.get("error") or {}).get("name") or f"出力 {result.get('stdout')!r}"
@@ -360,7 +603,8 @@ def _validate_choices(item: dict, min_count: int, report: Report, where: str):
     return choices, answer
 
 
-def check_quiz(item: dict, report: Report, where: str, seen_ids: set = None) -> None:
+def check_quiz(item: dict, report: Report, where: str, seen_ids: set = None,
+               runner_name: str | None = None) -> None:
     if not isinstance(item, dict):
         report.error(where, "辞書ではありません")
         return
@@ -374,7 +618,8 @@ def check_quiz(item: dict, report: Report, where: str, seen_ids: set = None) -> 
             report.error(where, f"クイズの id が重複しています: {quiz_id}")
         seen_ids.add(quiz_id)
 
-    if not check_code_lang(item, report, where):
+    resolved = runner_name if runner_name is not None else _infer_runner_name(item)
+    if not check_code_lang(item, report, where, resolved):
         return
     kind = item.get("type")
     if not is_text(item.get("question")):
@@ -395,12 +640,18 @@ def check_quiz(item: dict, report: Report, where: str, seen_ids: set = None) -> 
         if not isinstance(item["answer"], str):
             report.error(where, "answer は文字列にしてください")
             return
-        result = run_item(item["code"], item)
+        if not check_code_lang(item, report, where, resolved, require_web_lang=True):
+            return
+        result = run_item(item["code"], item, runner_name=resolved)
+        if _is_missing_c_runner(result):
+            report.error(where, C_RUNNER_MISSING_MESSAGE)
+            return
         report.verified += 1
+        stdout = result.get("stdout", "")
         if result.get("error"):
             report.error(where, f"コードがエラーになります: {result['error'].get('name')}")
-        elif result["stdout"] != item["answer"]:
-            report.error(where, f"答えが違います。書いてある答え {item['answer']!r} / 実際の出力 {result['stdout']!r}")
+        elif stdout != item["answer"]:
+            report.error(where, f"答えが違います。書いてある答え {item['answer']!r} / 実際の出力 {stdout!r}")
     elif kind == "choice":
         warn_unknown(item, QUIZ_CHOICE_KEYS, report, where)
         if not require(item, ["choices", "answer"], report, where):
@@ -412,7 +663,9 @@ def check_quiz(item: dict, report: Report, where: str, seen_ids: set = None) -> 
             return
         choices, answer = checked
         if "choice_checks" in item:
-            if "code_lang" in item:
+            if resolved == "web":
+                if not check_code_lang(item, report, where, resolved, require_web_lang=True):
+                    return
                 web_content.check_choices(item, choices, answer, report, where)
             else:
                 report.error(where, "choice_checks はウェブの問題（code_lang がある問題）でだけ使えます")
@@ -420,7 +673,12 @@ def check_quiz(item: dict, report: Report, where: str, seen_ids: set = None) -> 
         if "verify_code" not in item:
             report.warn(where, "選択問題の答えをコードで確かめていません（verify_code がない）。人の目で確認してください")
             return
-        result = run_item(item["verify_code"], item)
+        if not check_code_lang(item, report, where, resolved, require_web_lang=True):
+            return
+        result = run_item(item["verify_code"], item, runner_name=resolved)
+        if _is_missing_c_runner(result):
+            report.error(where, C_RUNNER_MISSING_MESSAGE)
+            return
         report.verified += 1
         output = grader.normalize_output(result.get("stdout", ""))
         matches = [i for i, choice in enumerate(choices) if grader.normalize_output(choice) == output]
@@ -446,11 +704,16 @@ def check_quiz(item: dict, report: Report, where: str, seen_ids: set = None) -> 
         if checked is None:
             return
         choices, answer = checked
-        if not _validate_expect_spec(item, report, where):
+        if not _validate_expect_spec(item, report, where, resolved):
+            return
+        if not check_code_lang(item, report, where, resolved, require_web_lang=True):
             return
         for i, choice in enumerate(choices):
             filled = item["code"].replace(blank, choice, 1)
-            works, detail = _run_expect_code(filled, item, report)
+            works, detail = _run_expect_code(filled, item, report, runner_name=resolved)
+            if detail == C_RUNNER_MISSING_MESSAGE:
+                report.error(where, C_RUNNER_MISSING_MESSAGE)
+                return
             if i == answer and not works:
                 report.error(where, f"正解の選択肢 {choice!r} で期待どおりになりません（{detail}）")
             elif i != answer and works:
@@ -481,22 +744,33 @@ def check_quiz(item: dict, report: Report, where: str, seen_ids: set = None) -> 
         if checked is None:
             return
         choices, answer = checked
-        if not _validate_expect_spec(item, report, where):
+        if not _validate_expect_spec(item, report, where, resolved):
+            return
+        if not check_code_lang(item, report, where, resolved, require_web_lang=True):
             return
         if "check" in item:
-            original = run_item(item["code"], item, check=item["check"])
+            original = run_item(item["code"], item, check=item["check"], runner_name=resolved)
+            if _is_missing_c_runner(original):
+                report.error(where, C_RUNNER_MISSING_MESSAGE)
+                return
             report.verified += 1
             check_res = (original.get("checks") or [{}])[0]
             err = original.get("error") or check_res.get("error") or {}
         else:
-            original = run_item(item["code"], item)
+            original = run_item(item["code"], item, runner_name=resolved)
+            if _is_missing_c_runner(original):
+                report.error(where, C_RUNNER_MISSING_MESSAGE)
+                return
             report.verified += 1
             err = original.get("error") or {}
         if err.get("name") != item["expected_error"]:
             report.error(where, f"code が {item['expected_error']} ではなく {err.get('name') or 'エラーなし'} になります")
         elif "expected_line" in item and err.get("line") != item["expected_line"]:
             report.error(where, f"エラーの行が違います。書いてある行 {item['expected_line']} / 実際 {err.get('line')}")
-        works, detail = _run_expect_code(item["verify_fix"], item, report)
+        works, detail = _run_expect_code(item["verify_fix"], item, report, runner_name=resolved)
+        if detail == C_RUNNER_MISSING_MESSAGE:
+            report.error(where, C_RUNNER_MISSING_MESSAGE)
+            return
         if not works:
             report.error(where, f"verify_fix で期待どおりになりません（{detail}）")
         if item["expected_error"] in choices and choices[answer] != item["expected_error"]:
@@ -530,24 +804,31 @@ def check_quiz(item: dict, report: Report, where: str, seen_ids: set = None) -> 
             if init_order == identity:
                 report.error(where, "initial_order が正解の順と同じです")
                 return
-        if not _validate_expect_spec(item, report, where):
+        if not _validate_expect_spec(item, report, where, resolved):
+            return
+        if not check_code_lang(item, report, where, resolved, require_web_lang=True):
             return
         correct_code = _assemble_reorder_code(lines, prefix, suffix)
-        works, detail = _run_expect_code(correct_code, item, report)
+        works, detail = _run_expect_code(correct_code, item, report, runner_name=resolved)
+        if detail == C_RUNNER_MISSING_MESSAGE:
+            report.error(where, C_RUNNER_MISSING_MESSAGE)
+            return
         if not works:
             report.error(where, f"正解の順で期待どおりになりません（{detail}）")
             return
+        lang = LANGUAGE_SPECS[resolved]
         identity_tuple = tuple(identity)
         for perm in itertools.permutations(identity):
             if perm == identity_tuple:
                 continue
             perm_code = _assemble_reorder_code([lines[idx] for idx in perm], prefix, suffix)
-            if "code_lang" not in item:
-                try:
-                    compile(perm_code, "<reorder>", "exec")
-                except (SyntaxError, ValueError):
-                    continue
-            perm_works, _ = _run_expect_code(perm_code, item, report, timeout=REORDER_PERM_TIMEOUT)
+            if lang.check_syntax(perm_code, "<reorder>") is not None:
+                continue
+            perm_works, perm_detail = _run_expect_code(perm_code, item, report, timeout=REORDER_PERM_TIMEOUT,
+                                                       runner_name=resolved)
+            if perm_detail == C_RUNNER_MISSING_MESSAGE:
+                report.error(where, C_RUNNER_MISSING_MESSAGE)
+                return
             if perm_works:
                 report.error(where, f"別の並べ順 {list(perm)} でも期待どおりになってしまいます（答えが一意ではありません）")
                 break
@@ -557,7 +838,8 @@ def check_quiz(item: dict, report: Report, where: str, seen_ids: set = None) -> 
 
 # --- レッスンとコース -------------------------------------------------------------
 
-def check_lesson(lesson_dir: Path, lesson_id: str, report: Report, where: str) -> None:
+def check_lesson(lesson_dir: Path, lesson_id: str, report: Report, where: str,
+                 runner_name: str | None = None) -> None:
     lesson = load_json(lesson_dir / "lesson.json", report, where)
     if not isinstance(lesson, dict):
         return
@@ -582,12 +864,17 @@ def check_lesson(lesson_dir: Path, lesson_id: str, report: Report, where: str) -
     else:
         report.unreviewed.append(where)
 
+    resolved = runner_name
+    if resolved is None:
+        task_obj = lesson.get("task")
+        resolved = "web" if isinstance(task_obj, dict) and "files" in task_obj else "python"
+
     sections = lesson["sections"]
     if not isinstance(sections, list) or not sections:
         report.error(where, "sections（解説）がありません")
     else:
         for i, section in enumerate(sections):
-            check_section(section, report, f"{where} 解説{i + 1}")
+            check_section(section, report, f"{where} 解説{i + 1}", runner_name=resolved)
 
     # sim の盤面は、そのコースのジャンルのものだけ（書き忘れると、別のゲームで採点してしまう）
     genre = lesson_dir.parents[1].name
@@ -596,7 +883,15 @@ def check_lesson(lesson_dir: Path, lesson_id: str, report: Report, where: str) -
         sim = case.get("sim") if isinstance(case, dict) else None
         if genre == "scout" and isinstance(sim, dict) and sim.get("genre") != "scout":
             report.error(f"{where} 課題", f"テスト「{case.get('name')}」の sim に \"genre\": \"scout\" がありません")
-    check_task(task, lesson_dir, report, f"{where} 課題")
+    check_task(task, lesson_dir, report, f"{where} 課題", runner_name=resolved)
+
+    if "basic_task" in lesson:
+        basic_task = lesson["basic_task"]
+        for case in basic_task.get("tests", []) if isinstance(basic_task, dict) and isinstance(basic_task.get("tests"), list) else []:
+            sim = case.get("sim") if isinstance(case, dict) else None
+            if genre == "scout" and isinstance(sim, dict) and sim.get("genre") != "scout":
+                report.error(f"{where} 基本課題", f"テスト「{case.get('name')}」の sim に \"genre\": \"scout\" がありません")
+        check_task(basic_task, lesson_dir, report, f"{where} 基本課題", runner_name=resolved)
 
     quiz = lesson["quiz"]
     if not isinstance(quiz, list) or not quiz:
@@ -604,13 +899,13 @@ def check_lesson(lesson_dir: Path, lesson_id: str, report: Report, where: str) -
     else:
         quiz_ids = set()
         for i, item in enumerate(quiz):
-            check_quiz(item, report, f"{where} クイズ{i + 1}", seen_ids=quiz_ids)
+            check_quiz(item, report, f"{where} クイズ{i + 1}", seen_ids=quiz_ids, runner_name=resolved)
 
 
 def _check_lesson_job(job: tuple) -> Report:
-    lesson_dir, lesson_id, where = job
+    lesson_dir, lesson_id, where, runner_name = job
     part = Report()
-    check_lesson(lesson_dir, lesson_id, part, where)
+    check_lesson(lesson_dir, lesson_id, part, where, runner_name=runner_name)
     return part
 
 
@@ -637,19 +932,22 @@ def check_course(course_path: Path, catalog: dict, report: Report) -> None:
     course = load_json(course_path, report, where)
     if not isinstance(course, dict):
         return
-    warn_unknown(course, {"version", "language", "genre", "title", "description", "python_version", "units"},
+    warn_unknown(course, {"version", "language", "genre", "title", "description", "python_version",
+                          "c_standard", "units"},
                  report, where)
     if not require(course, ["version", "language", "genre", "title", "units"], report, where):
         return
     language, genre = course["language"], course["genre"]
     if (course_path.parent.parent.name, course_path.parent.name) != (language, genre):
         report.error(where, "language / genre がフォルダ名と違います")
+    if "c_standard" in course:
+        if not isinstance(course["c_standard"], str) or course["c_standard"] not in ALLOWED_C_STANDARDS:
+            report.error(where, f"c_standard は {sorted(ALLOWED_C_STANDARDS)} のどれかにしてください（{course['c_standard']!r}）")
     genres = {g["id"]: g for g in catalog.get("genres", [])}
-    if language not in {lang["id"] for lang in catalog.get("languages", [])}:
-        report.error(where, f"catalog.json にない言語です: {language}")
+    runner_name = resolve_runner(language, catalog, report, where)
     if genre not in genres or language not in genres[genre].get("languages", []):
         report.error(where, f"catalog.json に {language} の {genre} がありません")
-    if language == "python" and "python_version" in course:
+    if runner_name == "python" and "python_version" in course:
         running = f"{sys.version_info.major}.{sys.version_info.minor}"
         if str(course["python_version"]) != running:
             report.warn(where, f"教材は Python {course['python_version']} 向けですが、検証は {running} で動かしました")
@@ -675,7 +973,8 @@ def check_course(course_path: Path, catalog: dict, report: Report) -> None:
             if not lesson_dir.is_dir():
                 report.error(where, f"レッスンのフォルダがありません: lessons/{lesson_id}")
                 continue
-            jobs.append((lesson_dir, lesson_id, f"{language}/{genre}/{lesson_id}"))
+            if runner_name is not None:
+                jobs.append((lesson_dir, lesson_id, f"{language}/{genre}/{lesson_id}", runner_name))
     check_lessons(jobs, report)
     lessons_dir = course_path.parent / "lessons"
     if lessons_dir.is_dir():
@@ -705,9 +1004,18 @@ def check_placeholders(texts: list, allowed: set, report: Report, where: str) ->
                 report.error(where, f"{{{name}}} に入る値がありません（パターンの名前付きグループにない）")
 
 
-def run_for_error(code: str, item: dict):
+def _session_module(runner_name: str):
+    """盤面を動かせるランナー（GameSession と run_session_sample を持つ）。なければ None。"""
+    return {"python": lambda: runner, "c": _load_c_runner}.get(runner_name, lambda: None)()
+
+
+def run_for_error(code: str, item: dict, runner_name: str = "python"):
     if item.get("mode") == "session":
-        return runner.run_session_sample(
+        module = _session_module(runner_name)
+        if module is None:
+            return _c_missing_result() if runner_name == "c" else runner._failure(
+                runner._error("crash", "UnsupportedMode", f"{runner_name} は盤面を動かせません"))
+        return module.run_session_sample(
             code,
             entry=item.get("entry", "update"),
             actions=item.get("actions", runner.SESSION_DEFAULT_ACTIONS),
@@ -715,10 +1023,11 @@ def run_for_error(code: str, item: dict):
             tick_timeout=item.get("tick_timeout", runner.SESSION_DEFAULT_TICK_TIMEOUT),
             session_timeout=item.get("session_timeout", runner.SESSION_DEFAULT_TIMEOUT),
         )
-    return run_item(code, item, item.get("timeout", EXAMPLE_TIMEOUT), item.get("check"))
+    return run_item(code, item, item.get("timeout", EXAMPLE_TIMEOUT), item.get("check"), runner_name=runner_name)
 
 
-def check_practice(item: dict, entry: dict, report: Report, where: str, seen_ids: set = None) -> None:
+def check_practice(item: dict, entry: dict, report: Report, where: str, seen_ids: set = None,
+                   runner_name: str | None = None) -> None:
     if not isinstance(item, dict):
         report.error(where, "辞書ではありません")
         return
@@ -741,10 +1050,11 @@ def check_practice(item: dict, entry: dict, report: Report, where: str, seen_ids
     if not isinstance(item["expect_output"], str):
         report.error(where, "expect_output は文字列にしてください")
         return
+    resolved = runner_name if runner_name is not None else _infer_runner_name(item)
     if "check" in item:
-        if not _validate_check_spec(item["check"], report, where, "code_lang" in item):
+        if not _validate_check_spec(item["check"], report, where, resolved == "web"):
             return
-    if not check_code_lang(item, report, where):
+    if not check_code_lang(item, report, where, resolved, require_web_lang=True):
         return
     lines = item["code"].split("\n")
     visible_lines = item["code"].rstrip("\r\n").split("\n")
@@ -759,35 +1069,96 @@ def check_practice(item: dict, entry: dict, report: Report, where: str, seen_ids
     if isinstance(answer, bool) or not isinstance(answer, int) or not 0 <= answer < len(choices):
         report.error(where, "answer が選択肢の番号になっていません")
         return
-    original = run_for_error(item["code"], item)
+    original = run_for_error(item["code"], item, runner_name=resolved)
+    if _is_missing_c_runner(original):
+        report.error(where, C_RUNNER_MISSING_MESSAGE)
+        return
     report.verified += 1
-    if "check" in item:
-        check_res = (original.get("checks") or [{}])[0]
-        error = original.get("error") or check_res.get("error") or {}
+    if entry["kind"] == "warning":
+        raw_warnings = original.get("warnings")
+        warnings = [w for w in raw_warnings if isinstance(w, dict)] if isinstance(raw_warnings, list) else []
+        matched_warns = [w for w in warnings if w.get("name") == entry["name"]]
+        if not matched_warns:
+            report.error(where, f"直す前のコードが警告 {entry['name']} になりません")
+        elif "error_line" in item and not any(w.get("line") == item["error_line"] for w in matched_warns):
+            report.error(where, f"エラーの行が違います。書いてある行 {item['error_line']} / 実際 {matched_warns[0].get('line')}")
     else:
-        error = original.get("error") or {}
-    if error.get("name") != entry["name"]:
-        report.error(where, f"直す前のコードが {entry['name']} ではなく {error.get('name') or 'エラーなし'} になります")
-    elif "error_line" in item and error.get("line") != item["error_line"]:
-        report.error(where, f"エラーの行が違います。書いてある行 {item['error_line']} / 実際 {error.get('line')}")
+        if "check" in item:
+            check_res = (original.get("checks") or [{}])[0]
+            error = original.get("error") or check_res.get("error") or {}
+        else:
+            error = original.get("error") or {}
+        if error.get("name") != entry["name"]:
+            report.error(where, f"直す前のコードが {entry['name']} ではなく {error.get('name') or 'エラーなし'} になります")
+        elif "error_line" in item and error.get("line") != item["error_line"]:
+            report.error(where, f"エラーの行が違います。書いてある行 {item['error_line']} / 実際 {error.get('line')}")
     for i, choice in enumerate(choices):
         fixed = lines[:fix_line - 1] + [choice] + lines[fix_line:]
-        result = run_for_error("\n".join(fixed), item)
+        result = run_for_error("\n".join(fixed), item, runner_name=resolved)
+        if _is_missing_c_runner(result):
+            report.error(where, C_RUNNER_MISSING_MESSAGE)
+            return
         report.verified += 1
+        has_target_warning = (
+            entry["kind"] == "warning"
+            and isinstance(result.get("warnings"), list)
+            and any(isinstance(w, dict) and w.get("name") == entry["name"] for w in result["warnings"])
+        )
         if "check" in item:
             check_res = (result.get("checks") or [{}])[0]
-            works = result.get("error") is None and check_res.get("error") is None and bool(check_res.get("passed"))
-            detail = (result.get("error") or check_res.get("error") or {}).get("name") or f"結果 {check_res.get('actual')!r}"
+            works = (result.get("error") is None and check_res.get("error") is None
+                     and bool(check_res.get("passed")) and not has_target_warning)
+            detail = (
+                (result.get("error") or check_res.get("error") or {}).get("name")
+                or (f"警告 {entry['name']}" if has_target_warning else f"結果 {check_res.get('actual')!r}")
+            )
         else:
-            works = result.get("error") is None and result["stdout"] == item["expect_output"]
-            detail = (result.get("error") or {}).get("name") or f"出力 {result['stdout']!r}"
+            stdout = result.get("stdout", "")
+            works = result.get("error") is None and stdout == item["expect_output"] and not has_target_warning
+            detail = (
+                (result.get("error") or {}).get("name")
+                or (f"警告 {entry['name']}" if has_target_warning else f"出力 {stdout!r}")
+            )
         if i == answer and not works:
             report.error(where, f"正解の選択肢 {choice!r} で直りません（{detail}）")
         elif i != answer and works:
             report.error(where, f"間違いのはずの選択肢 {choice!r} でも直ってしまいます")
 
 
-def check_error_entry(entry: dict, report: Report, where: str) -> None:
+def _check_warning_example(result: dict, entry: dict, example: dict,
+                           report: Report, ewhere: str) -> str | None:
+    """kind が warning の例を、応答の error ではなく warnings の中から確かめる。"""
+    raw_warnings = result.get("warnings")
+    warnings = [w for w in raw_warnings if isinstance(w, dict)] if isinstance(raw_warnings, list) else []
+    same_name = [w for w in warnings if w.get("name") == entry["name"]]
+    if not same_name:
+        actual = ", ".join(str(w.get("name")) for w in warnings) if warnings else "警告なし"
+        report.error(ewhere, f"警告 {entry['name']} のはずが {actual} になりました")
+        return None
+    expected_pattern = example.get("pattern")
+    for warning in same_name:
+        if warning.get("kind") != "warning":
+            continue
+        if warning.get("line") != example["line"]:
+            continue
+        matched = resolve_pattern(entry, warning.get("message", ""))
+        matched_id = matched["id"] if matched else None
+        if matched_id == expected_pattern:
+            return matched_id
+    cand = next((w for w in same_name if w.get("line") == example["line"]), same_name[0])
+    if cand.get("kind") != "warning":
+        report.error(ewhere, f"kind が違います。書いてある warning / 実際 {cand.get('kind')}")
+    if cand.get("line") != example["line"]:
+        report.error(ewhere, f"行が違います。書いてある行 {example['line']} / 実際 {cand.get('line')}")
+    matched = resolve_pattern(entry, cand.get("message", ""))
+    matched_id = matched["id"] if matched else None
+    if matched_id != expected_pattern:
+        report.error(ewhere, f"メッセージ {cand.get('message')!r} に当たるパターンが違います。"
+                             f"書いてある {expected_pattern} / 実際 {matched_id}")
+    return None
+
+
+def check_error_entry(entry: dict, report: Report, where: str, runner_name: str = "python") -> None:
     warn_unknown(entry, ERROR_KEYS, report, where)
     if not require(entry, ["name", "kind", "python_error", "title", "meaning", "concepts", "hints", "cause", "fix"],
                    report, where):
@@ -846,7 +1217,7 @@ def check_error_entry(entry: dict, report: Report, where: str) -> None:
         warn_unknown(example, EXAMPLE_KEYS, report, ewhere)
         if not require(example, ["code", "line"], report, ewhere):
             continue
-        if not check_code_lang(example, report, ewhere):
+        if not check_code_lang(example, report, ewhere, runner_name, require_web_lang=True):
             continue
         mode = example.get("mode", "run")
         if mode not in ("run", "session"):
@@ -856,8 +1227,16 @@ def check_error_entry(entry: dict, report: Report, where: str) -> None:
         if expected_kind not in ERROR_KINDS:
             report.error(ewhere, f"kind は {sorted(ERROR_KINDS)} のどれかにしてください")
             continue
-        result = run_for_error(example["code"], example)
+        result = run_for_error(example["code"], example, runner_name=runner_name)
+        if _is_missing_c_runner(result):
+            report.error(ewhere, C_RUNNER_MISSING_MESSAGE)
+            continue
         report.verified += 1
+        if expected_kind == "warning":
+            matched_id = _check_warning_example(result, entry, example, report, ewhere)
+            if matched_id:
+                tested_patterns.add(matched_id)
+            continue
         error = result.get("error") or {}
         if error.get("name") != entry["name"]:
             report.error(ewhere, f"{entry['name']} のはずが {error.get('name') or 'エラーなし'} になりました")
@@ -881,23 +1260,30 @@ def check_error_entry(entry: dict, report: Report, where: str) -> None:
         report.error(where, "practice（類似問題）を1つ以上書いてください")
     practice_ids = set()
     for i, item in enumerate(practice):
-        check_practice(item, entry, report, f"{where} 類似問題{i + 1}", seen_ids=practice_ids)
+        check_practice(item, entry, report, f"{where} 類似問題{i + 1}", seen_ids=practice_ids, runner_name=runner_name)
 
 
-def check_error_catalog(path: Path, report: Report) -> None:
+def check_error_catalog(path: Path, report: Report, catalog: dict | None = None) -> None:
     where = str(path.relative_to(path.parents[2]))
-    catalog = load_json(path, report, where)
-    if not isinstance(catalog, dict) or not require(catalog, ["version", "language", "errors"], report, where):
+    err_catalog = load_json(path, report, where)
+    if not isinstance(err_catalog, dict) or not require(err_catalog, ["version", "language", "errors"], report, where):
         return
-    warn_unknown(catalog, {"version", "language", "python_version", "errors"}, report, where)
-    if catalog["language"] != path.parent.name:
+    warn_unknown(err_catalog, {"version", "language", "python_version", "c_standard", "errors"}, report, where)
+    language = err_catalog["language"]
+    if language != path.parent.name:
         report.error(where, "language がフォルダ名と違います")
-    if catalog["language"] == "python" and "python_version" in catalog:
+    if "c_standard" in err_catalog:
+        if not isinstance(err_catalog["c_standard"], str) or err_catalog["c_standard"] not in ALLOWED_C_STANDARDS:
+            report.error(where, f"c_standard は {sorted(ALLOWED_C_STANDARDS)} のどれかにしてください（{err_catalog['c_standard']!r}）")
+    runner_name = resolve_runner(language, catalog, report, where)
+    if runner_name is None:
+        return
+    if runner_name == "python" and "python_version" in err_catalog:
         running = f"{sys.version_info.major}.{sys.version_info.minor}"
-        if str(catalog["python_version"]) != running:
-            report.warn(where, f"エラー解説は Python {catalog['python_version']} 向けですが、検証は {running} で動かしました")
+        if str(err_catalog["python_version"]) != running:
+            report.warn(where, f"エラー解説は Python {err_catalog['python_version']} 向けですが、検証は {running} で動かしました")
     names = set()
-    for entry in catalog["errors"]:
+    for entry in err_catalog["errors"]:
         if not isinstance(entry, dict):
             report.error(where, "エラー解説が辞書ではありません")
             continue
@@ -905,7 +1291,7 @@ def check_error_catalog(path: Path, report: Report) -> None:
         if name in names:
             report.error(where, f"{name} が重複しています")
         names.add(name)
-        check_error_entry(entry, report, f"{catalog['language']}/errors {name}")
+        check_error_entry(entry, report, f"{language}/errors {name}", runner_name=runner_name)
 
 
 # --- ジャンル設定とテンプレート ---------------------------------------------------
@@ -942,12 +1328,16 @@ CHALLENGE_SAMPLE_TICKS = 40
 CHALLENGE_GOAL_KEYS = {"max_ticks", "min_ticks", "min_score", "min_drone_directions"}
 
 
-def _verify_python_genre_template(code: str, config: dict, template_kind: str,
-                                  report: Report, where: str) -> None:
-    try:
-        compile(code, f"{template_kind}.py", "exec")
-    except SyntaxError as exc:
-        report.error(where, f"構文エラーがあります（{exc.lineno} 行目: {exc.msg}）")
+def _verify_genre_template(code: str, config: dict, template_kind: str,
+                           report: Report, where: str, runner_name: str = "python") -> None:
+    module = _session_module(runner_name)
+    if module is None:
+        report.error(where, C_RUNNER_MISSING_MESSAGE if runner_name == "c" else f"{runner_name} は盤面を動かせません")
+        return
+    lang = LANGUAGE_SPECS[runner_name]
+    syntax_error = lang.check_syntax(code, f"{template_kind}{lang.ext}")
+    if syntax_error:
+        report.error(where, syntax_error)
         return
 
     timing = config["timing"]
@@ -957,7 +1347,7 @@ def _verify_python_genre_template(code: str, config: dict, template_kind: str,
     sim = sim_class(config=config, seed=config["default_seed"])
     sample_inputs = [None, *valid_actions]
 
-    with runner.GameSession(
+    with module.GameSession(
         entry=config["entry_function"],
         init_timeout=float(timing["init_timeout_sec"]),
         tick_timeout=max(float(timing["tick_timeout_sec"]), 0.5),
@@ -1068,7 +1458,8 @@ def _check_scout_rules(config: dict, report: Report, where: str) -> bool:
     return not problems
 
 
-def check_genre_config(config_path: Path, catalog: dict, report: Report) -> None:
+def check_genre_config(config_path: Path, catalog: dict, report: Report,
+                       skip_planned: bool = False, skipped_languages: set | None = None) -> None:
     where = str(config_path.relative_to(config_path.parents[2]))
     config = load_json(config_path, report, where)
     if not isinstance(config, dict):
@@ -1084,7 +1475,7 @@ def check_genre_config(config_path: Path, catalog: dict, report: Report) -> None
         report.error(where, f"id がフォルダ名と違います（{config['id']!r}）")
 
     catalog_genres = {g["id"]: g for g in catalog.get("genres", [])}
-    catalog_languages = {lang["id"] for lang in catalog.get("languages", [])}
+    langs = _catalog_languages(catalog)
     if config["id"] not in catalog_genres:
         report.error(where, f"catalog.json にないジャンルです: {config['id']}")
 
@@ -1144,8 +1535,16 @@ def check_genre_config(config_path: Path, catalog: dict, report: Report) -> None
 
     for lang_id, lang_templates in templates.items():
         lwhere = f"{where} templates.{lang_id}"
-        if lang_id not in catalog_languages or (genre_languages and lang_id not in genre_languages):
+        if lang_id not in langs:
             report.error(lwhere, f"catalog.json にない言語です: {lang_id}")
+            continue
+        if skip_planned and langs[lang_id].get("status") == "planned":
+            if skipped_languages is not None:
+                skipped_languages.add(lang_id)
+            continue
+        if genre_languages and lang_id not in genre_languages:
+            report.error(lwhere, f"catalog.json にない言語です: {lang_id}")
+        runner_name = resolve_runner(lang_id, catalog, report, lwhere)
         if not isinstance(lang_templates, dict):
             report.error(lwhere, "辞書にしてください")
             continue
@@ -1155,22 +1554,33 @@ def check_genre_config(config_path: Path, catalog: dict, report: Report) -> None
         for kind in ("starter", "sample"):
             twhere = f"{lwhere}.{kind}"
             code = read_genre_template(genre_dir, lang_templates[kind], report, twhere)
-            if code is not None and lang_id == "python" and can_run:
-                _verify_python_genre_template(code, config, kind, report, twhere)
+            if code is not None and can_run and runner_name is not None:
+                _verify_genre_template(code, config, kind, report, twhere, runner_name=runner_name)
 
 
-def _check_challenge_sample(code: str, config: dict, challenge: dict, report: Report, where: str) -> None:
+def _check_challenge_sample(code: str, config: dict, challenge: dict, report: Report, where: str,
+                            runner_name: str = "python") -> None:
     """見本コードが、自由開発モードの state で動くことを確かめる。
 
     お題を本当に達成できるかは、ゲームと同じ乱数とルールを使う client/tests/test_freedev.gd で確かめる。
     """
+    module = _session_module(runner_name)
+    if module is None:
+        report.error(where, C_RUNNER_MISSING_MESSAGE if runner_name == "c" else f"{runner_name} は盤面を動かせません")
+        return
+    lang = LANGUAGE_SPECS[runner_name]
+    syntax_error = lang.check_syntax(code, f"sample{lang.ext}")
+    if syntax_error:
+        report.error(where, syntax_error)
+        return
+
     board = {**config["board"], **{k: v for k, v in challenge["config"].get("board", {}).items()
                                   if k in ("width", "height", "initial_length", "obstacles")}}
     drones = [{"id": f"drone_{i + 1}", "pos": d["pos"], "dir": d["dir"], "behavior": d["behavior"]}
               for i, d in enumerate(challenge["config"].get("drones", []))]
     custom_ids = {d["id"] for d in drones if d["behavior"] == "custom"}
     sim = snake_sim.SnakeSim(config=config, board=board, seed=config["default_seed"])
-    with runner.GameSession(entry=config["entry_function"], tick_timeout=1.0, actions=config["actions"]) as session:
+    with module.GameSession(entry=config["entry_function"], tick_timeout=1.0, actions=config["actions"]) as session:
         result = session.start(code=code)
         for tick in range(CHALLENGE_SAMPLE_TICKS):
             if not result.get("ok") or sim.is_finished():
@@ -1191,7 +1601,23 @@ def _check_challenge_sample(code: str, config: dict, challenge: dict, report: Re
     report.verified += 1
 
 
-def check_challenges(path: Path, report: Report) -> None:
+def _challenge_languages(path: Path, catalog: dict | None) -> dict[str, dict]:
+    if catalog is not None:
+        return _catalog_languages(catalog)
+    if len(path.parents) >= 3 and path.parent.parent.name == "genres":
+        catalog_path = path.parents[2] / "catalog.json"
+        if catalog_path.is_file():
+            try:
+                loaded = json.loads(catalog_path.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    return _catalog_languages(loaded)
+            except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+                pass
+    return {"python": {"id": "python", "runner": "python", "status": "in_development"}}
+
+
+def check_challenges(path: Path, report: Report, catalog: dict | None = None,
+                     skip_planned: bool = False, skipped_languages: set | None = None) -> None:
     """自由開発モードのお題（content/genres/<ジャンル>/challenges.json）を確かめる。"""
     genre_dir = path.parent
     where = f"genres/{genre_dir.name}/challenges.json"
@@ -1204,13 +1630,15 @@ def check_challenges(path: Path, report: Report) -> None:
     if data["genre"] != genre_dir.name or not isinstance(data["challenges"], list) or not data["challenges"]:
         report.error(where, "genre がフォルダ名と違うか、challenges が空です")
         return
+    langs = _challenge_languages(path, catalog)
     keys = ["id", "title", "summary", "concepts", "hints", "config", "goal", "seeds", "samples"]
+    allowed_keys = set(keys) | {"hints_by_language"}
     seen: set = set()
     for index, item in enumerate(data["challenges"]):
         item_where = f"{where} の {index + 1} 件目"
         if not isinstance(item, dict) or not require(item, keys, report, item_where):
             continue
-        warn_unknown(item, set(keys), report, item_where)
+        warn_unknown(item, allowed_keys, report, item_where)
         if not is_valid_id(item["id"]) or item["id"] in seen:
             report.error(item_where, f"id が正しくないか、重複しています: {item['id']!r}")
             continue
@@ -1221,6 +1649,17 @@ def check_challenges(path: Path, report: Report) -> None:
         for key in ("concepts", "hints"):
             if not isinstance(item[key], list) or not item[key] or not all(is_text(t) for t in item[key]):
                 report.error(item_where, f"{key} は文章のリストにしてください")
+        if "hints_by_language" in item:
+            hints_by_lang = item["hints_by_language"]
+            if not isinstance(hints_by_lang, dict) or not hints_by_lang:
+                report.error(item_where, "hints_by_language は言語ごとの文章のリストにしてください")
+            else:
+                for lang_id, lang_hints in hints_by_lang.items():
+                    hwhere = f"{item_where} hints_by_language.{lang_id}"
+                    if lang_id not in langs:
+                        report.error(hwhere, f"catalog.json にない言語です: {lang_id}")
+                    if not isinstance(lang_hints, list) or not lang_hints or not all(is_text(t) for t in lang_hints):
+                        report.error(hwhere, "hints_by_language の値は文章のリストにしてください")
         seeds, goal = item["seeds"], item["goal"]
         if not isinstance(seeds, list) or len(seeds) < 2 or not all(is_int(s) for s in seeds) or len(set(seeds)) != len(seeds):
             report.error(item_where, "seeds は重複のない2つ以上の整数にしてください")
@@ -1235,12 +1674,25 @@ def check_challenges(path: Path, report: Report) -> None:
         if not _check_challenge_config(item["config"], report, item_where):
             continue
         samples = item["samples"]
-        if not isinstance(samples, dict) or "python" not in samples:
-            report.error(item_where, "samples に python の見本コードが必要です")
+        if not isinstance(samples, dict) or not samples:
+            report.error(item_where, "samples は言語ごとの見本コードの辞書にしてください")
             continue
-        code = read_genre_template(genre_dir, samples["python"], report, item_where)
-        if code is not None:
-            _check_challenge_sample(code, config, item, report, item_where)
+        for lang_id, sample_path in samples.items():
+            swhere = f"{item_where} samples.{lang_id}"
+            if lang_id not in langs:
+                report.error(swhere, f"catalog.json にない言語です: {lang_id}")
+                continue
+            if skip_planned and langs[lang_id].get("status") == "planned":
+                if skipped_languages is not None:
+                    skipped_languages.add(lang_id)
+                continue
+            runner_name = langs[lang_id].get("runner", "python")
+            if not isinstance(runner_name, str) or runner_name not in ALLOWED_RUNNERS:
+                report.error(swhere, f"対応していない runner です: {runner_name!r}（{', '.join(ALLOWED_RUNNERS)} のどれか）")
+                continue
+            code = read_genre_template(genre_dir, sample_path, report, swhere)
+            if code is not None:
+                _check_challenge_sample(code, config, item, report, swhere, runner_name=runner_name)
 
 
 def _check_challenge_config(config: object, report: Report, where: str) -> bool:
@@ -1278,39 +1730,60 @@ def _check_challenge_config(config: object, report: Report, where: str) -> bool:
     return True
 
 
-def validate(content_dir: Path) -> Report:
+def validate(content_dir: Path, skip_planned: bool = False) -> Report:
     report = Report()
     catalog = load_json(content_dir / "catalog.json", report, "catalog.json")
     if not isinstance(catalog, dict):
         return report
+    check_catalog(catalog, report)
+    langs = _catalog_languages(catalog)
+    planned_languages = {lang_id for lang_id, lang in langs.items() if lang.get("status") == "planned"}
+    skipped: set[str] = set()
+
     courses = sorted((content_dir / "curriculum").glob("*/*/course.json"))
     for course_path in courses:
+        lang_id = course_path.parent.parent.name
+        if skip_planned and lang_id in planned_languages:
+            skipped.add(lang_id)
+            continue
         check_course(course_path, catalog, report)
     for errors_path in sorted((content_dir / "languages").glob("*/errors.json")):
-        check_error_catalog(errors_path, report)
+        lang_id = errors_path.parent.name
+        if skip_planned and lang_id in planned_languages:
+            skipped.add(lang_id)
+            continue
+        check_error_catalog(errors_path, report, catalog=catalog)
     genres_dir = content_dir / "genres"
     if genres_dir.is_dir():
         for config_path in sorted(genres_dir.glob("*/config.json")):
-            check_genre_config(config_path, catalog, report)
+            check_genre_config(config_path, catalog, report, skip_planned=skip_planned, skipped_languages=skipped)
         for challenges_path in sorted(genres_dir.glob("*/challenges.json")):
-            check_challenges(challenges_path, report)
+            check_challenges(challenges_path, report, catalog=catalog, skip_planned=skip_planned,
+                             skipped_languages=skipped)
     for genre in catalog.get("genres", []):
         if genre.get("status") == "planned":
             continue
         for language in genre.get("languages", []):
+            if skip_planned and language in planned_languages:
+                continue
             if not (content_dir / "curriculum" / language / genre["id"] / "course.json").is_file():
                 report.warn("catalog.json", f"{language} の {genre['id']} にコースがまだありません")
+    report.skipped_languages = sorted(skipped)
     return report
 
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Game Creator の教材を検証する")
     parser.add_argument("--content", type=Path, default=ROOT / "content")
+    parser.add_argument("--skip-planned", action="store_true",
+                        help="status が planned の言語を飛ばして検証する")
     args = parser.parse_args(argv)
     sys.stdout.reconfigure(encoding="utf-8")
 
-    report = validate(args.content)
+    report = validate(args.content, skip_planned=args.skip_planned)
     print(f"実際に動かして確かめた数: {report.verified}")
+    if report.skipped_languages:
+        print(f"準備中のため飛ばした言語: {', '.join(report.skipped_languages)}")
     for message in report.warnings:
         print(f"注意  {message}")
     if report.unreviewed:
