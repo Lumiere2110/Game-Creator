@@ -6,12 +6,12 @@
 
 | 番号 | 担当 | 仕事 | 変えてよいファイル | 状態 |
 |---|---|---|---|---|
-| A1 | Gemini | スネーク 20 レッスンの確認 | `content/curriculum/python/snake/` | 確認中 |
-| A2 | Gemini | セクター探索 14 レッスンの確認 | `content/curriculum/python/scout/` | 確認中 |
-| A3 | Gemini | ウェブ 16 レッスンの確認 | `content/curriculum/web/website/` | 確認中 |
-| B | Gemini | README・FAQ・公開用の説明 | `README.md`、`README_Windows.txt`、`docs/faq.md`、`docs/public_description.md` | 確認中 |
-| D | Antigravity | ゲーム画面の確認 | `client/scenes/`、`client/theme/` | 確認中 |
-| E | Claude Code | 統合、テスト、配布の確認 | 上のほか全部 | 確認中 |
+| A1 | Gemini | スネーク 20 レッスンの確認 | `content/curriculum/python/snake/` | 取り込み済み（PR 17） |
+| A2 | Gemini | セクター探索 14 レッスンの確認 | `content/curriculum/python/scout/` | 取り込み済み（PR 17） |
+| A3 | Gemini | ウェブ 16 レッスンの確認 | `content/curriculum/web/website/` | 取り込み済み（PR 17） |
+| B | Gemini | README・FAQ・公開用の説明 | `README.md`、`README_Windows.txt`、`docs/faq.md`、`docs/public_description.md` | 取り込み済み（PR 17） |
+| D | Antigravity | ゲーム画面の確認 | `client/scenes/`、`client/theme/` | 取り込み済み（PR 17） |
+| E | Claude Code | 統合、テスト、配布の確認 | 上のほか全部 | 取り込み済み（PR 17） |
 
 C（公式サイト）は、対象になるサイトがまだないため行っていない。
 
@@ -25,8 +25,10 @@ C（公式サイト）は、対象になるサイトがまだないため行っ�
 | B | 採用。報告にあった `docs/architecture.md` などの食い違いも直した |
 | D | 一部を変えて採用。ブラウザー版の全画面を消す変更は採らず、ページを開くときに全画面を終える形にした |
 
-### 残っていること
+## 2027-01-01：画面に残っていた3つの問題
 
-- 一時停止の記号が、Windows では色付きの絵文字で出る。
-- コース画面の「戻る」「復習する」などが一番下にあり、スクロールしないと見えない。
-- ブラウザー版のレッスンには自動保存がない。保存する前にタブを閉じると、書いたコードが消えるおそれがある（未確認）。
+| 番号 | 担当 | 仕事 | 変えてよいファイル | 状態 |
+|---|---|---|---|---|
+| F | Antigravity | 自動保存を全部のエディタへ広げる、一時停止の記号、コース画面のボタンの位置 | `client/scenes/`、`client/tests/` | 確認中 |
+
+確認の結果：採用。保存に失敗した後は、止めたままにせず 30 秒あけてやり直す形に変えた。

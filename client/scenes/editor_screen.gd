@@ -26,6 +26,8 @@ const ERROR_LINE_COLOR := Color(1.0, 0.36, 0.48, 0.22)
 const MIN_COMPLETION_CHARS := 2
 const MAX_GAME_OUTPUT_CHARS := 20000
 const AUTOSAVE_SEC := 30.0
+const WEB_AUTOSAVE_IDLE_SEC := 2.0
+const WEB_AUTOSAVE_MAX_SEC := 10.0
 const DRONE_TEMPLATE := """
 
 def update_drone(state, drone):
@@ -137,6 +139,8 @@ var freedev_project: Dictionary = {}
 var freedev_panel: FreeDevOverlay = null
 var _base_genre_config: Dictionary = {}
 var _autosave_sec: float = 0.0
+var _autosave_idle_sec: float = 0.0
+var _autosave_failed: bool = false
 var _word_before_caret := RegEx.create_from_string("[A-Za-z_][A-Za-z0-9_]*$")
 var _identifier := RegEx.create_from_string("[A-Za-z_][A-Za-z0-9_]*")
 
@@ -288,8 +292,7 @@ func _notification(what: int) -> void:
 
 
 func _process(delta: float) -> void:
-	if is_freedev():
-		_autosave_freedev(delta)
+	_autosave_step(delta, OS.has_feature("web"))
 	if not game_mode or not is_running or _is_one_shot_running or game_session == null or game == null:
 		return
 	if not game_session.is_ready() or game_session.is_in_flight():
@@ -497,6 +500,7 @@ func _on_rules_applied(new_config: Dictionary, add_drone_code: bool) -> void:
 		editor.set_caret_line(editor.get_line_count() - 1)
 		editor.set_caret_column(editor.get_line(editor.get_line_count() - 1).length())
 		editor.insert_text_at_caret(DRONE_TEMPLATE)
+		_autosave_idle_sec = 0.0
 		_refresh_dirty()
 
 
@@ -525,16 +529,45 @@ func revert_to_opened() -> void:
 	editor.select_all()
 	editor.insert_text_at_caret(freedev_projects.get_opened_code(str(freedev_project["id"])))
 	editor.end_complex_operation()
+	_autosave_idle_sec = 0.0
 	_refresh_dirty()
 	status_label.text = "開いたときのコードに戻しました（Ctrl+Z で取り消せます）"
 
 
-## 最後の保存から時間がたった変更を保存する。
-func _autosave_freedev(delta: float) -> void:
-	_autosave_sec = _autosave_sec + delta if is_dirty else 0.0
-	if _autosave_sec >= AUTOSAVE_SEC:
+## 自動保存するタイミングか判定する。
+## ブラウザー版は手が止まって 2 秒、書き続けていても最長 10 秒。デスクトップ版は 30 秒。
+static func should_autosave(is_dirty_now: bool, dirty_sec: float, idle_sec: float, is_web: bool) -> bool:
+	if not is_dirty_now:
+		return false
+	if is_web:
+		return idle_sec >= WEB_AUTOSAVE_IDLE_SEC or dirty_sec >= WEB_AUTOSAVE_MAX_SEC
+	return dirty_sec >= AUTOSAVE_SEC
+
+
+## 最後の保存から時間がたった変更を自動で保存する。
+func _autosave_step(delta: float, is_web: bool) -> bool:
+	if store == null or _is_one_shot_running:
+		return false
+	if not is_dirty:
 		_autosave_sec = 0.0
-		save_code()
+		_autosave_idle_sec = 0.0
+		return false
+	_autosave_sec += delta
+	_autosave_idle_sec += delta
+	# 保存に失敗した後は、お知らせを出し続けないように 30 秒あけてやり直す
+	if not should_autosave(is_dirty, _autosave_sec, _autosave_idle_sec, is_web and not _autosave_failed):
+		return false
+	_autosave_sec = 0.0
+	_autosave_idle_sec = 0.0
+	if not save_code():
+		_autosave_failed = true
+		return false
+	return true
+
+
+## 最後の保存から時間がたった変更を保存する（既存のテストとの互換のために残す）。
+func _autosave_freedev(delta: float) -> void:
+	_autosave_step(delta, OS.has_feature("web"))
 
 
 # --- 実行 -------------------------------------------------------------------
@@ -1156,7 +1189,7 @@ func toggle_pause_game() -> void:
 		return
 	is_game_paused = not is_game_paused
 	_game_step_pending = false
-	status_label.text = "⏸ 一時停止中（1ステップで進めます）" if is_game_paused else "▶ ゲーム実行中…"
+	status_label.text = "Ⅱ 一時停止中（1ステップで進めます）" if is_game_paused else "▶ ゲーム実行中…"
 	if game_panel != null:
 		game_panel.refresh("", is_game_paused)
 	if not is_game_paused and game_panel != null and game_panel.canvas != null and game_panel.canvas.is_inside_tree():
@@ -1174,7 +1207,7 @@ func step_game() -> void:
 	is_game_paused = true
 	_game_step_pending = true
 	if game_session.is_ready():
-		status_label.text = "⏸ 一時停止中（1ステップで進めます）"
+		status_label.text = "Ⅱ 一時停止中（1ステップで進めます）"
 		if game_panel != null:
 			game_panel.refresh("", true)
 	_update_game_buttons()
@@ -1251,6 +1284,7 @@ func _apply_sample_code(sample_code: String) -> void:
 	if is_running:
 		stop_game(true, false)
 	editor.text = sample_code
+	_autosave_idle_sec = 0.0
 	_refresh_dirty()
 	clear_error_line()
 	status_label.text = "✓ 見本コードを読み込みました（「ゲーム開始」で動かせます）"
@@ -1371,7 +1405,7 @@ func _on_game_session_started(response: Dictionary) -> void:
 
 	if game != null:
 		game.status = "running"
-	status_label.text = "⏸ 一時停止中（1ステップで進めます）" if is_game_paused else "▶ ゲーム実行中…"
+	status_label.text = "Ⅱ 一時停止中（1ステップで進めます）" if is_game_paused else "▶ ゲーム実行中…"
 	if game_panel != null:
 		game_panel.refresh("", is_game_paused)
 	_update_game_buttons()
@@ -1623,10 +1657,12 @@ func save_code() -> bool:
 			status_label.text = "保存できませんでした：" + store.last_error
 			return false
 		_saved_files = files.duplicate()
+		_autosave_failed = false
 		_refresh_dirty()
 		return true
 	if store.save_code(editor.text):
 		_saved_text = editor.text
+		_autosave_failed = false
 		_refresh_dirty()
 		return true
 	status_label.text = "保存できませんでした：" + store.last_error
@@ -1635,6 +1671,9 @@ func save_code() -> bool:
 
 func _refresh_dirty() -> void:
 	is_dirty = files != _saved_files if is_multi_file() else editor.text != _saved_text
+	if not is_dirty:
+		_autosave_sec = 0.0
+		_autosave_idle_sec = 0.0
 	_refresh_tab_titles()
 	save_label.text = "● 未保存" if is_dirty else "✓ 保存済み"
 	save_label.add_theme_color_override("font_color", SFTheme.WARN if is_dirty else SFTheme.MUTED)
@@ -1697,6 +1736,7 @@ func _on_text_changed() -> void:
 		return
 	if is_multi_file():
 		files[current_file] = editor.text
+	_autosave_idle_sec = 0.0
 	_refresh_dirty()
 	clear_error_line()
 	if current_word_prefix().length() >= MIN_COMPLETION_CHARS:

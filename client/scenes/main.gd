@@ -47,6 +47,7 @@ var _bg_material: ShaderMaterial = null
 var _ui_scale: float = 1.0
 var _save_error_notice: String = ""
 var _bg_locked: bool = false
+var _course_initial_focus_button: Button = null
 var _saved_focus_controls: Array[Control] = []
 var _saved_focus_modes: Array[Control.FocusMode] = []
 var _saved_buttons: Array[BaseButton] = []
@@ -195,6 +196,7 @@ func show_course(genre: Dictionary) -> void:
 	course_lesson_badges = {}
 	review_button = null
 	reset_course_button = null
+	_course_initial_focus_button = null
 
 	column.add_child(_label(str(course.get("title", genre.get("name", ""))), 30, SFTheme.ACCENT))
 
@@ -228,7 +230,24 @@ func show_course(genre: Dictionary) -> void:
 			course_summary_label = _label(summary_text, 17, SFTheme.SUCCESS if is_completed else SFTheme.TEXT)
 			column.add_child(course_summary_label)
 
+	var actions_row := HFlowContainer.new()
+	actions_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	actions_row.alignment = FlowContainer.ALIGNMENT_CENTER
+	actions_row.add_theme_constant_override("h_separation", 8)
+	actions_row.add_theme_constant_override("v_separation", 8)
+	actions_row.add_child(_button("戻る", func() -> void: show_genre_select(selected_language)))
+	review_button = _button("復習する（%d 問）" % due_count, func() -> void: open_review())
+	if due_count > 0:
+		review_button.add_theme_stylebox_override("normal", SFTheme.box(Color(SFTheme.ACCENT, 0.14), SFTheme.ACCENT, 2))
+	actions_row.add_child(review_button)
+	if content.has_genre_config(genre_id):
+		actions_row.add_child(_button("ゲームを動かす", show_game.bind(genre)))
+	actions_row.add_child(_button("自由に書く", show_editor.bind(genre)))
+	column.add_child(actions_row)
+
 	var next_lesson_id: String = str(summary.get("next_lesson_id", ""))
+	var next_lesson_button: Button = null
+	var first_lesson_button: Button = null
 	var number: int = 0
 	var units_var: Variant = course.get("units", [])
 	var units: Array = units_var if units_var is Array else []
@@ -251,6 +270,11 @@ func show_course(genre: Dictionary) -> void:
 			button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			button.disabled = lesson.is_empty()
 			row.add_child(button)
+			if not button.disabled:
+				if first_lesson_button == null:
+					first_lesson_button = button
+				if lesson_id == next_lesson_id and next_lesson_button == null:
+					next_lesson_button = button
 
 			var lesson_status: Dictionary = (
 				progress_store.get_lesson_status(language_id, genre_id, lesson_id)
@@ -271,21 +295,18 @@ func show_course(genre: Dictionary) -> void:
 			course_lesson_badges[lesson_id] = badge
 			column.add_child(row)
 
-	column.add_child(_spacer(16))
-	review_button = _button("復習する（%d 問）" % due_count, func() -> void: open_review())
-	if due_count > 0:
-		review_button.add_theme_stylebox_override("normal", SFTheme.box(Color(SFTheme.ACCENT, 0.14), SFTheme.ACCENT, 2))
-	column.add_child(review_button)
-	if content.has_genre_config(genre_id):
-		column.add_child(_button("ゲームを動かす", show_game.bind(genre)))
-	column.add_child(_button("自由に書く", show_editor.bind(genre)))
-	if not course.is_empty() and not content.get_challenges(genre_id).is_empty():
-		_add_freedev_entry(column, summary)
 	if not course.is_empty():
+		column.add_child(_spacer(16))
+		if not content.get_challenges(genre_id).is_empty():
+			_add_freedev_entry(column, summary)
 		reset_course_button = _button("このコースの進捗をリセット", request_reset_course)
 		column.add_child(reset_course_button)
-	column.add_child(_button("戻る", func() -> void: show_genre_select(selected_language)))
-	_focus_first_enabled_button(column)
+
+	_course_initial_focus_button = next_lesson_button if next_lesson_button != null else first_lesson_button
+	if _course_initial_focus_button != null:
+		_focus_control(_course_initial_focus_button)
+	else:
+		_focus_first_enabled_button(column)
 
 
 func show_lesson(lesson_id: String) -> void:
@@ -920,6 +941,7 @@ func _begin_screen(screen_name: String, min_width: int = 480) -> VBoxContainer:
 
 func _clear_screen(screen_name: String) -> void:
 	_close_overlays()
+	_course_initial_focus_button = null
 	for child: Node in _screen_root.get_children():
 		_screen_root.remove_child(child)
 		child.queue_free()
@@ -1042,6 +1064,11 @@ func _restore_screen_focus() -> void:
 		if ed != null and ed.editor != null:
 			ed.editor.grab_focus()
 			return
+	if (current_screen == "course" and _course_initial_focus_button != null
+			and is_instance_valid(_course_initial_focus_button)
+			and not _course_initial_focus_button.disabled):
+		_focus_control(_course_initial_focus_button)
+		return
 	_focus_first_enabled_button(_screen_root)
 
 
