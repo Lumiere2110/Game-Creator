@@ -117,6 +117,13 @@
     document.querySelector("canvas")?.focus();
   }
 
+  // ゲームの画面に入力先が残っていても、ページを見ている間のキーはゲームに渡さない
+  window.addEventListener("keydown", (event) => {
+    if (!previewBox) return;
+    event.stopPropagation();
+    if (event.key === "Escape") { event.preventDefault(); closePreview(); }
+  }, true);
+
   function openPreview(files) {
     previewBox?.remove();
     previewBox = document.createElement("div");
@@ -138,7 +145,6 @@
     frame.src = url;
     bar.append(back, note);
     previewBox.append(bar, frame);
-    previewBox.onkeydown = (event) => { event.stopPropagation(); if (event.key === "Escape") closePreview(); };
     document.body.append(previewBox);
     back.focus();
   }

@@ -55,7 +55,7 @@ function godotJson(value) {
 }
 
 function openRunner() {
-  const window = {};
+  const window = { addEventListener() {} };
   const fetch = async (name) => ({ ok: true, text: async () => fs.readFileSync(path.join(root, name.slice("py/".length)), "utf8") });
   new Function("window", "fetch", "Worker", fs.readFileSync(path.join(root, "runners/browser/gc_runner.js"), "utf8"))(window, fetch, FakeWorker);
   return window.gcRunner;
