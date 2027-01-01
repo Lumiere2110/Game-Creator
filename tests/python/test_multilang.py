@@ -37,7 +37,7 @@ class FakeC:
         self.requests.append(request)
         code = request["code"]
         error = {"kind": "compile", "name": "CompileError", "message": "だめ", "line": 1} if "BAD" in code else None
-        stdout = {"A\nB\nC": "abc\n"}.get(code, code.partition("OUT ")[2].split(" ")[0].strip() + "\n")
+        stdout = {"A\nB\nC\n": "abc\n"}.get(code, code.partition("OUT ")[2].split(" ")[0].strip() + "\n")
         warnings = [{"kind": "warning", "name": "UnusedVariable", "message": "unused 'x'", "line": 2}] if "WARN" in code else []
         if "cases" in request:
             cases = [{"name": one["name"], "passed": not error and one["stdout"] == stdout, "error": error, "actual": stdout}
@@ -81,8 +81,8 @@ class CCourseTest(unittest.TestCase):
         self.assertEqual(report.errors, [])
         sent = [(one["code"], one.get("mode"), "cases" in one) for one in fake.requests]
         for expected in (("OUT 5", None, False), ("OUT 1", None, True), ("OUT 0", "compile", False),
-                         ("OUT 0", None, True), ("OUT 2", None, True), ("A\nB\nC", None, False),
-                         ("C\nB\nA", "compile", False)):
+                         ("OUT 0", None, True), ("OUT 2", None, True), ("A\nB\nC\n", None, False),
+                         ("C\nB\nA\n", "compile", False)):
             self.assertIn(expected, sent)
 
     def test_wrong_c_content_is_found(self):
@@ -132,7 +132,7 @@ class CatalogRulesTest(unittest.TestCase):
 
 class WarningExampleTest(unittest.TestCase):
     ENTRY = {"name": "UnusedVariable", "kind": "warning", "python_error": True, "title": "t", "meaning": "m", "concepts": ["c"],
-             "hints": ["a", "b"], "cause": "c", "fix": "f", "patterns": [{"id": "unused", "match": "unused '(?P<name>\\w+)'"}],
+             "hints": ["a", "b"], "cause": "c", "fix": "f", "patterns": [{"id": "unused", "match": "unused '(?P<name>\\w+)'", "cause": "c", "fix": "f"}],
              "examples": [{"code": "WARN", "line": 2, "pattern": "unused"}],
              "practice": [{"id": "p1", "code": "WARN OUT 1", "fix_line": 1, "choices": ["OUT 1", "OUT 2", "WARN OUT 1"], "answer": 0,
                            "expect_output": "1\n", "explanation": "e"}]}
