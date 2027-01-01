@@ -122,7 +122,7 @@ ATTACK = {
                    {"error": ("limit", None, None)}),
     "big_object": ("char a[400000000] = {1};\nint main(void) { return a[0]; }\n", {"error": ("limit", None, None)}),
     "big_static": ("static volatile char a[1500000000];\nint main(void) { a[5] = 1; return a[5]; }\n", {"error": ("limit", None, None)}),
-    "static_90mb": ("static volatile char a[90000000];\nint main(void) { a[5] = 1; return a[5]; }\n", {"error": ("limit", "MemoryLimit", None)}),
+    "static_90mb": ("static volatile char a[90000000];\nint main(void) { a[5] = 1; return a[5]; }\n", {"error": ("limit", "CompileLimit", None)}),
     "many_errors": ("int main(void) {\n" + "x;\n" * 20000 + "}\n", {"error": ("compile", "UndeclaredIdentifier", 2)}),
     "deep_parens": ("int main(void) { return " + "(" * 50000 + "1" + ")" * 50000 + "; }\n", {"error": (None, None, None)}),
     "break_shadow": (main_of('    char *p = malloc(4);\n    if (!p) return 1;\n    for (unsigned i = 262144; i < 20000000; i++) *(volatile char *)i = 0;'), {"error": (None, None, None)}),

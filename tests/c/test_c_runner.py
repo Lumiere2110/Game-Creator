@@ -67,6 +67,24 @@ class RequestTest(unittest.TestCase):
         self.assertEqual(runner.handle_request({"code": " " * (core.MAX_CODE_CHARS + 1)})["error"]["name"], "InputLimit")
         self.assertEqual(runner.handle_request({"code": "int main(void){return 0;}\0"})["error"]["kind"], "compile")
 
+    def test_time_limits_of_every_stage(self):
+        hello = {"code": programs.PROGRAMS["hello"][0]}
+        with mock.patch.dict(core.TOOL_LIMITS, time=0.001):
+            self.assertEqual(runner.handle_request(hello)["error"]["name"], "CompileTimeout")
+        # wasm の中の時間の上限が効かなかったときも、子プロセスごと止める
+        real = runner._run_worker
+
+        def stuck(request, seconds, memory):
+            if request["op"] == "program":
+                request["limits"] = {**request["limits"], "time": 60, "total": 60}
+            return real(request, seconds, memory)
+        begin = time.monotonic()
+        with mock.patch.object(runner, "_run_worker", stuck), mock.patch.object(runner, "STARTUP_SECONDS", 2), \
+                mock.patch.dict(core.PROGRAM_LIMITS, total=1):
+            result = runner.handle_request({"code": programs.PROGRAMS["loop"][0], "timeout": 1})
+        self.assertEqual(result["error"]["name"], "Timeout")
+        self.assertLess(time.monotonic() - begin, 15)
+
     def test_command_line(self):
         with tempfile.TemporaryDirectory(prefix="日本 語 ") as folder:
             asked, answered = Path(folder) / "依頼.json", Path(folder) / "結果.json"

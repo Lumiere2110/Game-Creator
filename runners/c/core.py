@@ -170,8 +170,6 @@ def _link_error(text: str) -> dict:
     found = re.search(r"function signature mismatch: (\S+)", text)
     if found:
         return make_error("link", "SignatureMismatch", f"関数「{found[1]}」の引数か戻り値の型が、呼び出す側と違います。")
-    if "memory" in text:
-        return make_error("limit", "MemoryLimit", "配列などが大きすぎて、使えるメモリ（64 MB）に入りません。")
     return make_error("link", "LinkError", text.strip()[:500])
 
 
@@ -248,6 +246,8 @@ def _run_error(run: dict, wasm: bytes, code: str, timeout: float):
     line, column = (report["line"], report["column"]) if report and report["line"] else (None, None)
     if line is None and trap != "output" and kind != "environment":
         line, column = yield from _locate(wasm, run["frames"])
+    if trap == "stack":
+        column = None  # どこで使い切るかは環境で少し変わるので、行だけを見せる
     if line and column:
         column = _column(code.split("\n"), line, column)
     return make_error(kind, name, message, line, column)
