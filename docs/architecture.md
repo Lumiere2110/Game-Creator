@@ -125,6 +125,8 @@ worker.py は標準出力（記述子1）を捨て先につなぎ替え、結果
 
 editor.json の正しさはテストで確かめる（`tests/python/test_content.py`）：キーワードとソフトキーワードが `keyword` モジュールと一致する、組み込み関数が実在する、モジュールの一覧がサンドボックスの許可リストと一致する、最初のコードが実際に動く。
 
+C 言語の設定は `content/languages/c/` にある（まだ準備中で、画面からは選べない）。`compile_button` が true の言語には「コンパイル（F7）」が出る。警告だけのときは、行とエラー欄を黄色にし、ヒントと類似問題も使える（進捗の「エラー」には数えない）。C の言葉と解説は、コンパイラのある CI のジョブで確かめる：`tests/c/test_c_content.py` と `validate_content.py --language c`。
+
 使う Python は、環境変数 `GC_PYTHON` → 実行ファイルの隣の `python/`（段階8で同梱）→ PATH の `python`（Linux は `python3`）の順に探す。
 
 ## 4.5 教材の形式と採点（段階3で実装済み）

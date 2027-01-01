@@ -2,6 +2,8 @@
 
     python tools/validate/validate_content.py            # content/ を検証する
     python tools/validate/validate_content.py --content 別のフォルダ
+    python tools/validate/validate_content.py --skip-planned  # 準備中の言語を除く
+    python tools/validate/validate_content.py --language c    # 1つの言語の、レッスンとエラー解説だけ
 
 教材に書いたことを、実際にコードを動かして確かめる。採点はゲームと同じランナー（runners/python）で行う。
 
@@ -25,7 +27,7 @@ import os
 import re
 import sys
 from collections.abc import Callable
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 from typing import NamedTuple
 
@@ -1283,6 +1285,7 @@ def check_error_catalog(path: Path, report: Report, catalog: dict | None = None)
         if str(err_catalog["python_version"]) != running:
             report.warn(where, f"エラー解説は Python {err_catalog['python_version']} 向けですが、検証は {running} で動かしました")
     names = set()
+    waiting = []
     for entry in err_catalog["errors"]:
         if not isinstance(entry, dict):
             report.error(where, "エラー解説が辞書ではありません")
@@ -1291,7 +1294,23 @@ def check_error_catalog(path: Path, report: Report, catalog: dict | None = None)
         if name in names:
             report.error(where, f"{name} が重複しています")
         names.add(name)
-        check_error_entry(entry, report, f"{language}/errors {name}", runner_name=runner_name)
+        waiting.append((entry, f"{language}/errors {name}"))
+    if runner_name != "c":
+        for entry, place in waiting:
+            check_error_entry(entry, report, place, runner_name=runner_name)
+        return
+
+    def check_alone(one: tuple) -> Report:
+        alone = Report()
+        check_error_entry(one[0], alone, one[1], runner_name=runner_name)
+        return alone
+
+    # C は1回ごとに子プロセスを2つ使うので、並べて動かす
+    with ThreadPoolExecutor(max_workers=max(1, min(4, os.cpu_count() or 1))) as pool:
+        for alone in pool.map(check_alone, waiting):
+            report.errors += alone.errors
+            report.warnings += alone.warnings
+            report.verified += alone.verified
 
 
 # --- ジャンル設定とテンプレート ---------------------------------------------------
@@ -1730,7 +1749,7 @@ def _check_challenge_config(config: object, report: Report, where: str) -> bool:
     return True
 
 
-def validate(content_dir: Path, skip_planned: bool = False) -> Report:
+def validate(content_dir: Path, skip_planned: bool = False, only_language: str | None = None) -> Report:
     report = Report()
     catalog = load_json(content_dir / "catalog.json", report, "catalog.json")
     if not isinstance(catalog, dict):
@@ -1740,19 +1759,25 @@ def validate(content_dir: Path, skip_planned: bool = False) -> Report:
     planned_languages = {lang_id for lang_id, lang in langs.items() if lang.get("status") == "planned"}
     skipped: set[str] = set()
 
-    courses = sorted((content_dir / "curriculum").glob("*/*/course.json"))
+    if only_language is not None and only_language not in langs:
+        report.error("catalog.json", f"{only_language} という言語はありません")
+        return report
+
+    courses = sorted((content_dir / "curriculum").glob(f"{only_language or '*'}/*/course.json"))
     for course_path in courses:
         lang_id = course_path.parent.parent.name
         if skip_planned and lang_id in planned_languages:
             skipped.add(lang_id)
             continue
         check_course(course_path, catalog, report)
-    for errors_path in sorted((content_dir / "languages").glob("*/errors.json")):
+    for errors_path in sorted((content_dir / "languages").glob(f"{only_language or '*'}/errors.json")):
         lang_id = errors_path.parent.name
         if skip_planned and lang_id in planned_languages:
             skipped.add(lang_id)
             continue
         check_error_catalog(errors_path, report, catalog=catalog)
+    if only_language is not None:
+        return report
     genres_dir = content_dir / "genres"
     if genres_dir.is_dir():
         for config_path in sorted(genres_dir.glob("*/config.json")):
@@ -1777,10 +1802,11 @@ def main(argv=None) -> int:
     parser.add_argument("--content", type=Path, default=ROOT / "content")
     parser.add_argument("--skip-planned", action="store_true",
                         help="status が planned の言語を飛ばして検証する")
+    parser.add_argument("--language", help="この言語の、レッスンとエラー解説だけを検証する")
     args = parser.parse_args(argv)
     sys.stdout.reconfigure(encoding="utf-8")
 
-    report = validate(args.content, skip_planned=args.skip_planned)
+    report = validate(args.content, skip_planned=args.skip_planned, only_language=args.language)
     print(f"実際に動かして確かめた数: {report.verified}")
     if report.skipped_languages:
         print(f"準備中のため飛ばした言語: {', '.join(report.skipped_languages)}")

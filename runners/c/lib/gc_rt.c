@@ -69,7 +69,7 @@ _Noreturn void __ubsan_handle_type_mismatch_v1_abort(struct place *at, uintptr_t
 
 enum { GAP = 16, LIMIT = 64 << 20, KEEP = 8 << 20 };
 /* 影の値：0 は見張らない場所、1〜7 は先頭からそのバイト数だけ使える、それ以外は使えない */
-enum { HEAD = 0xF1, HEAD_FREED = 0xF2, EDGE = 0xFA, FREED = 0xFD };
+enum { HEAD = 0xF1, HEAD_FREED = 0xF2, HEAD_END = 0xF3, EDGE = 0xFA, FREED = 0xFD }; /* HEAD は見出しの前半だけ。8 バイトずれた番地と見分ける */
 struct block { size_t size; struct block *next; size_t zero[2]; }; /* 16 バイト */
 _Static_assert(sizeof(struct block) == GAP, "block");
 
@@ -96,7 +96,8 @@ void *__wrap_malloc(size_t size) {
     block->size = size;
     block->next = NULL;
     uintptr_t start = (uintptr_t)(block + 1);
-    mark((uintptr_t)block, GAP, HEAD);
+    mark((uintptr_t)block, GAP / 2, HEAD);
+    mark((uintptr_t)block + GAP / 2, GAP / 2, HEAD_END);
     mark(start, inside, 0);
     if (size % 8) shadow[(start + size) / 8] = (uint8_t)(size % 8);
     mark(start + inside, GAP, EDGE);
@@ -111,9 +112,9 @@ static struct block *find(void *pointer) {
     uintptr_t start = (uintptr_t)pointer;
     if (start % 8 || start < GAP || start >= LIMIT) stop("bad_free", 0);
     struct block *block = (struct block *)pointer - 1;
-    uint8_t state = shadow[(uintptr_t)block / 8], after = shadow[start / 8];
-    if (state == HEAD_FREED && after != HEAD_FREED) stop("double_free", 0);
-    if (state != HEAD || after == HEAD) stop("bad_free", 0);
+    uint8_t state = shadow[(uintptr_t)block / 8];
+    if (state == HEAD_FREED) stop("double_free", 0);
+    if (state != HEAD) stop("bad_free", 0);
     return block;
 }
 
@@ -125,7 +126,7 @@ void __wrap_free(void *pointer) {
     for (size_t i = 0; i < inside - block->size + GAP; i++) /* 標準ライブラリの中での書きすぎは、ここで見つかる */
         if (edge[i] != 0xFA) stop("heap_overflow", 0);
     memset(pointer, 0xDD, block->size);
-    mark((uintptr_t)block, GAP, HEAD_FREED);
+    mark((uintptr_t)block, GAP / 2, HEAD_FREED);
     mark((uintptr_t)pointer, inside + GAP, FREED);
     live_blocks--;
     live_bytes -= block->size;

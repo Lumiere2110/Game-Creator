@@ -20,6 +20,7 @@ static func run_all(tree: SceneTree, check_fn: Callable) -> void:
 	_test_content_db_platforms(check_fn)
 	_test_startup_check_optional(check_fn)
 	await _test_error_help_and_warnings(tree, check_fn)
+	await _test_c_editor(tree, check_fn)
 	await _test_editor_multilang_config_and_notes(tree, check_fn)
 	await _test_main_freedev_multilang(tree, check_fn)
 	_remove_dir(TEST_ROOT)
@@ -410,7 +411,7 @@ static func _test_error_help_and_warnings(tree: SceneTree, check_fn: Callable) -
 	screen.show_result({"ok": true, "stdout": "hello\n", "stderr": "", "truncated": false, "exit_code": 0, "error": null})
 	check_fn.call(screen.output_box.text == "hello\n", "warnings がないときは出力表示が今と同じ")
 
-	# warnings あり・error なし -> 出力の後に警告を「警告：…」として場所つき・解説つきで出す
+	# warnings あり・error なし -> 出力はそのまま、エラー欄に警告を場所つき・解説つきで出す
 	screen.show_result({
 		"ok": true, "stdout": "42\n", "stderr": "", "truncated": false, "exit_code": 0, "error": null,
 		"warnings": [
@@ -418,12 +419,15 @@ static func _test_error_help_and_warnings(tree: SceneTree, check_fn: Callable) -
 			{"kind": "warning", "name": "OtherWarn", "message": "unused variable 'y'", "file": "main.c", "line": 6, "column": null},
 		],
 	})
-	var out_text: String = screen.output_box.text
-	check_fn.call(out_text.begins_with("42\n")
-		and "警告：UninitializedVariable（main.c の 4 行目・12 文字目）" in out_text
-		and "初期化していない変数" in out_text
-		and "警告：OtherWarn（main.c の 6 行目）" in out_text,
-		"warnings があり error がないときは出力の後に場所・解説つきで警告が出る: " + out_text)
+	var warn_text: String = screen.error_view.get_parsed_text()
+	check_fn.call(screen.output_box.text == "42\n", "警告はプログラムの出力に混ぜない")
+	check_fn.call("警告：UninitializedVariable" in warn_text
+		and "main.c の 4 行目（12 文字目）" in warn_text
+		and "初期化していない変数" in warn_text
+		and "警告：OtherWarn（main.c の 6 行目）" in warn_text,
+		"warnings があり error がないときは場所・解説つきで警告が全部出る: " + warn_text)
+	check_fn.call(screen.hint_button.visible and not screen.can_show_answer(), "警告でもヒントを1つずつ見られる")
+	check_fn.call((progress.data.get("error_stats", {}) as Dictionary).is_empty(), "警告はエラーの統計に入らない")
 
 	# environment エラーは発生時も解決時も統計に入らない
 	screen.show_result({
@@ -592,3 +596,80 @@ static func _setup_fake_content(with_c_sample: bool) -> String:
 		}],
 	}))
 	return dir_path
+
+
+## その文字に付く色（色が変わる位置だけが記録されているので、手前でいちばん近いものを探す）。
+static func _color_at(code_edit: CodeEdit, line: int, needle: String) -> Color:
+	var column: int = code_edit.get_line(line).find(needle)
+	var found: Color = Color.BLACK
+	var nearest: int = -1
+	var marks: Dictionary = code_edit.syntax_highlighter.get_line_syntax_highlighting(line)
+	for at: int in marks:
+		if at <= column and at > nearest:
+			nearest = at
+			found = marks[at]["color"]
+	return found
+
+
+## C 用の設定（content/languages/c/）で、コンパイルのボタン・補完・エラーと警告の表示を確かめる。C のランナーは動かさない。
+static func _test_c_editor(tree: SceneTree, check_fn: Callable) -> void:
+	print("[C editor]")
+	var db := ContentDB.new()
+	db.load_catalog()
+	var c_lang: Dictionary = {}
+	for one: Dictionary in db.get_languages():
+		if str(one.get("id", "")) == "c":
+			c_lang = one
+	var screen := EditorScreen.new()
+	screen.setup(db, c_lang, db.get_genres_for("python")[0], TEST_PROJECTS + "_c")
+	tree.root.add_child(screen)
+	await tree.process_frame
+	check_fn.call("int main(void)" in screen.editor.text, "C の最初のコードが入っている")
+	check_fn.call(screen.compile_button != null and screen.compile_button.visible, "C ではコンパイルのボタンが出る")
+	check_fn.call(screen.completion_candidates("prin").any(func(c: Dictionary) -> bool: return c["text"] == "printf"), "標準関数を補完できる")
+	check_fn.call(screen.completion_candidates("stdb").any(func(c: Dictionary) -> bool: return c["text"] == "stdbool.h"), "ヘッダーを補完できる")
+	screen.editor.text = "#include <stdio.h>\nint main(void) {\n    int x;\n    printf(\"%d\\n\", x);\n    return 0;\n}\n"
+
+	check_fn.call(_color_at(screen.editor, 3, "%d") == SFTheme.CODE_STRING and _color_at(screen.editor, 3, ", x)") == SFTheme.CODE_SYMBOL
+		and _color_at(screen.editor, 0, "stdio") == SFTheme.CODE_KEYWORD, "C：文字列の色は閉じた所で終わり、#include にも色が付く")
+
+	# コンパイルだけの成功
+	screen._compile_only = true
+	screen.show_result({"ok": true, "stdout": "", "stderr": "", "error": null, "exit_code": null, "warnings": []})
+	check_fn.call("コンパイルできました" in screen.status_label.text and "まだ動かしていません" in screen.output_box.text, "コンパイルだけの成功が分かる")
+
+	# 警告：黄色の行、ヒント、カーソルは動かさない
+	screen.editor.set_caret_line(0)
+	var warning: Dictionary = {"kind": "warning", "name": "UninitializedVariable", "message": "variable 'x' is uninitialized when used here",
+		"file": "main.c", "line": 4, "column": 20, "traceback": []}
+	screen.show_result({"ok": true, "stdout": "0\n", "stderr": "", "error": null, "exit_code": 0, "warnings": [warning]})
+	check_fn.call(screen.editor.get_line_background_color(3) == EditorScreen.WARNING_LINE_COLOR and screen.editor.get_caret_line() == 0, "警告の行は黄色で、カーソルは動かない")
+	check_fn.call("「x」に値を入れる前" in str(screen.current_help.get("cause", "")), "警告の原因に変数の名前が入る")
+	screen.show_next_hint()
+	screen.show_result({"ok": true, "stdout": "0\n", "stderr": "", "error": null, "exit_code": 0, "warnings": [warning.duplicate()]})
+	check_fn.call(screen.hints_shown == 1, "同じ警告が続く間は、見たヒントが残る")
+
+	# 警告を直すと、類似問題に進める
+	screen.show_result({"ok": true, "stdout": "0\n", "stderr": "", "error": null, "exit_code": 0, "warnings": []})
+	check_fn.call(screen.practice_button.visible, "警告を直した後に類似問題に挑戦できる")
+
+	# エラーと警告が一緒に出たとき
+	screen.show_result({"ok": false, "stdout": "", "stderr": "", "exit_code": null, "warnings": [warning], "error": {"kind": "compile",
+		"name": "UndeclaredIdentifier", "message": "use of undeclared identifier 'score'", "file": "main.c", "line": 5, "column": 3, "traceback": []}})
+	var shown: String = screen.error_view.get_parsed_text()
+	check_fn.call("コンパイルエラー：UndeclaredIdentifier" in shown and "use of undeclared identifier 'score'" in shown
+		and "宣言していない名前" in shown and "警告：UninitializedVariable" in shown, "エラーの英語の文と日本語の説明、ほかの警告が一緒に出る: " + shown)
+	check_fn.call(screen.editor.get_line_background_color(4) == EditorScreen.ERROR_LINE_COLOR, "エラーの行は赤い")
+	screen.queue_free()
+	await tree.process_frame
+
+	var py_screen := EditorScreen.new()
+	py_screen.setup(db, db.get_languages()[0], db.get_genres_for("python")[0], TEST_PROJECTS)
+	tree.root.add_child(py_screen)
+	await tree.process_frame
+	py_screen.editor.text = "print('a', len(\"b\"))\n"
+	check_fn.call(_color_at(py_screen.editor, 0, "a") == SFTheme.CODE_STRING and _color_at(py_screen.editor, 0, "len") == SFTheme.CODE_BUILTIN,
+		"Python：文字列の色は閉じた所で終わる")
+	check_fn.call(py_screen.compile_button == null, "Python にはコンパイルのボタンが出ない")
+	py_screen.queue_free()
+	await tree.process_frame

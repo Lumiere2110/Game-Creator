@@ -6,7 +6,7 @@ extends Control
 ## エラーが出たら、content/languages/<id>/errors.json の解説を引き、ヒントを1つずつ出す（段階4）。
 ## 原因と直し方は、ヒントをすべて見た後で見られる。エラーを直して実行が通ったら、類似問題に挑戦できる。
 ##
-## 操作：F5 または Ctrl+Enter で実行、Ctrl+S で保存、Ctrl+Space で補完。
+## 操作：F5 または Ctrl+Enter で実行、F7 でコンパイルだけ（C言語）、Ctrl+S で保存、Ctrl+Space で補完。
 
 signal back_requested
 signal run_finished(result: Dictionary)
@@ -22,6 +22,7 @@ signal game_stopped(reason: String)
 signal code_font_size_changed(new_size: int)
 
 const ERROR_LINE_COLOR := Color(1.0, 0.36, 0.48, 0.22)
+const WARNING_LINE_COLOR := Color(1.0, 0.8, 0.3, 0.18)
 ## この文字数以上の単語を打つと補完の候補を出す。
 const MIN_COMPLETION_CHARS := 2
 const MAX_GAME_OUTPUT_CHARS := 20000
@@ -76,6 +77,7 @@ var status_label: Label
 var save_label: Label
 var caret_label: Label
 var run_button: Button
+var compile_button: Button = null  # コンパイルだけを行うボタン（editor.json の compile_button が true の言語だけ）
 var grade_button: Button
 var quiz_button: Button = null
 var quiz_panel: QuizPanel = null
@@ -107,6 +109,9 @@ var error_help := ErrorHelp.new()
 ## 今表示しているエラー（RunnerClient の error）と、その解説（ErrorHelp.resolve の結果）。
 var current_error: Dictionary = {}
 var current_help: Dictionary = {}
+## 今表示しているもののほかに出ている警告。エラー欄の下に並べる。
+var other_warnings: Array = []
+var _compile_only := false
 var hints_shown := 0
 var answer_shown := false
 ## 直した後に類似問題を出すエラー（解説の項目）。なければ空。
@@ -337,6 +342,9 @@ func _shortcut_input(event: InputEvent) -> void:
 			start_game()
 		else:
 			run_code()
+		_mark_input_handled()
+	elif key.keycode == KEY_F7 and compile_button != null:
+		compile_code()
 		_mark_input_handled()
 	elif key.keycode == KEY_F6 and is_multi_file():
 		open_preview()
@@ -609,7 +617,14 @@ func run_code() -> void:
 		"code": editor.text,
 		"stdin": input_box.text if input_box != null else "",
 		"timeout": config.get("timeout", 5),
-	}, "実行中…")
+	}, "コンパイルして実行中…" if compile_button != null else "実行中…")
+
+
+## コンパイルだけを行い、動かさない。
+func compile_code() -> void:
+	if compile_button == null or is_running:
+		return
+	_start({"code": editor.text, "mode": "compile"}, "コンパイル中…")
 
 
 ## レッスンの課題のテストを実行する。結果は run_finished で受け取れる（mode が "grade"）。
@@ -642,9 +657,12 @@ func _start(request: Dictionary, message: String) -> void:
 		request["code"] = editor.text
 	save_code()
 	clear_error_line()
+	_compile_only = request.get("mode") == "compile"
 	_is_one_shot_running = true
 	is_running = true
 	run_button.disabled = true
+	if compile_button != null:
+		compile_button.disabled = true
 	if pause_button != null:
 		pause_button.disabled = true
 	if step_button != null:
@@ -684,6 +702,8 @@ func _finish_run(result: Dictionary) -> void:
 	_is_one_shot_running = false
 	is_running = false
 	run_button.disabled = false
+	if compile_button != null:
+		compile_button.disabled = false
 	if grade_button != null:
 		grade_button.disabled = false
 	if quiz_button != null:
@@ -697,14 +717,10 @@ func _finish_run(result: Dictionary) -> void:
 	run_finished.emit(result)
 
 
-func _format_result_warnings(result: Dictionary) -> String:
-	var warnings_var: Variant = result.get("warnings")
-	if not (warnings_var is Array):
-		return ""
-	var warnings_arr: Array = warnings_var
-	if warnings_arr.is_empty():
-		return ""
-	return error_help.format_warnings(warnings_arr)
+## 結果に入っている警告。なければ空。
+static func result_warnings(result: Dictionary) -> Array:
+	var warnings: Variant = result.get("warnings")
+	return (warnings as Array).filter(func(one: Variant) -> bool: return one is Dictionary) if warnings is Array else []
 
 
 func show_result(result: Dictionary) -> void:
@@ -712,26 +728,30 @@ func show_result(result: Dictionary) -> void:
 	var text := str(result.get("stdout", "")) + str(result.get("stderr", ""))
 	if result.get("truncated", false):
 		text += "\n…（出力が長いため、ここから先は省略しました）"
+	var warnings: Array = result_warnings(result)
+	var compiled_only: bool = _compile_only
+	_compile_only = false
 
 	var error: Variant = result.get("error")
 	if error is Dictionary:
 		output_box.text = text
-		show_error(error)
+		show_error(error, warnings)
 		var err_dict: Dictionary = error
 		if err_dict.get("line") != null:
 			status_label.text = "▲ %d 行目でエラーが起きました" % int(err_dict.get("line"))
 		else:
 			status_label.text = "▲ エラーで止まりました"
 	else:
-		var warnings_text: String = _format_result_warnings(result)
-		if warnings_text != "":
-			if text != "" and not text.ends_with("\n"):
-				text += "\n"
-			text += warnings_text
 		output_box.text = text
-		show_no_error()
+		if warnings.is_empty():
+			show_no_error()
+		else:
+			show_warnings(warnings)
 		var exit_code: Variant = result.get("exit_code")
-		if exit_code != null and str(exit_code) != "0":
+		if compiled_only:
+			output_box.text = "コンパイルできました。プログラムは、まだ動かしていません。\n「実行」を押すと動きます。"
+			status_label.text = "✓ コンパイルできました" + ("（警告 %d 件）" % warnings.size() if not warnings.is_empty() else "")
+		elif exit_code != null and str(exit_code) != "0":
 			status_label.text = "▲ 実行が終わりました（終了コード %s）" % str(exit_code)
 		else:
 			status_label.text = "✓ 実行が終わりました"
@@ -766,10 +786,10 @@ func show_grade_result(result: Dictionary) -> void:
 		for line in describe_case(case):
 			test_view.add_text("\n    " + line)
 	if first_failure.is_empty():
-		var warnings_text: String = _format_result_warnings(result)
-		if warnings_text != "":
-			output_box.text = warnings_text
-		show_no_error()
+		if result_warnings(result).is_empty():
+			show_no_error()
+		else:
+			show_warnings(result_warnings(result))
 		status_label.text = "採点が終わりました：合格"
 		if passed and has_lesson():
 			if lesson_task_passed.get_connections().is_empty():
@@ -786,20 +806,23 @@ func show_grade_result(result: Dictionary) -> void:
 	output_box.text = str(first_failure.get("stdout", ""))
 	var case_error: Variant = first_failure.get("error")
 	if case_error is Dictionary:
-		show_error(case_error)
-	else:
+		show_error(case_error, result_warnings(result))
+	elif result_warnings(result).is_empty():
 		show_no_error("エラーは出ていませんが、結果がテストと違います。")
+	else:
+		show_warnings(result_warnings(result))
 	status_label.text = "採点が終わりました：まだ合格していないテストがあります"
 
 
 # --- エラーの解説とヒント ---------------------------------------------------
 
 ## エラーを表示する。ヒントは0個から始め、「ヒントを見る」で1つずつ増やす。
-func show_error(error: Dictionary) -> void:
+func show_error(error: Dictionary, warnings: Array = []) -> void:
 	var is_learner: bool = ErrorHelp.is_learner_error(error)
 	var same := _same_error(current_error, error)
 	current_error = error
 	current_help = error_help.resolve(error)
+	other_warnings = warnings
 	if not same:  # 同じエラーが続くときは、見たヒントをそのまま残す
 		hints_shown = 0
 		answer_shown = false
@@ -811,8 +834,30 @@ func show_error(error: Dictionary) -> void:
 			mark_error_line(int(error.get("line")))
 	_render_error()
 	var err_name: String = str(error.get("name", ""))
-	if is_learner and err_name != "":
+	if is_learner and err_name != "" and not _is_warning(error):
 		error_occurred.emit(err_name)
+
+
+## エラーがなく、警告だけが出たとき。解説のある警告を1つ選んで、ヒントも使えるようにする。
+## 警告はコードが動くので、進捗の「エラー」には数えない。
+func show_warnings(warnings: Array) -> void:
+	var chosen: Dictionary = warnings[0]
+	for one: Dictionary in warnings:
+		if error_help.has_entry(str(one.get("name", ""))):
+			chosen = one
+			break
+	if not _same_error(current_error, chosen):
+		show_no_error()  # 直前のエラーは直っているので、先にその片づけをする
+		current_error = chosen
+		current_help = error_help.resolve(chosen)
+	other_warnings = warnings.filter(func(one: Dictionary) -> bool: return not is_same(one, chosen))
+	if chosen.get("line") != null:
+		mark_error_line(int(chosen.get("line")), true)
+	_render_error()
+
+
+static func _is_warning(error: Dictionary) -> bool:
+	return str(error.get("kind", "")) == "warning"
 
 
 static func _same_error(a: Dictionary, b: Dictionary) -> bool:
@@ -832,13 +877,14 @@ static func _same_error(a: Dictionary, b: Dictionary) -> bool:
 ## エラーがないことを表示する。直前にエラーが出ていて類似問題があるなら、挑戦できるようにする。
 func show_no_error(message: String = "エラーはありません。") -> void:
 	var was_learner_error: bool = not current_error.is_empty() and ErrorHelp.is_learner_error(current_error)
-	var resolved_error_name: String = str(current_error.get("name", "")) if was_learner_error else ""
+	var resolved_error_name: String = str(current_error.get("name", "")) if was_learner_error and not _is_warning(current_error) else ""
 	if was_learner_error and not current_help.is_empty() and not current_help.get("practice", []).is_empty():
 		practice_offer = current_help
 	else:
 		practice_offer = {}
 	current_error = {}
 	current_help = {}
+	other_warnings = []
 	hints_shown = 0
 	answer_shown = false
 	error_view.clear()
@@ -883,7 +929,7 @@ func can_show_answer() -> bool:
 func _render_error() -> void:
 	error_view.clear()
 	var lines := RunnerClient.describe_error(current_error)
-	error_view.push_color(SFTheme.ERROR)
+	error_view.push_color(SFTheme.WARN if _is_warning(current_error) else SFTheme.ERROR)
 	error_view.add_text("▲ " + lines[0])
 	error_view.pop()
 	for i in range(1, lines.size()):
@@ -921,6 +967,10 @@ func _render_error() -> void:
 			error_view.push_color(SFTheme.MUTED)
 			error_view.add_text("\n関連する知識：" + "、".join(PackedStringArray(concepts)))
 			error_view.pop()
+	if not other_warnings.is_empty():
+		error_view.push_color(SFTheme.WARN)
+		error_view.add_text("\n\n" + error_help.format_warnings(other_warnings))
+		error_view.pop()
 	_update_help_buttons()
 
 
@@ -1172,13 +1222,14 @@ static func describe_case(case: Dictionary) -> PackedStringArray:
 
 
 ## 1 から数えた行番号の行に色を付けて、カーソルを移す。
-func mark_error_line(line_number: int) -> void:
+func mark_error_line(line_number: int, is_warning: bool = false) -> void:
 	clear_error_line()
 	var index := line_number - 1
 	if index < 0 or index >= editor.get_line_count():
 		return
-	editor.set_line_background_color(index, ERROR_LINE_COLOR)
-	editor.set_caret_line(index)
+	editor.set_line_background_color(index, WARNING_LINE_COLOR if is_warning else ERROR_LINE_COLOR)
+	if not is_warning:  # 警告は毎回出ることがあるので、書いている場所を動かさない
+		editor.set_caret_line(index)
 	error_line = index
 
 
@@ -1856,6 +1907,10 @@ func _build_ui() -> void:
 		if is_freedev():
 			_add_freedev_buttons(bar)
 	else:
+		if bool(config.get("compile_button", false)):
+			compile_button = _button("コンパイル（F7）", compile_code)
+			compile_button.tooltip_text = "動かさずに、間違いがないかだけを調べます"
+			bar.add_child(compile_button)
 		run_button = _button("実行（F5）", run_code)
 		bar.add_child(run_button)
 		if is_multi_file():
@@ -1982,7 +2037,8 @@ func _build_ui() -> void:
 		"F5: 開始・F6: 一時停止・Shift+F5: 停止・Ctrl+S: 保存・F1: 操作一覧"
 		if game_mode
 		else ("F5: 実行・F6: ブラウザーで見る・Ctrl+S: 保存・Ctrl+Space: 補完・F1: 操作一覧" if is_multi_file()
-		else "F5: 実行・Ctrl+S: 保存・Ctrl+Space: 補完・F1: 操作一覧")
+		else ("F7: コンパイル・F5: 実行・Ctrl+S: 保存・Ctrl+Space: 補完・F1: 操作一覧" if compile_button != null
+		else "F5: 実行・Ctrl+S: 保存・Ctrl+Space: 補完・F1: 操作一覧"))
 	)
 	status_label = _caption(status_hint)
 	status_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -2186,9 +2242,11 @@ static func build_highlighter(cfg: Dictionary) -> CodeHighlighter:
 			highlighter.add_color_region(str(comment["start"]), str(comment["end"]), SFTheme.CODE_COMMENT, false)
 		else:
 			highlighter.add_color_region(str(comment), "", SFTheme.CODE_COMMENT, true)
+	for mark: Variant in cfg.get("directives", []):  # #include など、行の終わりまで
+		highlighter.add_color_region(str(mark), "", SFTheme.CODE_KEYWORD, true)
+	# CodeHighlighter の「行の中だけ」は、閉じた後も行の終わりまで色を付けてしまうので、ここでは使わない
 	for region in cfg.get("strings", []):
-		highlighter.add_color_region(str(region.start), str(region.end), SFTheme.CODE_STRING,
-			bool(region.get("line_only", false)))
+		highlighter.add_color_region(str(region.start), str(region.end), SFTheme.CODE_STRING, false)
 	return highlighter
 
 

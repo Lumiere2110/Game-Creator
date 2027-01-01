@@ -60,6 +60,14 @@ H2 は途中で Gemini の利用枠が切れたため、残りを Claude Code �
 
 | 番号 | 担当 | 仕事 | 変えてよいファイル | 状態 |
 |---|---|---|---|---|
-| I1 | Claude Code | C のランナー、ブラウザー版、コンパイラの準備、攻撃的な試験 | `runners/c/`、`runners/browser/`、`tools/c_toolchain/`、`tests/c/`、`tests/web/`、`.github/` | 確認中 |
+| I1 | Claude Code | C のランナー、ブラウザー版、コンパイラの準備、攻撃的な試験 | `runners/c/`、`runners/browser/`、`tools/c_toolchain/`、`tests/c/`、`tests/web/`、`.github/` | 取り込み済み（PR 21） |
 
 隔離と採点の土台なので、設計どおり Claude Code が1人で書いた。Gemini は利用枠が切れていて、この段階では使っていない。
+
+## 2027-01-02：段階 11-D（C のエディタとエラー学習）
+
+| 番号 | 担当 | 仕事 | 変えてよいファイル | 状態 |
+|---|---|---|---|---|
+| J1 | Claude Code | エディタの設定、コンパイルのボタン、警告の表示、エラー学習、検証 | `content/languages/c/`、`client/`、`tools/validate/`、`tests/`、`runners/c/`、`.github/` | 確認中 |
+
+教材は Gemini、画面の確認は Antigravity に頼む予定だったが、利用枠が切れていたため Claude Code が行った。画面は CI で撮った画像で確かめた。

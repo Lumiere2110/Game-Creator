@@ -86,8 +86,8 @@ _WARNING_NAMES = {
 }
 _ERROR_NAMES = [(re.compile(pattern), name) for pattern, name in (
     (r"^expected ';'", "MissingSemicolon"),
-    (r"^expected '[()]'", "MissingParenthesis"),
-    (r"^expected '[{}]'|^extraneous closing brace", "MissingBrace"),
+    (r"^expected '[()\[\]]'", "MissingParenthesis"),
+    (r"^expected '[{}]'|^extraneous closing brace|^expected function body after function declarator", "MissingBrace"),
     (r"^use of undeclared identifier", "UndeclaredIdentifier"),
     (r"^call to undeclared library function|^unknown type name '(bool|size_t|FILE|u?int\d+_t)'", "MissingHeader"),
     (r"^call to undeclared function", "UndeclaredFunction"),

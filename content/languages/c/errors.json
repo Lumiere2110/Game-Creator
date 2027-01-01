@@ -1,0 +1,2247 @@
+{
+ "version": 1,
+ "language": "c",
+ "c_standard": "c17",
+ "errors": [
+  {
+   "name": "MissingSemicolon",
+   "kind": "compile",
+   "python_error": true,
+   "title": "セミコロン（;）の付け忘れ",
+   "meaning": "C の文は ; で終わります。コンパイルエラーなので、プログラムはまだ1行も動いていません。",
+   "concepts": [
+    "文の終わり",
+    "宣言",
+    "struct の終わり"
+   ],
+   "hints": [
+    "表示された行の終わりを見よう。",
+    "その行が正しく見えるときは、1つ前の行の終わりも見よう。",
+    "文や宣言の終わりに必要な記号が、1つ足りません。"
+   ],
+   "cause": "文や宣言の終わりに ; がありません。",
+   "fix": "その文の終わりに ; を付けます。",
+   "patterns": [
+    {
+     "id": "after-return",
+     "match": "^expected ';' after return statement",
+     "cause": "return 文の終わりに ; がありません。",
+     "fix": "return の行の終わりに ; を付けます。"
+    },
+    {
+     "id": "after-struct",
+     "match": "^expected ';' after (?P<kind>struct|enum|union)",
+     "cause": "{kind} の定義の } の後に ; がありません。",
+     "fix": "} の後に ; を付けて };  とします。",
+     "hints": [
+      "関数の } と、{kind} の定義の } では、終わり方が違います。",
+      "{kind} の定義は「宣言」なので、終わりに記号が必要です。"
+     ]
+    },
+    {
+     "id": "in-for",
+     "match": "^expected ';' in 'for'",
+     "cause": "for の ( ) の中で、区切りの ; が足りません。",
+     "fix": "for (最初; 条件; 次へ) のように、; を2つ書きます。",
+     "hints": [
+      "for の ( ) の中は、3つの部分に分かれます。",
+      "部分を区切る記号は , ではありません。"
+     ]
+    },
+    {
+     "id": "statement",
+     "match": "^expected ';'",
+     "cause": "文や宣言の終わりに ; がありません。",
+     "fix": "その文の終わりに ; を付けます。"
+    }
+   ],
+   "examples": [
+    {
+     "code": "#include <stdio.h>\nint main(void) {\n    int x = 1\n    printf(\"%d\\n\", x);\n    return 0;\n}\n",
+     "line": 3,
+     "pattern": "statement"
+    },
+    {
+     "code": "#include <stdio.h>\nint main(void) {\n    puts(\"a\")\n    return 0;\n}\n",
+     "line": 3,
+     "pattern": "statement"
+    },
+    {
+     "code": "int main(void) {\n    return 0\n}\n",
+     "line": 2,
+     "pattern": "after-return"
+    },
+    {
+     "code": "struct Point {\n    int x;\n    int y;\n}\nint main(void) {\n    return 0;\n}\n",
+     "line": 4,
+     "pattern": "after-struct"
+    },
+    {
+     "code": "#include <stdio.h>\nint main(void) {\n    for (int i = 0; i < 3, i++) {\n        puts(\"a\");\n    }\n    return 0;\n}\n",
+     "line": 3,
+     "pattern": "in-for"
+    }
+   ],
+   "practice": [
+    {
+     "id": "p1-declaration",
+     "code": "#include <stdio.h>\nint main(void) {\n    int score = 10\n    printf(\"%d\\n\", score);\n    return 0;\n}\n",
+     "fix_line": 3,
+     "choices": [
+      "    int score = 10;",
+      "    int score = 10:",
+      "    int score = 10,",
+      "    int score : 10;"
+     ],
+     "answer": 0,
+     "expect_output": "10\n",
+     "explanation": "変数の宣言も、終わりに ; が必要です。",
+     "error_line": 3
+    },
+    {
+     "id": "p2-struct",
+     "code": "#include <stdio.h>\nstruct Point {\n    int x;\n}\nint main(void) {\n    struct Point p = {3};\n    printf(\"%d\\n\", p.x);\n    return 0;\n}\n",
+     "fix_line": 4,
+     "choices": [
+      "};",
+      "},",
+      "}:",
+      "};;}"
+     ],
+     "answer": 0,
+     "expect_output": "3\n",
+     "explanation": "struct の定義は宣言なので、} の後に ; を付けます。関数の } には要りません。",
+     "error_line": 4
+    }
+   ]
+  },
+  {
+   "name": "MissingParenthesis",
+   "kind": "compile",
+   "python_error": true,
+   "title": "かっこ ( ) [ ] の付け忘れ",
+   "meaning": "開きかっこと閉じかっこの数や場所が合っていません。メッセージに、対になるかっこの行も出ます。",
+   "concepts": [
+    "( ) の対応",
+    "[ ] の対応",
+    "演算の順番"
+   ],
+   "hints": [
+    "表示された行の、( と ) の数を数えよう。",
+    "[ と ] も、同じ数だけあるか見よう。",
+    "かっこの中にかっこがあるときは、内側から順に対を見つけよう。"
+   ],
+   "cause": "開いたかっこに対応する、閉じかっこがありません。",
+   "fix": "対応する場所に、足りないかっこを書き足します。",
+   "patterns": [
+    {
+     "id": "close-round",
+     "match": "^expected '\\)'",
+     "cause": "( に対応する ) がありません。",
+     "fix": "対応する場所に ) を書き足します。"
+    },
+    {
+     "id": "close-square",
+     "match": "^expected '\\]'",
+     "cause": "[ に対応する ] がありません。",
+     "fix": "添え字や大きさの後に ] を書き足します。"
+    },
+    {
+     "id": "open-round",
+     "match": "^expected '\\(' after '(?P<word>\\w+)'",
+     "cause": "{word} の後に ( がありません。",
+     "fix": "{word} の条件を ( ) で囲みます。",
+     "hints": [
+      "{word} の書き方を思い出そう。",
+      "C では、{word} の条件を必ずある記号で囲みます。"
+     ]
+    }
+   ],
+   "examples": [
+    {
+     "code": "#include <stdio.h>\nint main(void) {\n    printf(\"%d\\n\", (1 + 2);\n    return 0;\n}\n",
+     "line": 3,
+     "pattern": "close-round"
+    },
+    {
+     "code": "int main(void) {\n    int a[3] = {1, 2, 3};\n    return a[0 - 1;\n}\n",
+     "line": 3,
+     "pattern": "close-square"
+    },
+    {
+     "code": "#include <stdio.h>\nint main(void) {\n    int x = 1;\n    if x == 1 {\n        puts(\"one\");\n    }\n    return 0;\n}\n",
+     "line": 4,
+     "pattern": "open-round"
+    }
+   ],
+   "practice": [
+    {
+     "id": "p1-printf",
+     "code": "#include <stdio.h>\nint main(void) {\n    printf(\"%d\\n\", 2 * (3 + 4);\n    return 0;\n}\n",
+     "fix_line": 3,
+     "choices": [
+      "    printf(\"%d\\n\", 2 * (3 + 4));",
+      "    printf(\"%d\\n\", 2 * 3 + 4));",
+      "    printf(\"%d\\n\", 2 * 3 + 4);",
+      "    printf(\"%d\\n\", 2 * (3 + 4)];"
+     ],
+     "answer": 0,
+     "expect_output": "14\n",
+     "explanation": "printf( の ) が足りません。かっこを1つ消すとコンパイルはできても、計算の順番が変わります。",
+     "error_line": 3
+    },
+    {
+     "id": "p2-if",
+     "code": "#include <stdio.h>\nint main(void) {\n    int hp = 0;\n    if hp == 0 {\n        puts(\"game over\");\n    }\n    return 0;\n}\n",
+     "fix_line": 4,
+     "choices": [
+      "    if (hp == 0) {",
+      "    if [hp == 0] {",
+      "    if hp == 0: {",
+      "    if {hp == 0} {"
+     ],
+     "answer": 0,
+     "expect_output": "game over\n",
+     "explanation": "if の条件は ( ) で囲みます。",
+     "error_line": 4
+    }
+   ]
+  },
+  {
+   "name": "MissingBrace",
+   "kind": "compile",
+   "python_error": true,
+   "title": "波かっこ { } の対応",
+   "meaning": "{ と } の数や場所が合っていません。閉じ忘れは、ファイルの最後まで読んでから見つかるので、表示される行は本当の場所と離れていることがあります。",
+   "concepts": [
+    "{ } の対応",
+    "関数の本体",
+    "字下げ"
+   ],
+   "hints": [
+    "字下げ（行の頭の空白）をそろえて、{ と } の対を見つけよう。",
+    "if・for・while・関数の、それぞれの終わりに } があるか見よう。",
+    "メッセージの「to match this」の行が、閉じていない { の場所です。"
+   ],
+   "cause": "{ と } の数や場所が合っていません。",
+   "fix": "足りない { や } を書き足すか、余った } を消します。",
+   "patterns": [
+    {
+     "id": "close-brace",
+     "match": "^expected '\\}'",
+     "cause": "{ に対応する } がありません。",
+     "fix": "ブロックや関数の終わりに } を書き足します。"
+    },
+    {
+     "id": "extra-brace",
+     "match": "^extraneous closing brace",
+     "cause": "対応する { のない } があります。",
+     "fix": "余った } を消すか、足りない { を書き足します。",
+     "hints": [
+      "} が1つ多いか、もっと前の { が足りません。",
+      "関数が思ったより早く終わっていないか、字下げを見て確かめよう。"
+     ]
+    },
+    {
+     "id": "function-body",
+     "match": "^expected function body after function declarator",
+     "cause": "関数の名前と ( ) の後に、{ も ; もありません。",
+     "fix": "関数の中身を書くなら { で始めます。宣言だけなら ; を付けます。",
+     "hints": [
+      "表示された行の、1つ上の行を見よう。関数の名前が書いてある？",
+      "( ) の後に { がありますか。中身を書かない宣言なら、別の記号で終わります。"
+     ]
+    }
+   ],
+   "examples": [
+    {
+     "code": "#include <stdio.h>\nint main(void) {\n    if (1) {\n        puts(\"a\");\n    return 0;\n}\n",
+     "line": 6,
+     "pattern": "close-brace"
+    },
+    {
+     "code": "int main(void) {\n    return 0;\n}\n}\n",
+     "line": 4,
+     "pattern": "extra-brace"
+    },
+    {
+     "code": "int main(void)\n    return 0;\n}\n",
+     "line": 2,
+     "pattern": "function-body"
+    }
+   ],
+   "practice": [
+    {
+     "id": "p1-main",
+     "code": "#include <stdio.h>\nint main(void)\n    puts(\"start\");\n    return 0;\n}\n",
+     "fix_line": 2,
+     "choices": [
+      "int main(void) {",
+      "int main(void);",
+      "int main(void) }",
+      "int main(void) ("
+     ],
+     "answer": 0,
+     "expect_output": "start\n",
+     "explanation": "関数の本体は { で始めます。",
+     "error_line": 3
+    },
+    {
+     "id": "p2-loop",
+     "code": "#include <stdio.h>\nint main(void) {\n    for (int i = 0; i < 2; i++) {\n        puts(\"go\");\n    return 0;\n}\n",
+     "fix_line": 4,
+     "choices": [
+      "        puts(\"go\"); }",
+      "        puts(\"go\"); {",
+      "        { puts(\"go\");",
+      "        puts(\"go\")"
+     ],
+     "answer": 0,
+     "expect_output": "go\ngo\n",
+     "explanation": "for の { を閉じる } が足りません。普通は次の行に } を書きます。"
+    }
+   ]
+  },
+  {
+   "name": "UndeclaredIdentifier",
+   "kind": "compile",
+   "python_error": true,
+   "title": "宣言していない名前",
+   "meaning": "まだ宣言していない変数などの名前を使っています。C では、使う前に型と名前を宣言します。",
+   "concepts": [
+    "変数の宣言",
+    "名前のつづり",
+    "使える範囲（スコープ）"
+   ],
+   "hints": [
+    "表示された名前のつづりを、宣言した行と比べよう。大文字と小文字も区別されます。",
+    "その名前は、使う行より前で宣言してある？",
+    "{ } の中で宣言した変数は、その { } の外では使えません。"
+   ],
+   "cause": "宣言していない名前を使っています。",
+   "fix": "使う前に「型 名前;」で宣言するか、つづりを直します。",
+   "patterns": [
+    {
+     "id": "header-name",
+     "match": "^use of undeclared identifier '(?P<name>NULL|true|false|bool|size_t|EOF|INT_MAX|INT_MIN)'",
+     "cause": "{name} は、ヘッダーを読み込むと使える名前です。",
+     "fix": "NULL は <stdlib.h>、true・false・bool は <stdbool.h>、INT_MAX は <limits.h> を #include します。",
+     "hints": [
+      "{name} は、自分で宣言する名前ではありません。",
+      "ファイルの先頭の #include を見直そう。"
+     ]
+    },
+    {
+     "id": "typo",
+     "match": "^use of undeclared identifier '(?P<name>\\w+)'; did you mean '(?P<guess>\\w+)'",
+     "cause": "「{name}」は宣言されていません。「{guess}」の書き間違いかもしれません。",
+     "fix": "つづりを、宣言した名前「{guess}」に合わせます。",
+     "hints": [
+      "「{name}」のつづりをよく見よう。",
+      "よく似た名前を、前の行で宣言していない？"
+     ]
+    },
+    {
+     "id": "name",
+     "match": "^use of undeclared identifier '(?P<name>\\w+)'",
+     "cause": "「{name}」は、ここでは宣言されていません。",
+     "fix": "「{name}」を使う前に、型を付けて宣言します。"
+    }
+   ],
+   "examples": [
+    {
+     "code": "#include <stdio.h>\nint main(void) {\n    printf(\"%d\\n\", score);\n    return 0;\n}\n",
+     "line": 3,
+     "pattern": "name"
+    },
+    {
+     "code": "#include <stdio.h>\nint main(void) {\n    int player_score = 3;\n    printf(\"%d\\n\", player_scroe);\n    return 0;\n}\n",
+     "line": 4,
+     "pattern": "typo"
+    },
+    {
+     "code": "int main(void) {\n    int *p = NULL;\n    return p != 0;\n}\n",
+     "line": 2,
+     "pattern": "header-name"
+    },
+    {
+     "code": "#include <stdio.h>\nint main(void) {\n    for (int i = 0; i < 2; i++) {\n        puts(\"a\");\n    }\n    printf(\"%d\\n\", i);\n    return 0;\n}\n",
+     "line": 6,
+     "pattern": "name"
+    }
+   ],
+   "practice": [
+    {
+     "id": "p1-declare",
+     "code": "#include <stdio.h>\nint main(void) {\n    hp = 5;\n    printf(\"%d\\n\", hp);\n    return 0;\n}\n",
+     "fix_line": 3,
+     "choices": [
+      "    int hp = 5;",
+      "    hp == 5;",
+      "    hp int = 5;",
+      "    Int hp = 5;"
+     ],
+     "answer": 0,
+     "expect_output": "5\n",
+     "explanation": "初めて使う変数は、型を付けて宣言します。型の名前は小文字の int です。",
+     "error_line": 3
+    },
+    {
+     "id": "p2-case",
+     "code": "#include <stdio.h>\nint main(void) {\n    int total = 7;\n    printf(\"%d\\n\", Total);\n    return 0;\n}\n",
+     "fix_line": 4,
+     "choices": [
+      "    printf(\"%d\\n\", total);",
+      "    printf(\"%d\\n\", TOTAL);",
+      "    printf(\"%d\\n\", \"total\");",
+      "    printf(\"total\\n\");"
+     ],
+     "answer": 0,
+     "expect_output": "7\n",
+     "explanation": "C は大文字と小文字を区別します。",
+     "error_line": 4
+    }
+   ]
+  },
+  {
+   "name": "TypeMismatch",
+   "kind": "compile",
+   "python_error": true,
+   "title": "型の不一致",
+   "meaning": "入れようとした値の型が、変数・引数・戻り値の型と合いません。",
+   "concepts": [
+    "型",
+    "ポインタと整数",
+    "文字列と数値"
+   ],
+   "hints": [
+    "メッセージの '…' の中に、2つの型の名前が出ています。どちらが何の型か考えよう。",
+    "左側（入れる先）と右側（入れる値）の型は同じ？",
+    "数値には int、文字列には char の配列やポインタを使います。"
+   ],
+   "cause": "型の合わない値を、代入したり渡したりしています。",
+   "fix": "変数の型か、値の書き方のどちらかを直して、型をそろえます。",
+   "patterns": [
+    {
+     "id": "pointer-to-integer",
+     "match": "^incompatible pointer to integer conversion",
+     "cause": "整数の変数に、番地（文字列や配列、ポインタ）を入れようとしています。",
+     "fix": "整数を入れるか、変数の型をポインタにします。ポインタの先の値が欲しいときは * を付けます。",
+     "hints": [
+      "\" \" で囲んだものは数値ではなく、文字列です。",
+      "ポインタの変数なら、先の値を読む * を忘れていない？"
+     ]
+    },
+    {
+     "id": "integer-to-pointer",
+     "match": "^incompatible integer to pointer conversion",
+     "cause": "ポインタの変数に、整数を入れようとしています。",
+     "fix": "変数の番地を入れるなら、変数の前に & を付けます。",
+     "hints": [
+      "ポインタに入れるのは「値」ではなく「番地」です。",
+      "変数の番地を求める記号は何だった？"
+     ]
+    },
+    {
+     "id": "pointer-types",
+     "match": "^incompatible pointer types",
+     "cause": "違う型を指すポインタを入れようとしています。",
+     "fix": "指す先の型と、ポインタの型をそろえます。",
+     "hints": [
+      "ポインタの型は、指す先の変数の型に合わせます。",
+      "int を指すなら int *、double を指すなら double * です。"
+     ]
+    },
+    {
+     "id": "operands",
+     "match": "^invalid operands",
+     "cause": "その型どうしでは、できない計算です。",
+     "fix": "計算できる型にそろえます。文字列をつなぐときは + ではなく、printf で続けて表示するか strcat を使います。",
+     "hints": [
+      "演算子の左と右の型を見よう。",
+      "C では、文字列どうしを + でつなげません。"
+     ]
+    }
+   ],
+   "examples": [
+    {
+     "code": "#include <stdio.h>\nint main(void) {\n    int x = \"abc\";\n    printf(\"%d\\n\", x);\n    return 0;\n}\n",
+     "line": 3,
+     "pattern": "pointer-to-integer"
+    },
+    {
+     "code": "#include <stdio.h>\nint main(void) {\n    int x = 3;\n    int *p = x;\n    printf(\"%d\\n\", *p);\n    return 0;\n}\n",
+     "line": 4,
+     "pattern": "integer-to-pointer"
+    },
+    {
+     "code": "#include <stdio.h>\nint main(void) {\n    int x = 3;\n    double *p = &x;\n    printf(\"%f\\n\", *p);\n    return 0;\n}\n",
+     "line": 4,
+     "pattern": "pointer-types"
+    },
+    {
+     "code": "#include <stdio.h>\nint main(void) {\n    puts(\"a\" + \"b\");\n    return 0;\n}\n",
+     "line": 3,
+     "pattern": "operands"
+    },
+    {
+     "code": "struct Point { int x; };\nint main(void) {\n    struct Point p = {1};\n    int x = p;\n    return x;\n}\n",
+     "line": 4
+    }
+   ],
+   "practice": [
+    {
+     "id": "p1-number",
+     "code": "#include <stdio.h>\nint main(void) {\n    int level = \"3\";\n    printf(\"%d\\n\", level);\n    return 0;\n}\n",
+     "fix_line": 3,
+     "choices": [
+      "    int level = 3;",
+      "    char level = \"3\";",
+      "    int *level = 3;",
+      "    int level = '3';"
+     ],
+     "answer": 0,
+     "expect_output": "3\n",
+     "explanation": "\"3\" は文字列です。数値の 3 には引用符を付けません。'3' は文字で、文字の番号（51）になります。",
+     "error_line": 3
+    },
+    {
+     "id": "p2-address",
+     "code": "#include <stdio.h>\nint main(void) {\n    int hp = 8;\n    int *p = hp;\n    printf(\"%d\\n\", *p);\n    return 0;\n}\n",
+     "fix_line": 4,
+     "choices": [
+      "    int *p = &hp;",
+      "    int *p = *hp;",
+      "    int p = &hp;",
+      "    int *p = \"hp\";"
+     ],
+     "answer": 0,
+     "expect_output": "8\n",
+     "explanation": "ポインタには、& を付けて変数の番地を入れます。",
+     "error_line": 4
+    }
+   ]
+  },
+  {
+   "name": "UndeclaredFunction",
+   "kind": "compile",
+   "python_error": true,
+   "title": "関数の宣言がない",
+   "meaning": "呼び出す前に、その関数の宣言か定義が見つかりません。C17 では、宣言のない関数は呼び出せません。",
+   "concepts": [
+    "関数の宣言（プロトタイプ）",
+    "定義の順番",
+    "名前のつづり"
+   ],
+   "hints": [
+    "関数の名前のつづりを確かめよう。",
+    "コンパイラは上から順に読みます。その関数は、呼び出す行より前に書いてある？",
+    "後ろに書くときは、先に宣言（プロトタイプ）を書いておきます。"
+   ],
+   "cause": "呼び出す前に、関数の宣言も定義もありません。",
+   "fix": "main より前に関数を書くか、「戻り値の型 名前(引数の型);」の宣言を書きます。",
+   "patterns": [
+    {
+     "id": "name",
+     "match": "^call to undeclared function '(?P<name>\\w+)'",
+     "cause": "「{name}」は、呼び出す行までに宣言されていません。",
+     "fix": "「{name}」の定義か宣言を、呼び出す関数より前に書きます。"
+    }
+   ],
+   "examples": [
+    {
+     "code": "#include <stdio.h>\nint main(void) {\n    printf(\"%d\\n\", add(1, 2));\n    return 0;\n}\nint add(int a, int b) {\n    return a + b;\n}\n",
+     "line": 3,
+     "pattern": "name"
+    }
+   ],
+   "practice": [
+    {
+     "id": "p1-prototype",
+     "code": "#include <stdio.h>\n\nint main(void) {\n    printf(\"%d\\n\", twice(4));\n    return 0;\n}\nint twice(int n) {\n    return n * 2;\n}\n",
+     "fix_line": 2,
+     "choices": [
+      "int twice(int n);",
+      "twice(int n);",
+      "int twice;",
+      "int Twice(int n);"
+     ],
+     "answer": 0,
+     "expect_output": "8\n",
+     "explanation": "後ろで定義する関数は、先に「戻り値の型 名前(引数);」と宣言します。",
+     "error_line": 4
+    },
+    {
+     "id": "p2-name",
+     "code": "#include <stdio.h>\nint add_score(int a) {\n    return a + 10;\n}\nint main(void) {\n    printf(\"%d\\n\", addscore(5));\n    return 0;\n}\n",
+     "fix_line": 6,
+     "choices": [
+      "    printf(\"%d\\n\", add_score(5));",
+      "    printf(\"%d\\n\", add-score(5));",
+      "    printf(\"%d\\n\", Add_score(5));",
+      "    printf(\"%d\\n\", add_score);"
+     ],
+     "answer": 0,
+     "expect_output": "15\n",
+     "explanation": "定義した名前と、1文字ずつ同じに書きます。",
+     "error_line": 6
+    }
+   ]
+  },
+  {
+   "name": "MissingHeader",
+   "kind": "compile",
+   "python_error": true,
+   "title": "ヘッダーの読み込み忘れ",
+   "meaning": "C に用意された関数や型を使うのに、必要な #include がありません。メッセージの続きに、必要なヘッダーの名前が出ることもあります。",
+   "concepts": [
+    "#include",
+    "標準ライブラリ",
+    "ヘッダーファイル"
+   ],
+   "hints": [
+    "ファイルの先頭に #include がある？",
+    "printf は stdio.h、malloc は stdlib.h、strlen は string.h、bool は stdbool.h にあります。",
+    "メッセージの「include the header <…>」を探してみよう。"
+   ],
+   "cause": "使っている関数や型の、ヘッダーを読み込んでいません。",
+   "fix": "ファイルの先頭に、必要な #include を書きます。",
+   "patterns": [
+    {
+     "id": "function",
+     "match": "^call to undeclared library function '(?P<name>\\w+)'",
+     "cause": "{name} の宣言が入ったヘッダーを読み込んでいません。",
+     "fix": "メッセージに出ているヘッダーを、ファイルの先頭で #include します。"
+    },
+    {
+     "id": "type",
+     "match": "^unknown type name '(?P<name>\\w+)'",
+     "cause": "{name} という型は、ヘッダーを読み込むと使えるようになります。",
+     "fix": "bool は <stdbool.h>、size_t は <stddef.h>、uint8_t などは <stdint.h> を #include します。"
+    }
+   ],
+   "examples": [
+    {
+     "code": "int main(void) {\n    printf(\"hi\\n\");\n    return 0;\n}\n",
+     "line": 2,
+     "pattern": "function"
+    },
+    {
+     "code": "bool running = 1;\nint main(void) {\n    return !running;\n}\n",
+     "line": 1,
+     "pattern": "type"
+    }
+   ],
+   "practice": [
+    {
+     "id": "p1-stdio",
+     "code": "\nint main(void) {\n    printf(\"ready\\n\");\n    return 0;\n}\n",
+     "fix_line": 1,
+     "choices": [
+      "#include <stdio.h>",
+      "#include <stdlib.h>",
+      "include <stdio.h>",
+      "#include <print.h>"
+     ],
+     "answer": 0,
+     "expect_output": "ready\n",
+     "explanation": "printf は stdio.h にあります。#include の # も必要です。",
+     "error_line": 3
+    },
+    {
+     "id": "p2-string",
+     "code": "#include <stdio.h>\n\nint main(void) {\n    printf(\"%d\\n\", (int)strlen(\"snake\"));\n    return 0;\n}\n",
+     "fix_line": 2,
+     "choices": [
+      "#include <string.h>",
+      "#include <stdbool.h>",
+      "#include <strlen.h>",
+      "#include string.h"
+     ],
+     "answer": 0,
+     "expect_output": "5\n",
+     "explanation": "文字列の関数は string.h にあります。",
+     "error_line": 4
+    }
+   ]
+  },
+  {
+   "name": "HeaderNotFound",
+   "kind": "compile",
+   "python_error": true,
+   "title": "ヘッダーが見つからない",
+   "meaning": "#include に書いた名前のファイルがありません。",
+   "concepts": [
+    "#include",
+    "ファイル名のつづり"
+   ],
+   "hints": [
+    "ヘッダーの名前のつづりを、1文字ずつ見よう。",
+    "よく使うのは stdio.h・stdlib.h・string.h・stdbool.h です。"
+   ],
+   "cause": "ヘッダーの名前が間違っているか、このゲームにはないヘッダーです。",
+   "fix": "#include <stdio.h> のように、正しい名前に直します。",
+   "patterns": [
+    {
+     "id": "name",
+     "match": "^'(?P<name>[^']+)' file not found",
+     "cause": "「{name}」というヘッダーはありません。",
+     "fix": "つづりを直します。画面や通信など、このゲームで用意していないヘッダーは使えません。"
+    }
+   ],
+   "examples": [
+    {
+     "code": "#include <stdoi.h>\nint main(void) {\n    return 0;\n}\n",
+     "line": 1,
+     "pattern": "name"
+    }
+   ],
+   "practice": [
+    {
+     "id": "p1-typo",
+     "code": "#include <studio.h>\nint main(void) {\n    puts(\"ok\");\n    return 0;\n}\n",
+     "fix_line": 1,
+     "choices": [
+      "#include <stdio.h>",
+      "#include <stdio>",
+      "#include <std.io.h>",
+      "#include <Studio.h>"
+     ],
+     "answer": 0,
+     "expect_output": "ok\n",
+     "explanation": "std（標準）と io（入出力）で stdio.h です。",
+     "error_line": 1
+    }
+   ]
+  },
+  {
+   "name": "MissingReturn",
+   "kind": "warning",
+   "python_error": true,
+   "title": "return の誤り",
+   "meaning": "関数の戻り値の型と、return の書き方が合っていません。値を返すはずの関数が return なしで終わり、その値を使うと、何が起こるか決まっていません（未定義動作）。",
+   "concepts": [
+    "return",
+    "戻り値の型",
+    "void"
+   ],
+   "hints": [
+    "関数の名前の前に書いた、戻り値の型を見よう。",
+    "int なら値を返し、void なら値を返しません。",
+    "if で分かれるときは、どの道を通っても return する？"
+   ],
+   "cause": "戻り値の型と、return の書き方が合っていません。",
+   "fix": "値を返す関数は、すべての道で return 値; を書きます。返さない関数は型を void にします。",
+   "patterns": [
+    {
+     "id": "some-paths",
+     "match": "^non-void function does not return a value in all control paths",
+     "cause": "return しないまま終わる道があります。",
+     "fix": "if に当てはまらないときの return も書きます。",
+     "hints": [
+      "if の条件が成り立たないとき、どこを通る？",
+      "最後の } の前まで来たときに返す値も必要です。"
+     ]
+    },
+    {
+     "id": "never",
+     "match": "^non-void function does not return a value",
+     "cause": "値を返す関数なのに、return がありません。",
+     "fix": "関数の終わりに return 値; を書きます。"
+    },
+    {
+     "id": "void-returns",
+     "match": "^void function",
+     "cause": "void の関数は値を返せません。",
+     "fix": "値を返したいなら、関数の型を int などに変えます。",
+     "hints": [
+      "void は「値を返さない」という意味です。",
+      "この関数は、値を返したい？ それとも返さなくていい？"
+     ]
+    },
+    {
+     "id": "no-value",
+     "match": "^non-void function .* should return a value",
+     "cause": "値を返す関数なのに、return に値がありません。",
+     "fix": "return の後に、返す値を書きます。"
+    }
+   ],
+   "examples": [
+    {
+     "code": "int add(int a, int b) {\n    int c = a + b;\n    c++;\n}\nint main(void) {\n    add(1, 2);\n    return 0;\n}\n",
+     "line": 4,
+     "pattern": "never"
+    },
+    {
+     "code": "int sign(int n) {\n    if (n > 0) {\n        return 1;\n    }\n}\nint main(void) {\n    return sign(1) - 1;\n}\n",
+     "line": 5,
+     "pattern": "some-paths"
+    },
+    {
+     "code": "void hello(void) {\n    return 1;\n}\nint main(void) {\n    hello();\n    return 0;\n}\n",
+     "line": 2,
+     "pattern": "void-returns",
+     "kind": "compile"
+    },
+    {
+     "code": "int one(void) {\n    return;\n}\nint main(void) {\n    return one();\n}\n",
+     "line": 2,
+     "pattern": "no-value",
+     "kind": "compile"
+    }
+   ],
+   "practice": [
+    {
+     "id": "p1-return",
+     "code": "#include <stdio.h>\nint twice(int n) {\n    n * 2;\n}\nint main(void) {\n    printf(\"%d\\n\", twice(6));\n    return 0;\n}\n",
+     "fix_line": 3,
+     "choices": [
+      "    return n * 2;",
+      "    return;",
+      "    n = n * 2;",
+      "    int return = n * 2;"
+     ],
+     "answer": 0,
+     "expect_output": "12\n",
+     "explanation": "計算しただけでは返りません。return で値を返します。",
+     "error_line": 4
+    },
+    {
+     "id": "p2-all-paths",
+     "code": "#include <stdio.h>\nint bigger(int a, int b) {\n    if (a > b) {\n        return a;\n    }\n\n}\nint main(void) {\n    printf(\"%d\\n\", bigger(2, 9));\n    return 0;\n}\n",
+     "fix_line": 6,
+     "choices": [
+      "    return b;",
+      "    return a;",
+      "    b;",
+      "    if (b > a) { return b; }"
+     ],
+     "answer": 0,
+     "expect_output": "9\n",
+     "explanation": "最後の if だけで返すと、a と b が同じときに return がなくなります。",
+     "error_line": 7
+    }
+   ]
+  },
+  {
+   "name": "FormatMismatch",
+   "kind": "warning",
+   "python_error": true,
+   "title": "書式指定子の誤り",
+   "meaning": "printf や scanf の % の種類や数が、渡した値と合っていません。コンパイルはできても、動かすと何が起こるか決まっていません（未定義動作）。",
+   "concepts": [
+    "printf",
+    "書式指定子",
+    "値の型"
+   ],
+   "hints": [
+    "% の数と、後ろに並べた値の数は同じ？",
+    "%d は int、%f は double、%c は文字、%s は文字列です。",
+    "メッセージに、% が期待する型と、渡した値の型が出ています。"
+   ],
+   "cause": "書式指定子と、渡した値の型か数が合っていません。",
+   "fix": "値の型に合う書式指定子を使い、数をそろえます。",
+   "patterns": [
+    {
+     "id": "type",
+     "match": "^format specifies type '(?P<want>[^']+)'.* has type '(?P<got>[^']+)'",
+     "cause": "書式指定子は「{want}」を待っていますが、渡した値は「{got}」です。",
+     "fix": "渡す値の型に合う書式指定子に変えます。"
+    },
+    {
+     "id": "too-few",
+     "match": "^more '%' conversions than data arguments",
+     "cause": "% の数より、渡した値が少ないです。",
+     "fix": "足りない値を , で区切って書き足します。",
+     "hints": [
+      "% は全部でいくつある？",
+      "後ろの値は全部でいくつある？"
+     ]
+    },
+    {
+     "id": "too-many",
+     "match": "^data argument not used by format string",
+     "cause": "渡した値の数より、% が少ないです。",
+     "fix": "表示したい場所に % を書き足すか、余った値を消します。",
+     "hints": [
+      "使われていない値があります。",
+      "文字列の中の % と、後ろの値を1つずつ線で結んでみよう。"
+     ]
+    }
+   ],
+   "examples": [
+    {
+     "code": "#include <stdio.h>\nint main(void) {\n    printf(\"%d\\n\", 1.5);\n    return 0;\n}\n",
+     "line": 3,
+     "pattern": "type"
+    },
+    {
+     "code": "#include <stdio.h>\nint main(void) {\n    printf(\"%d %d\\n\", 1);\n    return 0;\n}\n",
+     "line": 3,
+     "pattern": "too-few"
+    },
+    {
+     "code": "#include <stdio.h>\nint main(void) {\n    printf(\"score\\n\", 10);\n    return 0;\n}\n",
+     "line": 3,
+     "pattern": "too-many"
+    }
+   ],
+   "practice": [
+    {
+     "id": "p1-double",
+     "code": "#include <stdio.h>\nint main(void) {\n    double speed = 2.5;\n    printf(\"%d\\n\", speed);\n    return 0;\n}\n",
+     "fix_line": 4,
+     "choices": [
+      "    printf(\"%.1f\\n\", speed);",
+      "    printf(\"%i\\n\", speed);",
+      "    printf(\"%s\\n\", speed);",
+      "    printf(\"%c\\n\", speed);"
+     ],
+     "answer": 0,
+     "expect_output": "2.5\n",
+     "explanation": "double は %f で表示します。%.1f は小数点の後ろを1けたにします。",
+     "error_line": 4
+    },
+    {
+     "id": "p2-count",
+     "code": "#include <stdio.h>\nint main(void) {\n    int x = 3;\n    int y = 4;\n    printf(\"%d %d\\n\", x);\n    return 0;\n}\n",
+     "fix_line": 5,
+     "choices": [
+      "    printf(\"%d %d\\n\", x, y);",
+      "    printf(\"%d\\n\", x, y);",
+      "    printf(\"%d %d\\n\", x y);",
+      "    printf(\"%d %d\\n\"), x, y;"
+     ],
+     "answer": 0,
+     "expect_output": "3 4\n",
+     "explanation": "% が2つなら、値も2つ渡します。",
+     "error_line": 5
+    }
+   ]
+  },
+  {
+   "name": "UninitializedVariable",
+   "kind": "warning",
+   "python_error": true,
+   "title": "初期化していない変数",
+   "meaning": "値を入れる前に、変数を読んでいます。関数の中で宣言した変数には、自動で 0 が入りません。中身は決まっておらず、動かすたびに違うこともあります。",
+   "concepts": [
+    "変数の初期化",
+    "合計を数える変数",
+    "不定の値"
+   ],
+   "hints": [
+    "その変数に、最初の値を入れた行がある？",
+    "合計や回数を数える変数は、数え始める前の値が必要です。",
+    "if の中だけで値を入れていると、入らないことがあります。"
+   ],
+   "cause": "値を入れる前に、変数を使っています。",
+   "fix": "宣言するときに、int x = 0; のように最初の値を入れます。",
+   "patterns": [
+    {
+     "id": "used",
+     "match": "^variable '(?P<name>\\w+)' is uninitialized when used here",
+     "cause": "「{name}」に値を入れる前に使っています。",
+     "fix": "「{name}」を宣言するときに、最初の値を入れます。"
+    },
+    {
+     "id": "sometimes",
+     "match": "^variable '(?P<name>\\w+)' is used uninitialized whenever",
+     "cause": "条件によっては、「{name}」に値が入らないまま使われます。",
+     "fix": "宣言するときに最初の値を入れるか、どの道でも値を入れます。",
+     "hints": [
+      "if の条件が成り立たないとき、「{name}」には何が入る？",
+      "条件がどちらでも値が入るようにしよう。"
+     ]
+    }
+   ],
+   "examples": [
+    {
+     "code": "#include <stdio.h>\nint main(void) {\n    int x;\n    printf(\"%d\\n\", x);\n    return 0;\n}\n",
+     "line": 4,
+     "pattern": "used"
+    },
+    {
+     "code": "#include <stdio.h>\n#include <stdlib.h>\nint main(void) {\n    int rank;\n    if (atoi(\"5\") > 3) {\n        rank = 1;\n    }\n    printf(\"%d\\n\", rank);\n    return 0;\n}\n",
+     "line": 5,
+     "pattern": "sometimes"
+    }
+   ],
+   "practice": [
+    {
+     "id": "p1-sum",
+     "code": "#include <stdio.h>\nint main(void) {\n    int sum;\n    for (int i = 1; i <= 3; i++) {\n        sum += i;\n    }\n    printf(\"%d\\n\", sum);\n    return 0;\n}\n",
+     "fix_line": 3,
+     "choices": [
+      "    int sum = 0;",
+      "    int sum = 1;",
+      "    int sum();",
+      "    int sum = sum;"
+     ],
+     "answer": 0,
+     "expect_output": "6\n",
+     "explanation": "合計は 0 から始めます。",
+     "error_line": 5
+    },
+    {
+     "id": "p2-pointer",
+     "code": "#include <stdio.h>\nint main(void) {\n    int hp = 9;\n    int *p;\n    printf(\"%d\\n\", *p);\n    return 0;\n}\n",
+     "fix_line": 4,
+     "choices": [
+      "    int *p = &hp;",
+      "    int *p = 0;",
+      "    int p = hp;",
+      "    int *p = hp;"
+     ],
+     "answer": 0,
+     "expect_output": "9\n",
+     "explanation": "ポインタも、使う前に指す先を決めます。",
+     "error_line": 5
+    }
+   ]
+  },
+  {
+   "name": "OutOfBounds",
+   "kind": "undefined",
+   "python_error": true,
+   "title": "配列の範囲外",
+   "meaning": "配列や malloc した場所の、範囲の外を使いました。C の規格では、何が起こるか決まっていません（未定義動作）。普通のパソコンでは、止まらずに別の変数を壊すこともあります。この学習環境では、見つけて止めています。",
+   "concepts": [
+    "配列の添え字",
+    "0 から数える",
+    "ループの終わりの条件"
+   ],
+   "hints": [
+    "配列の大きさと、使った添え字を比べよう。",
+    "大きさが 3 の配列で使える添え字は、0・1・2 です。",
+    "ループの条件は < と <= のどちら？"
+   ],
+   "cause": "添え字が、配列や確保した場所の大きさ以上か、0 より小さくなっています。",
+   "fix": "添え字が 0 から「大きさ - 1」までになるように、条件や計算を直します。",
+   "patterns": [
+    {
+     "id": "constant",
+     "match": "^array index (?P<index>-?\\d+) is (past|before)",
+     "cause": "添え字 {index} は、この配列の範囲の外です。",
+     "fix": "0 から「大きさ - 1」までの添え字を使います。"
+    }
+   ],
+   "examples": [
+    {
+     "code": "#include <stdio.h>\nint main(void) {\n    int a[3] = {1, 2, 3};\n    for (int i = 0; i <= 3; i++) {\n        printf(\"%d\\n\", a[i]);\n    }\n    return 0;\n}\n",
+     "line": 5
+    },
+    {
+     "code": "#include <stdio.h>\n#include <stdlib.h>\nint main(void) {\n    int *p = malloc(3 * sizeof *p);\n    int i = atoi(\"3\");\n    if (p == NULL) {\n        return 1;\n    }\n    p[i] = 9;\n    free(p);\n    return 0;\n}\n",
+     "line": 9
+    },
+    {
+     "code": "#include <stdio.h>\nint main(void) {\n    int a[3] = {1, 2, 3};\n    printf(\"%d\\n\", a[3]);\n    return 0;\n}\n",
+     "line": 4,
+     "pattern": "constant",
+     "kind": "warning"
+    }
+   ],
+   "practice": [
+    {
+     "id": "p1-loop",
+     "code": "#include <stdio.h>\nint main(void) {\n    int a[3] = {5, 6, 7};\n    int sum = 0;\n    for (int i = 0; i <= 3; i++) {\n        sum += a[i];\n    }\n    printf(\"%d\\n\", sum);\n    return 0;\n}\n",
+     "fix_line": 5,
+     "choices": [
+      "    for (int i = 0; i < 3; i++) {",
+      "    for (int i = 1; i <= 3; i++) {",
+      "    for (int i = 0; i < 4; i++) {",
+      "    for (int i = 1; i < 3; i++) {"
+     ],
+     "answer": 0,
+     "expect_output": "18\n",
+     "explanation": "大きさ 3 の配列は、添え字 0・1・2 で全部です。",
+     "error_line": 6
+    },
+    {
+     "id": "p2-last",
+     "code": "#include <stdio.h>\n#include <stdlib.h>\nint main(void) {\n    int n = atoi(\"4\");\n    int a[4] = {1, 2, 3, 8};\n    printf(\"%d\\n\", a[n]);\n    return 0;\n}\n",
+     "fix_line": 6,
+     "choices": [
+      "    printf(\"%d\\n\", a[n - 1]);",
+      "    printf(\"%d\\n\", a[n + 1]);",
+      "    printf(\"%d\\n\", a[-1]);",
+      "    printf(\"%d\\n\", a[n - 2]);"
+     ],
+     "answer": 0,
+     "expect_output": "8\n",
+     "explanation": "最後の要素の添え字は「大きさ - 1」です。",
+     "error_line": 6
+    }
+   ]
+  },
+  {
+   "name": "NullPointer",
+   "kind": "undefined",
+   "python_error": true,
+   "title": "NULL ポインタ",
+   "meaning": "どこも指していないポインタ（NULL）の先を、読み書きしました。規格では未定義動作です。普通のパソコンでは、強制終了することが多いです。この学習環境では、見つけて止めています。",
+   "concepts": [
+    "NULL",
+    "ポインタ",
+    "失敗の確認"
+   ],
+   "hints": [
+    "そのポインタには、いつ番地が入る？",
+    "malloc や「探す関数」は、失敗すると NULL を返します。",
+    "* や -> を使う前に、NULL でないか確かめよう。"
+   ],
+   "cause": "ポインタが NULL のまま、* や ->、[ ] を使っています。",
+   "fix": "使う前に if (p != NULL) で確かめるか、正しい番地を入れます。",
+   "examples": [
+    {
+     "code": "#include <stdio.h>\n#include <stdlib.h>\nint main(void) {\n    int *p = atoi(\"0\") ? malloc(sizeof *p) : NULL;\n    printf(\"%d\\n\", *p);\n    return 0;\n}\n",
+     "line": 5
+    },
+    {
+     "code": "#include <stdio.h>\n#include <stdlib.h>\nstruct Point { int x; int y; };\nint main(void) {\n    struct Point *p = atoi(\"0\") ? malloc(sizeof *p) : NULL;\n    p->y = 3;\n    return 0;\n}\n",
+     "line": 6
+    }
+   ],
+   "practice": [
+    {
+     "id": "p1-check",
+     "code": "#include <stdio.h>\n#include <stdlib.h>\nint main(void) {\n    int value = 3;\n    int *p = atoi(\"0\") ? &value : NULL;\n    printf(\"%d\\n\", *p);\n    return 0;\n}\n",
+     "fix_line": 6,
+     "choices": [
+      "    printf(\"%d\\n\", p != NULL ? *p : -1);",
+      "    printf(\"%d\\n\", p == NULL ? *p : -1);",
+      "    printf(\"%d\\n\", p[0]);",
+      "    printf(\"%d\\n\", *p == 0 ? -1 : *p);"
+     ],
+     "answer": 0,
+     "expect_output": "-1\n",
+     "explanation": "先に p が NULL かどうかを調べます。*p を比べると、その時点で先を読んでしまいます。",
+     "error_line": 6
+    },
+    {
+     "id": "p2-set",
+     "code": "#include <stdio.h>\nint main(void) {\n    int hp = 6;\n    int *p = NULL;\n    *p = *p + 1;\n    printf(\"%d\\n\", hp);\n    return 0;\n}\n",
+     "fix_line": 4,
+     "choices": [
+      "    int *p = &hp;",
+      "    int *p = 0;",
+      "    int *p = hp;",
+      "    int p = hp;"
+     ],
+     "answer": 0,
+     "expect_output": "7\n",
+     "explanation": "p が hp を指していれば、*p を変えると hp が変わります。",
+     "error_line": 5
+    }
+   ]
+  },
+  {
+   "name": "UseAfterFree",
+   "kind": "undefined",
+   "python_error": true,
+   "title": "解放した場所の使用",
+   "meaning": "free で返した後の場所を使いました。規格では未定義動作です。前の値が残って見えることもありますが、別の用途に使われているかもしれません。",
+   "concepts": [
+    "free",
+    "使える期間（寿命）",
+    "ポインタ"
+   ],
+   "hints": [
+    "free した行と、使った行の順番を見よう。",
+    "free した後も、ポインタの中には古い番地が残っています。"
+   ],
+   "cause": "free した後の場所を、読み書きしています。",
+   "fix": "使い終わってから free します。free の後に p = NULL; としておくと、うっかり使ったときに気づきやすくなります。",
+   "examples": [
+    {
+     "code": "#include <stdio.h>\n#include <stdlib.h>\nint main(void) {\n    int *p = malloc(sizeof *p);\n    if (p == NULL) {\n        return 1;\n    }\n    *p = 5;\n    free(p);\n    printf(\"%d\\n\", *p);\n    return 0;\n}\n",
+     "line": 10
+    }
+   ],
+   "practice": [
+    {
+     "id": "p1-order",
+     "code": "#include <stdio.h>\n#include <stdlib.h>\nint main(void) {\n    int *p = malloc(sizeof *p);\n    if (p == NULL) {\n        return 1;\n    }\n    *p = 5;\n    free(p);\n    printf(\"%d\\n\", *p);\n    return 0;\n}\n",
+     "fix_line": 9,
+     "choices": [
+      "    *p += 0; /* まだ使うので、ここでは free しない */",
+      "    free(p); p = NULL;",
+      "    free(*p);",
+      "    p = NULL;"
+     ],
+     "answer": 0,
+     "expect_output": "5\n",
+     "explanation": "表示し終わるまでは free できません。本当のプログラムでは、表示した後に free します。",
+     "error_line": 10
+    }
+   ]
+  },
+  {
+   "name": "DoubleFree",
+   "kind": "undefined",
+   "python_error": true,
+   "title": "二重解放",
+   "meaning": "同じ場所を2回 free しました。規格では未定義動作です。free(NULL) は何もしないので安全です。",
+   "concepts": [
+    "free",
+    "確保と解放の対",
+    "NULL"
+   ],
+   "hints": [
+    "malloc 1回につき、free は1回です。",
+    "同じポインタ、または同じ場所を指す別のポインタを、2回 free していない？"
+   ],
+   "cause": "すでに free した場所を、もう1度 free しています。",
+   "fix": "片方の free を消すか、free した後のポインタに NULL を入れます。",
+   "examples": [
+    {
+     "code": "#include <stdio.h>\n#include <stdlib.h>\nint main(void) {\n    int *p = malloc(sizeof *p);\n    free(p);\n    free(p);\n    puts(\"end\");\n    return 0;\n}\n",
+     "line": 6
+    }
+   ],
+   "practice": [
+    {
+     "id": "p1-null",
+     "code": "#include <stdio.h>\n#include <stdlib.h>\nint main(void) {\n    int *p = malloc(sizeof *p);\n    free(p);\n\n    free(p);\n    puts(\"end\");\n    return 0;\n}\n",
+     "fix_line": 6,
+     "choices": [
+      "    p = NULL;",
+      "    free(NULL);",
+      "    *p = 0;",
+      "    p = p;"
+     ],
+     "answer": 0,
+     "expect_output": "end\n",
+     "explanation": "free(NULL) は何もしないので、free した後に NULL を入れておくと安全です。",
+     "error_line": 7
+    },
+    {
+     "id": "p2-alias",
+     "code": "#include <stdio.h>\n#include <stdlib.h>\nint main(void) {\n    int *a = malloc(sizeof *a);\n    int *b = a;\n    free(a);\n    free(b);\n    puts(\"done\");\n    return 0;\n}\n",
+     "fix_line": 5,
+     "choices": [
+      "    int *b = malloc(sizeof *b);",
+      "    int *b = &a[0];",
+      "    int *b = a + 0;",
+      "    int *b = (int *)a;"
+     ],
+     "answer": 0,
+     "expect_output": "done\n",
+     "explanation": "ポインタをコピーしても、場所は増えません。別の場所が必要なら、もう1度 malloc します。",
+     "error_line": 7
+    }
+   ]
+  },
+  {
+   "name": "BadFree",
+   "kind": "undefined",
+   "python_error": true,
+   "title": "malloc していない場所の解放",
+   "meaning": "malloc などで確保した先頭の番地ではないものを free しました。規格では未定義動作です。",
+   "concepts": [
+    "free",
+    "malloc",
+    "配列とポインタ"
+   ],
+   "hints": [
+    "free に渡した番地は、malloc が返した番地そのもの？",
+    "普通の変数や配列は、free しません。",
+    "ポインタを p++ などで動かしていない？"
+   ],
+   "cause": "malloc が返した番地ではないものを、free に渡しています。",
+   "fix": "malloc が返した番地を、そのまま free に渡します。動かすポインタは別に作ります。",
+   "examples": [
+    {
+     "code": "#include <stdio.h>\n#include <stdlib.h>\nint main(void) {\n    int a[2] = {1, 2};\n    int *p = a + atoi(\"0\");\n    free(p);\n    return a[0] - 1;\n}\n",
+     "line": 6
+    }
+   ],
+   "practice": [
+    {
+     "id": "p1-moved",
+     "code": "#include <stdio.h>\n#include <stdlib.h>\nint main(void) {\n    int *p = malloc(2 * sizeof *p);\n    int *q = p;\n    if (p == NULL) {\n        return 1;\n    }\n    q++;\n    free(q);\n    puts(\"end\");\n    return 0;\n}\n",
+     "fix_line": 10,
+     "choices": [
+      "    free(p);",
+      "    free(q + 1);",
+      "    free(&q);",
+      "    free(p + 1);"
+     ],
+     "answer": 0,
+     "expect_output": "end\n",
+     "explanation": "先頭を覚えている p を free します。",
+     "error_line": 10
+    }
+   ]
+  },
+  {
+   "name": "HeapOverflow",
+   "kind": "undefined",
+   "python_error": true,
+   "title": "確保した場所からのはみ出し",
+   "meaning": "malloc した場所の外に、書き込んだ跡がありました。標準の関数（strcpy など）の中で起きると、はみ出した瞬間ではなく、free などのときに見つかります。そのため、表示された行は原因の行と違うことがあります。",
+   "concepts": [
+    "malloc の大きさ",
+    "文字列の終わりの \\0",
+    "strcpy"
+   ],
+   "hints": [
+    "確保したバイト数と、書き込む大きさを比べよう。",
+    "文字列には、見えない終わりの印 \\0 の1バイトも必要です。",
+    "表示された行より前の、strcpy や memcpy を見よう。"
+   ],
+   "cause": "確保した大きさより多く書き込んでいます。",
+   "fix": "必要な大きさを計算して確保します。文字列なら strlen(s) + 1 です。",
+   "examples": [
+    {
+     "code": "#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\nint main(void) {\n    char *s = malloc(3);\n    if (s == NULL) {\n        return 1;\n    }\n    strcpy(s, \"hello\");\n    free(s);\n    return 0;\n}\n",
+     "line": 10
+    }
+   ],
+   "practice": [
+    {
+     "id": "p1-terminator",
+     "code": "#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\nint main(void) {\n    const char *name = \"snake123\";\n    char *s = malloc(strlen(name));\n    if (s == NULL) {\n        return 1;\n    }\n    strcpy(s, name);\n    puts(s);\n    free(s);\n    return 0;\n}\n",
+     "fix_line": 6,
+     "choices": [
+      "    char *s = malloc(strlen(name) + 1);",
+      "    char *s = malloc(sizeof name);",
+      "    char *s = malloc(strlen(name) - 1);",
+      "    char *s = malloc(1);"
+     ],
+     "answer": 0,
+     "expect_output": "snake123\n",
+     "explanation": "終わりの \\0 の分を足します。sizeof name は、文字列ではなくポインタの大きさです。",
+     "error_line": 12
+    }
+   ]
+  },
+  {
+   "name": "InvalidMemoryAccess",
+   "kind": "undefined",
+   "python_error": true,
+   "title": "使えない場所のメモリ",
+   "meaning": "プログラムが使ってよい範囲の外を読み書きしました。規格では未定義動作です。この学習環境では、隔離した場所の外には出られないので、ここで止まります。",
+   "concepts": [
+    "ポインタ",
+    "番地",
+    "ポインタの計算"
+   ],
+   "hints": [
+    "そのポインタに入っている番地は、どこから来た？",
+    "変数の値（数）を、番地として使っていない？"
+   ],
+   "cause": "正しい番地が入っていないポインタを使っています。",
+   "fix": "変数の番地（&x）か、malloc が返した番地だけを使います。",
+   "examples": [
+    {
+     "code": "int main(void) {\n    int *p = (int *)4000000000u;\n    *p = 1;\n    return 0;\n}\n",
+     "line": 3
+    }
+   ],
+   "practice": [
+    {
+     "id": "p1-cast",
+     "code": "#include <stdio.h>\nint main(void) {\n    unsigned score = 4000000000u;\n    unsigned *p = (unsigned *)score;\n    printf(\"%u\\n\", *p);\n    return 0;\n}\n",
+     "fix_line": 4,
+     "choices": [
+      "    unsigned *p = &score;",
+      "    unsigned *p = (unsigned *)(score + 4);",
+      "    unsigned p = score;",
+      "    unsigned *p = score;"
+     ],
+     "answer": 0,
+     "expect_output": "4000000000\n",
+     "explanation": "型を無理に変えても、値は番地になりません。& で番地を求めます。",
+     "error_line": 5
+    }
+   ]
+  },
+  {
+   "name": "MemoryLeak",
+   "kind": "warning",
+   "python_error": true,
+   "title": "解放忘れ（メモリリーク）",
+   "meaning": "malloc した場所を、free しないまま終わりました。規格の違反ではなく、答えは正しく出ます。でも、長く動くゲームで続くと、使えるメモリがなくなります。",
+   "concepts": [
+    "malloc と free の対",
+    "片づけ",
+    "早い return"
+   ],
+   "hints": [
+    "malloc した回数と、free した回数を数えよう。",
+    "途中の return で、free を飛ばしていない？",
+    "ポインタに別の番地を入れると、前の場所を free できなくなります。"
+   ],
+   "cause": "free していない場所が残っています。",
+   "fix": "使い終わった場所を、1回ずつ free します。",
+   "patterns": [
+    {
+     "id": "count",
+     "match": "^free していない場所が (?P<blocks>\\d+) 個（(?P<bytes>\\d+) バイト）",
+     "cause": "{blocks} 個、合わせて {bytes} バイトを free していません。",
+     "fix": "使い終わった後に、malloc が返した番地を free します。"
+    }
+   ],
+   "examples": [
+    {
+     "code": "#include <stdio.h>\n#include <stdlib.h>\nint main(void) {\n    int *p = malloc(40);\n    if (p != NULL) {\n        p[0] = 1;\n    }\n    puts(\"end\");\n    return 0;\n}\n",
+     "line": null,
+     "pattern": "count"
+    }
+   ],
+   "practice": [
+    {
+     "id": "p1-free",
+     "code": "#include <stdio.h>\n#include <stdlib.h>\nint main(void) {\n    int *p = malloc(sizeof *p);\n    if (p == NULL) {\n        return 1;\n    }\n    *p = 4;\n    printf(\"%d\\n\", *p);\n\n    return 0;\n}\n",
+     "fix_line": 10,
+     "choices": [
+      "    free(p);",
+      "    p = NULL;",
+      "    free(NULL);",
+      "    *p = 0;"
+     ],
+     "answer": 0,
+     "expect_output": "4\n",
+     "explanation": "NULL を入れるだけでは、場所は返りません。free で返します。"
+    },
+    {
+     "id": "p2-loop",
+     "code": "#include <stdio.h>\n#include <stdlib.h>\nint main(void) {\n    for (int i = 0; i < 3; i++) {\n        int *p = malloc(sizeof *p);\n        if (p == NULL) {\n            return 1;\n        }\n        *p = i;\n        printf(\"%d\\n\", *p);\n    }\n    return 0;\n}\n",
+     "fix_line": 11,
+     "choices": [
+      "        free(p); }",
+      "        if (i == 2) { free(p); } }",
+      "        p = NULL; }",
+      "        free(NULL); }"
+     ],
+     "answer": 0,
+     "expect_output": "0\n1\n2\n",
+     "explanation": "繰り返すたびに確保するので、繰り返すたびに free します。"
+    }
+   ]
+  },
+  {
+   "name": "DivisionByZero",
+   "kind": "undefined",
+   "python_error": true,
+   "title": "0 での割り算",
+   "meaning": "整数を 0 で割ったか、0 で割った余りを求めました。規格では未定義動作です。普通のパソコンでは、強制終了することが多いです。",
+   "concepts": [
+    "/ と %",
+    "割る前の確認",
+    "平均"
+   ],
+   "hints": [
+    "割る数（/ や % の右側）の変数を見よう。",
+    "その変数が 0 になるのは、どんなとき？",
+    "割る前に、0 でないか確かめよう。"
+   ],
+   "cause": "/ か % の右側が 0 になっています。",
+   "fix": "割る前に if で 0 を調べ、0 のときは別の答えにします。",
+   "patterns": [
+    {
+     "id": "constant",
+     "match": "zero is undefined",
+     "cause": "割る数に、0 がそのまま書いてあります。",
+     "fix": "0 ではない数で割るように直します。"
+    }
+   ],
+   "examples": [
+    {
+     "code": "#include <stdio.h>\n#include <stdlib.h>\nint main(void) {\n    int count = atoi(\"0\");\n    printf(\"%d\\n\", 10 / count);\n    return 0;\n}\n",
+     "line": 5
+    },
+    {
+     "code": "#include <stdio.h>\n#include <stdlib.h>\nint main(void) {\n    int width = atoi(\"0\");\n    printf(\"%d\\n\", 7 % width);\n    return 0;\n}\n",
+     "line": 5
+    },
+    {
+     "code": "#include <stdio.h>\nint main(void) {\n    int x = 10 / 0;\n    printf(\"%d\\n\", x);\n    return 0;\n}\n",
+     "line": 3,
+     "pattern": "constant",
+     "kind": "warning"
+    }
+   ],
+   "practice": [
+    {
+     "id": "p1-average",
+     "code": "#include <stdio.h>\n#include <stdlib.h>\nint main(void) {\n    int total = 30;\n    int count = atoi(\"0\");\n    printf(\"%d\\n\", total / count);\n    return 0;\n}\n",
+     "fix_line": 6,
+     "choices": [
+      "    printf(\"%d\\n\", count != 0 ? total / count : 0);",
+      "    printf(\"%d\\n\", count == 0 ? total / count : 0);",
+      "    printf(\"%d\\n\", total % count);",
+      "    printf(\"%d\\n\", total / count + 1);"
+     ],
+     "answer": 0,
+     "expect_output": "0\n",
+     "explanation": "割る前に count が 0 かどうかを調べます。",
+     "error_line": 6
+    },
+    {
+     "id": "p2-wrap",
+     "code": "#include <stdio.h>\n#include <stdlib.h>\nint main(void) {\n    int width = atoi(\"5\");\n    int x = 7;\n    width = 0;\n    printf(\"%d\\n\", x % width);\n    return 0;\n}\n",
+     "fix_line": 6,
+     "choices": [
+      "    width = 5;",
+      "    width = width - 5;",
+      "    width = 7;",
+      "    width == 0;;;x = 0;"
+     ],
+     "answer": 0,
+     "expect_output": "2\n",
+     "explanation": "7 を 5 で割った余りは 2 です。画面の端で反対側へ回る計算にも % を使います。",
+     "error_line": 7
+    }
+   ]
+  },
+  {
+   "name": "IntegerOverflow",
+   "kind": "undefined",
+   "python_error": true,
+   "title": "整数オーバーフロー",
+   "meaning": "計算の結果が、符号付き整数の型に入りきりませんでした。int に入るのは、およそ -21億 から 21億 までです（この環境の場合）。規格では、符号付きは未定義動作です。符号なし（unsigned）は、0 に戻って回ると決まっています。",
+   "concepts": [
+    "int の範囲",
+    "long long",
+    "符号付きと符号なし"
+   ],
+   "hints": [
+    "計算の途中で、とても大きな数にならない？",
+    "かけ算やべき乗は、すぐに大きくなります。",
+    "もっと大きな数が入る型は？"
+   ],
+   "cause": "計算の結果が、int などの型の範囲を超えています。",
+   "fix": "long long を使うか、大きくなりすぎる前に止めます。答えを入れる変数だけでなく、計算する値の型も大きくします。",
+   "examples": [
+    {
+     "code": "#include <stdio.h>\n#include <stdlib.h>\nint main(void) {\n    int x = atoi(\"2147483647\");\n    x = x + 1;\n    printf(\"%d\\n\", x);\n    return 0;\n}\n",
+     "line": 5
+    }
+   ],
+   "practice": [
+    {
+     "id": "p1-long-long",
+     "code": "#include <stdio.h>\n#include <stdlib.h>\nint main(void) {\n    int a = atoi(\"100000\");\n    long long b = a * a;\n    printf(\"%lld\\n\", b);\n    return 0;\n}\n",
+     "fix_line": 5,
+     "choices": [
+      "    long long b = (long long)a * a;",
+      "    long long b = (long long)(a * a);",
+      "    long long b = a * a * 1LL;",
+      "    int b = a * a;"
+     ],
+     "answer": 0,
+     "expect_output": "10000000000\n",
+     "explanation": "かけ算をする前に long long にします。かけた後に型を変えても、もう間に合いません。",
+     "error_line": 5
+    }
+   ]
+  },
+  {
+   "name": "BadShift",
+   "kind": "undefined",
+   "python_error": true,
+   "title": "ビットのずらしすぎ",
+   "meaning": "<< や >> でずらす数が負か、型のビット数以上です。規格では未定義動作です。",
+   "concepts": [
+    "<< と >>",
+    "ビット数"
+   ],
+   "hints": [
+    "int は、この環境では 32 ビットです。",
+    "ずらす数は、0 から 31 までの範囲？"
+   ],
+   "cause": "ずらす数が、負か、型のビット数以上になっています。",
+   "fix": "ずらす数を 0 以上、ビット数未満にします。",
+   "examples": [
+    {
+     "code": "#include <stdio.h>\n#include <stdlib.h>\nint main(void) {\n    int n = atoi(\"40\");\n    printf(\"%d\\n\", 1 << n);\n    return 0;\n}\n",
+     "line": 5
+    }
+   ],
+   "practice": [
+    {
+     "id": "p1-range",
+     "code": "#include <stdio.h>\n#include <stdlib.h>\nint main(void) {\n    int n = atoi(\"35\");\n    printf(\"%d\\n\", 1 << n);\n    return 0;\n}\n",
+     "fix_line": 5,
+     "choices": [
+      "    printf(\"%d\\n\", 1 << (n % 32));",
+      "    printf(\"%d\\n\", 1 << (n - 36));",
+      "    printf(\"%d\\n\", 1 << (n + 1));",
+      "    printf(\"%d\\n\", 1 << 32);"
+     ],
+     "answer": 0,
+     "expect_output": "8\n",
+     "explanation": "35 を 32 で割った余りは 3 なので、1 << 3 で 8 です。",
+     "error_line": 5
+    }
+   ]
+  },
+  {
+   "name": "UndefinedSymbol",
+   "kind": "link",
+   "python_error": true,
+   "title": "本体のない関数（リンクエラー）",
+   "meaning": "コンパイルはできましたが、プログラムを1つにまとめるとき（リンク）に、関数や変数の中身が見つかりませんでした。リンクのエラーには、行番号が出ません。",
+   "concepts": [
+    "リンク",
+    "宣言と定義",
+    "main 関数"
+   ],
+   "hints": [
+    "メッセージに出た名前を、コードの中で探そう。",
+    "宣言（; で終わる行）だけでなく、{ } の付いた本体がある？",
+    "宣言と本体で、名前のつづりは同じ？"
+   ],
+   "cause": "宣言はありますが、中身（定義）がありません。",
+   "fix": "関数の本体を書くか、名前のつづりを宣言とそろえます。",
+   "patterns": [
+    {
+     "id": "no-main",
+     "match": "^main 関数がありません",
+     "cause": "プログラムは main 関数から始まりますが、main がありません。",
+     "fix": "int main(void) { … } を書きます。つづりも確かめます。",
+     "hints": [
+      "C のプログラムは、どの関数から始まる？",
+      "main のつづりは合っている？"
+     ]
+    },
+    {
+     "id": "name",
+     "match": "^関数や変数「(?P<name>[^」]+)」の中身が見つかりません",
+     "cause": "「{name}」は宣言だけで、中身がありません。",
+     "fix": "「{name}」の本体を書くか、つづりを直します。"
+    }
+   ],
+   "examples": [
+    {
+     "code": "int add(int a, int b);\nint main(void) {\n    return add(1, 2);\n}\n",
+     "line": null,
+     "pattern": "name"
+    },
+    {
+     "code": "int add(int a, int b) {\n    return a + b;\n}\n",
+     "line": null,
+     "pattern": "no-main"
+    }
+   ],
+   "practice": [
+    {
+     "id": "p1-body",
+     "code": "#include <stdio.h>\nint twice(int n);\nint main(void) {\n    printf(\"%d\\n\", twice(5));\n    return 0;\n}\n",
+     "fix_line": 2,
+     "choices": [
+      "int twice(int n) { return n * 2; }",
+      "extern int twice(int n);",
+      "int Twice(int n) { return n * 2; }",
+      "int twise(int n) { return n * 2; }"
+     ],
+     "answer": 0,
+     "expect_output": "10\n",
+     "explanation": "宣言と同じ名前で、{ } の付いた本体を書きます。"
+    },
+    {
+     "id": "p2-main",
+     "code": "#include <stdio.h>\nint mian(void) {\n    puts(\"start\");\n    return 0;\n}\n",
+     "fix_line": 2,
+     "choices": [
+      "int main(void) {",
+      "int Main(void) {",
+      "int start(void) {",
+      "int main_(void) {"
+     ],
+     "answer": 0,
+     "expect_output": "start\n",
+     "explanation": "プログラムは、小文字の main から始まります。"
+    }
+   ]
+  },
+  {
+   "name": "DuplicateSymbol",
+   "kind": "link",
+   "python_error": true,
+   "title": "使えない名前（リンクエラー）",
+   "meaning": "同じ名前の関数や変数が、もうあります。標準ライブラリや、この学習環境の部品と同じ名前を付けると起こります。",
+   "concepts": [
+    "名前の重なり",
+    "リンク"
+   ],
+   "hints": [
+    "メッセージに出た名前は、自分で付けた名前？",
+    "別の名前に変えてみよう。"
+   ],
+   "cause": "別の部品と、同じ名前を使っています。",
+   "fix": "自分の関数や変数の名前を変えます。",
+   "examples": [
+    {
+     "code": "void __wrap_free(void *p) {\n    (void)p;\n}\nint main(void) {\n    return 0;\n}\n",
+     "line": null
+    }
+   ],
+   "practice": [
+    {
+     "id": "p1-rename",
+     "code": "#include <stdio.h>\nvoid __wrap_free(void *p) {\n    (void)p;\n}\nint main(void) {\n    puts(\"ok\");\n    return 0;\n}\n",
+     "fix_line": 2,
+     "choices": [
+      "void forget(void *p) {",
+      "void __wrap_malloc(void *p) {",
+      "void __wrap_calloc(void *p) {",
+      "void puts(void *p) {"
+     ],
+     "answer": 0,
+     "expect_output": "ok\n",
+     "explanation": "_ が2つで始まる名前は、コンパイラやライブラリのための名前なので使いません。"
+    }
+   ]
+  },
+  {
+   "name": "Redefinition",
+   "kind": "compile",
+   "python_error": true,
+   "title": "同じ名前を2回定義",
+   "meaning": "同じ範囲の中で、同じ名前を2回定義しています。",
+   "concepts": [
+    "宣言と代入",
+    "名前の範囲",
+    "関数の宣言"
+   ],
+   "hints": [
+    "同じ名前を、前の行で宣言していない？",
+    "値を変えるだけなら、もう1度 int を付ける必要はありません。",
+    "関数なら、宣言と定義の型が同じか見よう。"
+   ],
+   "cause": "同じ名前を2回宣言（定義）しています。",
+   "fix": "2回目は型を付けずに代入するか、別の名前にします。",
+   "patterns": [
+    {
+     "id": "again",
+     "match": "^redefinition of '(?P<name>\\w+)'",
+     "cause": "「{name}」は、もう定義してあります。",
+     "fix": "値を変えるだけなら型を消します。別の物なら、別の名前にします。"
+    },
+    {
+     "id": "types",
+     "match": "^conflicting types for '(?P<name>\\w+)'",
+     "cause": "「{name}」の宣言と定義で、型が違います。",
+     "fix": "戻り値と引数の型を、宣言と定義でそろえます。"
+    }
+   ],
+   "examples": [
+    {
+     "code": "int main(void) {\n    int x = 1;\n    int x = 2;\n    return x;\n}\n",
+     "line": 3,
+     "pattern": "again"
+    },
+    {
+     "code": "int add(int a, int b);\ndouble add(int a, int b) {\n    return a + b;\n}\nint main(void) {\n    return 0;\n}\n",
+     "line": 2,
+     "pattern": "types"
+    }
+   ],
+   "practice": [
+    {
+     "id": "p1-assign",
+     "code": "#include <stdio.h>\nint main(void) {\n    int hp = 3;\n    int hp = 2;\n    printf(\"%d\\n\", hp);\n    return 0;\n}\n",
+     "fix_line": 4,
+     "choices": [
+      "    hp = 2;",
+      "    hp == 2;",
+      "    int hp; hp = 2;",
+      "    double hp = 2;"
+     ],
+     "answer": 0,
+     "expect_output": "2\n",
+     "explanation": "宣言は1回だけです。値を変えるときは、型を付けずに代入します。",
+     "error_line": 4
+    }
+   ]
+  },
+  {
+   "name": "ArgumentCount",
+   "kind": "compile",
+   "python_error": true,
+   "title": "引数の数が違う",
+   "meaning": "関数に渡した値の数が、宣言と違います。",
+   "concepts": [
+    "引数",
+    "関数の宣言"
+   ],
+   "hints": [
+    "関数の宣言を見て、引数の数を数えよう。",
+    "呼び出すときに渡した値の数と比べよう。"
+   ],
+   "cause": "渡した引数の数が、関数の宣言と合っていません。",
+   "fix": "宣言と同じ数の引数を渡します。",
+   "patterns": [
+    {
+     "id": "few",
+     "match": "^too few arguments",
+     "cause": "引数が足りません。",
+     "fix": "足りない値を , で区切って書き足します。"
+    },
+    {
+     "id": "many",
+     "match": "^too many arguments",
+     "cause": "引数が多すぎます。",
+     "fix": "余った値を消すか、関数の宣言に引数を足します。"
+    }
+   ],
+   "examples": [
+    {
+     "code": "int add(int a, int b) {\n    return a + b;\n}\nint main(void) {\n    return add(1);\n}\n",
+     "line": 5,
+     "pattern": "few"
+    },
+    {
+     "code": "int one(void) {\n    return 1;\n}\nint main(void) {\n    return one(2);\n}\n",
+     "line": 5,
+     "pattern": "many"
+    }
+   ],
+   "practice": [
+    {
+     "id": "p1-count",
+     "code": "#include <stdio.h>\nint area(int w, int h) {\n    return w * h;\n}\nint main(void) {\n    printf(\"%d\\n\", area(6));\n    return 0;\n}\n",
+     "fix_line": 6,
+     "choices": [
+      "    printf(\"%d\\n\", area(6, 2));",
+      "    printf(\"%d\\n\", area(6, 2, 1));",
+      "    printf(\"%d\\n\", area());",
+      "    printf(\"%d\\n\", area(6 2));"
+     ],
+     "answer": 0,
+     "expect_output": "12\n",
+     "explanation": "area は w と h の2つを受け取ります。",
+     "error_line": 6
+    }
+   ]
+  },
+  {
+   "name": "AssignmentInCondition",
+   "kind": "warning",
+   "python_error": true,
+   "title": "条件の中の =",
+   "meaning": "条件の中で、比べる == の代わりに、代入の = を書いています。コンパイルはできますが、思った通りに動きません。",
+   "concepts": [
+    "= と ==",
+    "条件式"
+   ],
+   "hints": [
+    "if や while の条件の中の = を見よう。",
+    "「同じかどうか」を比べる記号は、= がいくつ？"
+   ],
+   "cause": "比べるつもりで、代入しています。",
+   "fix": "== に直します。",
+   "patterns": [
+    {
+     "id": "assign",
+     "match": "^using the result of an assignment as a condition",
+     "cause": "条件の中で代入しているので、入れた値が 0 でなければ、いつも成り立ちます。",
+     "fix": "比べるときは == を使います。"
+    }
+   ],
+   "examples": [
+    {
+     "code": "#include <stdio.h>\nint main(void) {\n    int x = 0;\n    if (x = 1) {\n        puts(\"one\");\n    }\n    return 0;\n}\n",
+     "line": 4,
+     "pattern": "assign"
+    }
+   ],
+   "practice": [
+    {
+     "id": "p1-equal",
+     "code": "#include <stdio.h>\nint main(void) {\n    int lives = 3;\n    if (lives = 0) {\n        puts(\"game over\");\n    } else {\n        puts(\"continue\");\n    }\n    return 0;\n}\n",
+     "fix_line": 4,
+     "choices": [
+      "    if (lives == 0) {",
+      "    if (lives = 3) {",
+      "    if (lives != 0) {",
+      "    if (lives =! 0) {"
+     ],
+     "answer": 0,
+     "expect_output": "continue\n",
+     "explanation": "= は代入、== は比べる記号です。",
+     "error_line": 4
+    }
+   ]
+  },
+  {
+   "name": "UnusedVariable",
+   "kind": "warning",
+   "python_error": true,
+   "title": "使っていない変数",
+   "meaning": "宣言した変数を、どこでも使っていません。動きは変わりませんが、名前の書き間違いや、書き忘れの手がかりになります。",
+   "concepts": [
+    "変数",
+    "片づけ"
+   ],
+   "hints": [
+    "その変数は、本当は使うつもりだった？",
+    "よく似た別の名前を使っていない？"
+   ],
+   "cause": "宣言だけして、値を読んでいません。",
+   "fix": "使うつもりなら、その場所に名前を書きます。要らないなら、宣言を消します。",
+   "patterns": [
+    {
+     "id": "variable",
+     "match": "^(unused variable|variable|unused parameter) '(?P<name>\\w+)'",
+     "cause": "「{name}」が使われていません。",
+     "fix": "「{name}」を使うか、宣言を消します。"
+    }
+   ],
+   "examples": [
+    {
+     "code": "int main(void) {\n    int bonus = 5;\n    return 0;\n}\n",
+     "line": 2,
+     "pattern": "variable"
+    }
+   ],
+   "practice": [
+    {
+     "id": "p1-use",
+     "code": "#include <stdio.h>\nint main(void) {\n    int score = 10;\n    int bonus = 5;\n    printf(\"%d\\n\", score);\n    return 0;\n}\n",
+     "fix_line": 5,
+     "choices": [
+      "    printf(\"%d\\n\", score + bonus);",
+      "    printf(\"%d\\n\", score + 4);",
+      "    printf(\"%d\\n\", bonus);",
+      "    printf(\"score + bonus\\n\");"
+     ],
+     "answer": 0,
+     "expect_output": "15\n",
+     "explanation": "bonus を足し忘れていました。",
+     "error_line": 4
+    }
+   ]
+  },
+  {
+   "name": "StackOverflow",
+   "kind": "runtime",
+   "python_error": true,
+   "title": "スタックの使い切り",
+   "meaning": "関数を呼び出すたびに使う場所（スタック）が、なくなりました。終わらない再帰か、関数の中の大きすぎる配列が原因です。この学習環境のスタックは 256 KB です。",
+   "concepts": [
+    "再帰の終わりの条件",
+    "ローカル変数",
+    "スタック"
+   ],
+   "hints": [
+    "自分自身を呼ぶ関数は、いつ終わる？",
+    "終わりの条件に、いつか必ずたどり着く？",
+    "関数の中に、とても大きな配列がない？"
+   ],
+   "cause": "再帰が終わらないか、関数の中の配列が大きすぎます。",
+   "fix": "終わりの条件を書くか、直します。大きな配列は malloc で確保します。",
+   "examples": [
+    {
+     "code": "#include <stdio.h>\nint count(int n) {\n    return n == -1 ? 0 : count(n + 1) + (n & 1);\n}\nint main(void) {\n    printf(\"%d\\n\", count(0));\n    return 0;\n}\n",
+     "line": 3
+    }
+   ],
+   "practice": [
+    {
+     "id": "p1-base",
+     "code": "#include <stdio.h>\nint sum(int n) {\n    if (n == -1) {\n        return 0;\n    }\n    return n + sum(n + 1);\n}\nint main(void) {\n    printf(\"%d\\n\", sum(1));\n    return 0;\n}\n",
+     "fix_line": 3,
+     "choices": [
+      "    if (n > 3) {",
+      "    if (n < -1) {",
+      "    if (n == 0) {",
+      "    if (n > 4) {"
+     ],
+     "answer": 0,
+     "expect_output": "6\n",
+     "explanation": "n は増えていくので、大きくなったときに止めます。1 + 2 + 3 で 6 です。"
+    }
+   ]
+  },
+  {
+   "name": "Abort",
+   "kind": "runtime",
+   "python_error": true,
+   "title": "途中での停止",
+   "meaning": "abort() が呼ばれたか、assert の条件が成り立たずに、プログラムが途中で止まりました。",
+   "concepts": [
+    "abort",
+    "assert"
+   ],
+   "hints": [
+    "表示された行の前に、abort や assert がない？",
+    "assert( ) の中の条件が、成り立たなかった理由を考えよう。"
+   ],
+   "cause": "abort() か、成り立たない assert で止まりました。",
+   "fix": "条件が成り立つように、その前の計算を直します。",
+   "examples": [
+    {
+     "code": "#include <stdio.h>\n#include <stdlib.h>\nint main(void) {\n    printf(\"x\");\n    abort();\n}\n",
+     "line": 5
+    }
+   ],
+   "practice": [
+    {
+     "id": "p1-condition",
+     "code": "#include <stdio.h>\n#include <stdlib.h>\nint main(void) {\n    int size = atoi(\"3\");\n    if (size > 0) {\n        abort();\n    }\n    puts(\"ok\");\n    return 0;\n}\n",
+     "fix_line": 5,
+     "choices": [
+      "    if (size <= 0) {",
+      "    if (size >= 0) {",
+      "    if (size != 0) {",
+      "    if (size == 3) {"
+     ],
+     "answer": 0,
+     "expect_output": "ok\n",
+     "explanation": "大きさが正しくないときだけ止めるなら、0 以下かどうかを調べます。",
+     "error_line": 6
+    }
+   ]
+  },
+  {
+   "name": "CompileError",
+   "kind": "compile",
+   "python_error": true,
+   "title": "そのほかのコンパイルエラー",
+   "meaning": "C の文法として読めない所があります。コンパイラの英語のメッセージが、いちばんの手がかりです。",
+   "concepts": [
+    "文法",
+    "記号",
+    "つづり"
+   ],
+   "hints": [
+    "表示された行の、表示された文字の近くを見よう。",
+    "記号や数字の書き方、キーワードのつづりを確かめよう。",
+    "その行が正しく見えるなら、1つ前の行も見よう。"
+   ],
+   "cause": "C の文法に合わない書き方があります。",
+   "fix": "メッセージが指す文字の近くを直します。",
+   "patterns": [
+    {
+     "id": "expression",
+     "match": "^expected expression",
+     "cause": "計算や値があるはずの場所に、それがありません。",
+     "fix": "足りない値や変数を書くか、余った記号を消します。",
+     "hints": [
+      "表示された文字の前後に、値がある？",
+      "演算子が続いていたり、余分な ) や , がない？",
+      "計算の途中で、行が終わっていない？"
+     ]
+    },
+    {
+     "id": "string",
+     "match": "^missing terminating",
+     "cause": "引用符 \" か ' が閉じていません。",
+     "fix": "文字列の終わりに、同じ引用符を書き足します。",
+     "hints": [
+      "その行の \" の数を数えよう。",
+      "文字列は、同じ行の中で閉じます。"
+     ]
+    }
+   ],
+   "examples": [
+    {
+     "code": "int main(void) {\n    int x = 3 + ;\n    return x;\n}\n",
+     "line": 2,
+     "pattern": "expression"
+    },
+    {
+     "code": "#include <stdio.h>\nint main(void) {\n    puts(\"abc);\n    return 0;\n}\n",
+     "line": 3,
+     "pattern": "string"
+    },
+    {
+     "code": "#include <stdio.h>\nint main(void) {\n    int x = 0;\n    x = 12abc;\n    return x;\n}\n",
+     "line": 4
+    }
+   ],
+   "practice": [
+    {
+     "id": "p1-expression",
+     "code": "#include <stdio.h>\nint main(void) {\n    int x = 3 * ;\n    printf(\"%d\\n\", x);\n    return 0;\n}\n",
+     "fix_line": 3,
+     "choices": [
+      "    int x = 3 * 2;",
+      "    int x = 3 * * 2;",
+      "    int x = * 3 2;",
+      "    int x = 3 2;"
+     ],
+     "answer": 0,
+     "expect_output": "6\n",
+     "explanation": "* の右側にも値が必要です。",
+     "error_line": 3
+    }
+   ]
+  },
+  {
+   "name": "CompilerWarning",
+   "kind": "warning",
+   "python_error": true,
+   "title": "そのほかの警告",
+   "meaning": "コンパイルはできましたが、コンパイラが「間違いかもしれない」と知らせています。",
+   "concepts": [
+    "警告の読み方"
+   ],
+   "hints": [
+    "表示された行で、型の違う値を混ぜていない？",
+    "思った通りに動いていても、警告の理由を考えてみよう。"
+   ],
+   "cause": "文法は正しいものの、間違いになりやすい書き方があります。",
+   "fix": "メッセージが指す所を見直して、意図がはっきりする書き方に直します。",
+   "examples": [
+    {
+     "code": "#include <stdio.h>\nint main(void) {\n    int count = 3;\n    if (count < sizeof(int)) {\n        puts(\"small\");\n    }\n    return 0;\n}\n",
+     "line": 4
+    }
+   ],
+   "practice": [
+    {
+     "id": "p1-sign",
+     "code": "#include <stdio.h>\nint main(void) {\n    int a[3] = {1, 2, 3};\n    for (int i = 0; i < sizeof a / sizeof a[0]; i++) {\n        printf(\"%d\\n\", a[i]);\n    }\n    return 0;\n}\n",
+     "fix_line": 4,
+     "choices": [
+      "    for (int i = 0; i < (int)(sizeof a / sizeof a[0]); i++) {",
+      "    for (int i = 0; i <= sizeof a / sizeof a[0]; i++) {",
+      "    for (int i = 1; i < (int)(sizeof a / sizeof a[0]); i++) {",
+      "    for (int i = 0; i < sizeof a; i++) {"
+     ],
+     "answer": 0,
+     "expect_output": "1\n2\n3\n",
+     "explanation": "sizeof の結果は符号なしの整数です。int と比べるときは、型をそろえます。",
+     "error_line": 4
+    }
+   ]
+  },
+  {
+   "name": "Timeout",
+   "kind": "limit",
+   "python_error": false,
+   "title": "時間切れ",
+   "meaning": "決められた時間の中に終わりませんでした。終わらないループ（無限ループ）のことが多いです。これは C のエラーではなく、このゲームの制限です。",
+   "concepts": [
+    "ループの終わりの条件",
+    "変数の更新"
+   ],
+   "hints": [
+    "while や for の条件は、いつか成り立たなくなる？",
+    "条件に使う変数を、ループの中で変えている？",
+    "変える向きは合っている？ 増やすつもりで減らしていない？"
+   ],
+   "cause": "ループが終わらないか、計算が多すぎます。",
+   "fix": "条件に使う変数を、終わりに近づくように変えます。",
+   "examples": [
+    {
+     "code": "#include <stdio.h>\nint main(void) {\n    int i = 0;\n    while (i < 3) {\n        i--;\n        if (i < -3) {\n            i = 0;\n        }\n    }\n    return 0;\n}\n",
+     "line": null,
+     "timeout": 0.5
+    }
+   ],
+   "practice": [
+    {
+     "id": "p1-update",
+     "code": "#include <stdio.h>\nint main(void) {\n    unsigned i = 1;\n    while (i != 0) {\n        i += 2;\n    }\n    puts(\"end\");\n    return 0;\n}\n",
+     "fix_line": 5,
+     "choices": [
+      "        i--;",
+      "        i += 4;",
+      "        i = 1;",
+      "        i ^= 2;"
+     ],
+     "answer": 0,
+     "expect_output": "end\n",
+     "explanation": "1 から始めて 2 ずつ増やすと、ずっと奇数なので 0 になりません。1 減らせば 0 になります。",
+     "timeout": 0.5
+    }
+   ]
+  },
+  {
+   "name": "OutputLimit",
+   "kind": "limit",
+   "python_error": false,
+   "title": "出力が多すぎる",
+   "meaning": "printf などの出力が、決められた量を超えました。これは C のエラーではなく、このゲームの制限です。",
+   "concepts": [
+    "ループ",
+    "printf"
+   ],
+   "hints": [
+    "printf は、何回繰り返される？",
+    "ループの終わりの条件を見よう。"
+   ],
+   "cause": "出力が多すぎます。終わらないループの中で、表示していることが多いです。",
+   "fix": "ループが終わるように直すか、表示を減らします。",
+   "examples": [
+    {
+     "code": "#include <stdio.h>\nint main(void) {\n    while (1) {\n        puts(\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\");\n    }\n}\n",
+     "line": null
+    }
+   ],
+   "practice": []
+  },
+  {
+   "name": "CompileLimit",
+   "kind": "limit",
+   "python_error": false,
+   "title": "大きすぎるプログラム",
+   "meaning": "コンパイルに使える大きさを超えました。これは C のエラーではなく、このゲームの制限です。",
+   "concepts": [
+    "配列の大きさ",
+    "マクロ"
+   ],
+   "hints": [
+    "とても大きな配列を宣言していない？",
+    "#define を重ねて、大きく膨らませていない？"
+   ],
+   "cause": "大きすぎる配列か、膨らみすぎるマクロがあります。",
+   "fix": "配列を小さくするか、必要な分だけ malloc で確保します。",
+   "examples": [
+    {
+     "code": "static volatile char map[90000000];\nint main(void) {\n    map[5] = 1;\n    return map[5] - 1;\n}\n",
+     "line": null
+    }
+   ],
+   "practice": []
+  },
+  {
+   "name": "ForbiddenFeature",
+   "kind": "limit",
+   "python_error": false,
+   "title": "使えない機能",
+   "meaning": "安全のため、このゲームでは使えない機能が入っています。これは C のエラーではなく、このゲームの制限です。",
+   "concepts": [
+    "安全のための制限"
+   ],
+   "hints": [
+    "__attribute__ や __asm__ を使っていない？",
+    "_ が2つで始まる名前を使っていない？"
+   ],
+   "cause": "プログラムの外とつながる機能か、検査用の部品を使おうとしています。",
+   "fix": "その部分を、普通の C の書き方に直します。",
+   "examples": [
+    {
+     "code": "__attribute__((export_name(\"evil\"))) int evil(void) {\n    return 1;\n}\nint main(void) {\n    return 0;\n}\n",
+     "line": null
+    }
+   ],
+   "practice": []
+  },
+  {
+   "name": "InputLimit",
+   "kind": "limit",
+   "python_error": false,
+   "title": "長すぎる入力",
+   "meaning": "コードか入力が長すぎます。これは C のエラーではなく、このゲームの制限です。",
+   "concepts": [
+    "入力の長さ"
+   ],
+   "hints": [
+    "同じ内容を、何度も貼り付けていない？",
+    "入力の欄の文字を減らしてみよう。"
+   ],
+   "cause": "コードか入力の文字数が、上限を超えています。",
+   "fix": "文字数を減らします。",
+   "examples": [],
+   "practice": []
+  }
+ ]
+}
