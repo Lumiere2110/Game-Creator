@@ -1,0 +1,436 @@
+{
+  "id": "w08-grid-responsive",
+  "title": "CSS Grid・レスポンシブ設計とフォーカス表示",
+  "concepts": [
+    "display: grid",
+    "grid-template-columns と repeat()・fr",
+    "viewport と @media",
+    "レスポンシブ設計",
+    ":hover と :focus-visible",
+    "prefers-reduced-motion"
+  ],
+  "review": {
+    "status": "unreviewed"
+  },
+  "sections": [
+    {
+      "type": "text",
+      "body": "Flexbox は1列（または1行）の並びに強い仕組みです。一方、図鑑のカード一覧のように、縦の列と横の行をまとめてそろえたいときには CSS Grid（グリッド）を使います。\n\n親要素に display: grid; を書き、grid-template-columns で列の幅を決めます。単位の fr（fraction：割合）は、残りの幅を等分して割り当てます。1fr 1fr 1fr と書くと均等な3列になり、repeat(3, 1fr) と短く書くこともできます。カードどうしのすき間は、Flexbox と同じ gap で指定します。"
+    },
+    {
+      "type": "code",
+      "code_lang": "css",
+      "code": ".star-grid {\n  display: grid;\n  grid-template-columns: repeat(3, 1fr);\n  gap: 1rem;\n}\n"
+    },
+    {
+      "type": "text",
+      "body": "ウェブサイトは、広いパソコンの画面でも、狭いスマートフォンの画面でも見られます。画面の幅に合わせて配置を切り替える工夫をレスポンシブ設計といいます。\n\nまず HTML の <head> に viewport（表示領域）の <meta> を書き、端末の画面幅をそのまま使うようブラウザーに伝えます。"
+    },
+    {
+      "type": "code",
+      "code_lang": "html",
+      "code": "<head>\n  <meta charset=\"UTF-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n  <title>星の図鑑</title>\n</head>\n"
+    },
+    {
+      "type": "text",
+      "body": "次に CSS で、画面の幅などの条件によってルールを切り替える @media（メディアクエリ）を使います。@media (max-width: 600px) { ... } の中に書いたルールは、画面の幅が 600px 以下のときだけ効きます。\n\n@media 自体は詳細度を上げないので、同じセレクターで上書きしたいときは、元のルールより後に書きます（先に1列を書き、@media (min-width: 601px) で広い画面向けを上書きする方法もあります）。"
+    },
+    {
+      "type": "code",
+      "code_lang": "css",
+      "code": ".star-grid {\n  display: grid;\n  grid-template-columns: repeat(3, 1fr);\n  gap: 1rem;\n}\n\n@media (max-width: 600px) {\n  .star-grid {\n    grid-template-columns: 1fr;\n  }\n}\n"
+    },
+    {
+      "type": "text",
+      "body": "@media の中にもルールの { と } があるため、外側の @media を閉じる } を忘れやすいので注意しましょう。"
+    },
+    {
+      "type": "code",
+      "code_lang": "css",
+      "code": "@media (max-width: 600px) {\n  .star-grid {\n    grid-template-columns: 1fr;\n}\n",
+      "error": "CssUnclosedBlock",
+      "error_line": 1
+    },
+    {
+      "type": "text",
+      "body": "見やすさには、操作している場所が分かることも大切です。\n・:hover：マウスのポインターが乗っているときの見た目を変えます。\n・:focus-visible：キーボードの Tab キーなどで選んだときに、ブラウザーがフォーカス表示を出すべきだと判断した状態に当たります。\n\nキーボードだけで操作する人にとって、フォーカスの輪郭（outline）は今どこを選んでいるかを示す大切な目印です。代わりの見た目を用意せずに outline: none; や outline: 0; で消してはいけません。outline で太さ・線種・色を指定し、必要なら outline-offset で要素とのすき間を空けて見やすくします。"
+    },
+    {
+      "type": "code",
+      "code_lang": "css",
+      "code": "a:hover {\n  background-color: #dbeafe;\n}\n\na:focus-visible {\n  outline: 3px solid #1d4ed8;\n  outline-offset: 2px;\n}\n"
+    },
+    {
+      "type": "text",
+      "body": "また、背景色などをなめらかに変える transition（変化にかかる時間）のような動きは、人によっては画面酔いや疲れの原因になります。OS で「動きを減らす」設定にしている利用者に向けて、@media (prefers-reduced-motion: reduce) の中で transition: none; と書き、動きを抑えられるようにします。"
+    },
+    {
+      "type": "code",
+      "code_lang": "css",
+      "code": ".star-card {\n  transition: background-color 0.2s;\n}\n\n@media (prefers-reduced-motion: reduce) {\n  .star-card {\n    transition: none;\n  }\n}\n"
+    }
+  ],
+  "task": {
+    "prompt": "星の図鑑のカード一覧を CSS Grid で配置し、狭い画面への切り替え・フォーカス表示・動きを減らす設定への対応を仕上げてください。index.html と style.css を編集します。\n\n1. index.html の <head> に <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"> を追加する\n2. style.css の .star-grid に display: grid; を書き、広い画面では均等な3列（repeat(3, 1fr) または 1fr 1fr 1fr）と、0 より大きい gap（例：gap: 1rem;）を設定する\n3. 画面の幅が狭いとき（例：@media (max-width: 600px)）に、.star-grid が1列（grid-template-columns: 1fr;）になるようにする\n4. a:focus-visible に見える輪郭（outline）を設定する（例：outline: 3px solid #1d4ed8;）。outline: none; や outline: 0; で消さない\n5. @media (prefers-reduced-motion: reduce) の中で、.star-card に transition: none; を書く（元の .star-card の transition は残す）\n\n「ブラウザーで見る」を押したら、ウィンドウの幅を狭くしたり、Tab キーでリンクを移動したりして確かめてみてください。",
+    "files": [
+      "index.html",
+      "style.css"
+    ],
+    "tests": [
+      {
+        "name": "ページの構造と viewport の設定がある",
+        "checks": [
+          {
+            "rule": "doctype"
+          },
+          {
+            "rule": "headings"
+          },
+          {
+            "rule": "landmarks"
+          },
+          {
+            "rule": "anchors"
+          },
+          {
+            "rule": "viewport"
+          },
+          {
+            "select": ".star-grid",
+            "count": 1
+          },
+          {
+            "select": ".star-card",
+            "min": 3
+          }
+        ]
+      },
+      {
+        "name": "広い画面でカード一覧が3列の Grid になっている",
+        "checks": [
+          {
+            "select": ".star-grid",
+            "at": {
+              "width": 1280
+            },
+            "style": {
+              "display": "grid"
+            },
+            "say": ".star-grid に display: grid; を書きます。"
+          },
+          {
+            "select": ".star-grid",
+            "at": {
+              "width": 1280
+            },
+            "style": {
+              "grid-template-columns": [
+                "repeat(3, 1fr)",
+                "1fr 1fr 1fr",
+                "repeat(3, minmax(0, 1fr))"
+              ]
+            },
+            "say": "広い画面の .star-grid を3列の均等な幅（repeat(3, 1fr) や 1fr 1fr 1fr）にします。"
+          },
+          {
+            "select": ".star-grid",
+            "at": {
+              "width": 1280
+            },
+            "style": {
+              "column-gap": true,
+              "row-gap": true
+            },
+            "style_not": {
+              "column-gap": "0",
+              "row-gap": "0"
+            },
+            "say": ".star-grid に 0 より大きい gap を書いてカードのすき間をあけます。"
+          }
+        ]
+      },
+      {
+        "name": "狭い画面でカード一覧が1列に切り替わる",
+        "checks": [
+          {
+            "select": ".star-grid",
+            "at": {
+              "width": 480
+            },
+            "style": {
+              "display": "grid"
+            },
+            "say": "狭い画面でも .star-grid は display: grid; のままにします。"
+          },
+          {
+            "select": ".star-grid",
+            "at": {
+              "width": 480
+            },
+            "style": {
+              "grid-template-columns": [
+                "1fr",
+                "repeat(1, 1fr)",
+                "repeat(1, minmax(0, 1fr))"
+              ]
+            },
+            "say": "@media (max-width: 600px) の中で、.star-grid の grid-template-columns を 1fr にします。"
+          }
+        ]
+      },
+      {
+        "name": "リンクの :focus-visible に見える輪郭がある",
+        "checks": [
+          {
+            "select": "a",
+            "at": {
+              "states": [
+                "focus-visible"
+              ]
+            },
+            "style": {
+              "outline-style": true
+            },
+            "style_not": {
+              "outline-style": [
+                "none",
+                "hidden"
+              ],
+              "outline-width": "0"
+            },
+            "say": "a:focus-visible に見える outline（例：outline: 3px solid #1d4ed8;）を書きます。none や 0 で消しません。"
+          },
+          {
+            "select": "a",
+            "at": {
+              "states": [
+                "focus",
+                "focus-visible"
+              ]
+            },
+            "style_not": {
+              "outline-style": [
+                "none",
+                "hidden"
+              ],
+              "outline-width": "0"
+            },
+            "say": ":focus や :focus-visible で outline を消さないようにします。"
+          }
+        ]
+      },
+      {
+        "name": "動きを減らす設定に対応している",
+        "checks": [
+          {
+            "select": ".star-card",
+            "at": {
+              "reduced_motion": true
+            },
+            "style": {
+              "transition": "none"
+            },
+            "say": "@media (prefers-reduced-motion: reduce) の中で .star-card に transition: none; を書きます。"
+          },
+          {
+            "select": ".star-card",
+            "at": {
+              "reduced_motion": false
+            },
+            "style_not": {
+              "transition": "none"
+            },
+            "say": "動きを減らす設定がオフのときは transition を残し、@media (prefers-reduced-motion: reduce) の中だけで transition: none; にします。"
+          }
+        ]
+      }
+    ],
+    "wrong_solutions": [
+      {
+        "folder": "wrong_no_viewport",
+        "why": "index.html に viewport の meta タグを書き忘れている",
+        "fails": [
+          "ページの構造と viewport の設定がある"
+        ]
+      },
+      {
+        "folder": "wrong_two_columns",
+        "why": "広い画面で2列（repeat(2, 1fr)）になっており、3列になっていない",
+        "fails": [
+          "広い画面でカード一覧が3列の Grid になっている"
+        ]
+      },
+      {
+        "folder": "wrong_no_media",
+        "why": "狭い画面用の @media ルールを書いていない",
+        "fails": [
+          "狭い画面でカード一覧が1列に切り替わる"
+        ]
+      },
+      {
+        "folder": "wrong_media_before_base",
+        "why": "@media を元の .star-grid ルールより前に書いたため、狭い画面でも後ろの3列に上書きされる",
+        "fails": [
+          "狭い画面でカード一覧が1列に切り替わる"
+        ]
+      },
+      {
+        "folder": "wrong_outline_none",
+        "why": "a:focus-visible で outline: none; にして輪郭を消している",
+        "fails": [
+          "リンクの :focus-visible に見える輪郭がある"
+        ]
+      },
+      {
+        "folder": "wrong_no_reduced_motion",
+        "why": "@media (prefers-reduced-motion: reduce) を書き忘れている",
+        "fails": [
+          "動きを減らす設定に対応している"
+        ]
+      }
+    ]
+  },
+  "quiz": [
+    {
+      "id": "media-condition",
+      "type": "choice",
+      "question": "次の CSS で、.star-grid が1列（1fr）になる画面の幅はどれですか。",
+      "code_lang": "css",
+      "files": {
+        "index.html": "<!DOCTYPE html><html lang=\"ja\"><head><meta charset=\"UTF-8\"><link rel=\"stylesheet\" href=\"style.css\"></head><body><div class=\"star-grid\"></div></body></html>"
+      },
+      "code": ".star-grid {\n  display: grid;\n  grid-template-columns: repeat(3, 1fr);\n}\n\n@media (max-width: 600px) {\n  .star-grid {\n    grid-template-columns: 1fr;\n  }\n}\n",
+      "choices": [
+        "画面の幅が 600px 以下のとき",
+        "画面の幅が 600px より広いとき",
+        "画面の幅にかかわらず、つねに 1fr"
+      ],
+      "answer": 0,
+      "choice_checks": [
+        {
+          "checks": [
+            {
+              "select": ".star-grid",
+              "at": {
+                "width": 600
+              },
+              "style": {
+                "grid-template-columns": "1fr"
+              }
+            },
+            {
+              "select": ".star-grid",
+              "at": {
+                "width": 601
+              },
+              "style": {
+                "grid-template-columns": "repeat(3, 1fr)"
+              }
+            }
+          ]
+        },
+        {
+          "checks": [
+            {
+              "select": ".star-grid",
+              "at": {
+                "width": 800
+              },
+              "style": {
+                "grid-template-columns": "1fr"
+              }
+            }
+          ]
+        },
+        {
+          "checks": [
+            {
+              "select": ".star-grid",
+              "at": {
+                "width": 1280
+              },
+              "style": {
+                "grid-template-columns": "1fr"
+              }
+            }
+          ]
+        }
+      ],
+      "explanation": "max-width: 600px は「画面の幅が 600px 以下」のときに当てはまる条件です。601px 以上では上のルールの repeat(3, 1fr) が使われます。"
+    },
+    {
+      "id": "grid-columns-blank",
+      "type": "fill_blank",
+      "question": "均等な幅の列を3つ並べるには、空欄に何を入れますか。",
+      "code_lang": "css",
+      "files": {
+        "index.html": "<!DOCTYPE html><html lang=\"ja\"><head><meta charset=\"UTF-8\"><link rel=\"stylesheet\" href=\"style.css\"></head><body><div class=\"star-grid\"></div></body></html>"
+      },
+      "code": ".star-grid {\n  display: grid;\n  grid-template-columns: ___;\n  gap: 1rem;\n}\n",
+      "choices": [
+        "repeat(3, 1fr)",
+        "repeat(1fr, 3)",
+        "3fr"
+      ],
+      "answer": 0,
+      "check": {
+        "checks": [
+          {
+            "select": ".star-grid",
+            "style": {
+              "display": "grid",
+              "grid-template-columns": "repeat(3, 1fr)"
+            }
+          }
+        ]
+      },
+      "explanation": "repeat(くり返す数, 1列の幅) の順に書きます。repeat(3, 1fr) は 1fr 1fr 1fr と同じで、均等な3列になります。3fr だけでは1列のままです。"
+    },
+    {
+      "id": "media-unclosed-block",
+      "type": "error_cause",
+      "question": "このコードでエラーになる原因はどれですか。",
+      "code_lang": "css",
+      "files": {
+        "index.html": "<!DOCTYPE html><html lang=\"ja\"><head><meta charset=\"UTF-8\"><link rel=\"stylesheet\" href=\"style.css\"></head><body><div class=\"star-grid\"></div></body></html>"
+      },
+      "code": "@media (max-width: 600px) {\n  .star-grid {\n    grid-template-columns: 1fr;\n}\n",
+      "expected_error": "CssUnclosedBlock",
+      "expected_line": 1,
+      "choices": [
+        "@media を閉じる } が1つ足りない",
+        "max-width の後に : は書けない",
+        "@media の中に .star-grid は書けない"
+      ],
+      "answer": 0,
+      "verify_fix": "@media (max-width: 600px) {\n  .star-grid {\n    grid-template-columns: 1fr;\n  }\n}\n",
+      "check": {
+        "checks": [
+          {
+            "select": ".star-grid",
+            "at": {
+              "width": 480
+            },
+            "style": {
+              "grid-template-columns": "1fr"
+            }
+          }
+        ]
+      },
+      "explanation": "@media の中にもルールの { と } があるため、外側の @media を閉じる } も含めて2つ必要です。"
+    },
+    {
+      "id": "focus-visible-reason",
+      "type": "choice",
+      "question": "a:focus-visible { outline: none; } のように、代わりの見た目を用意せずフォーカス表示の輪郭を消してはいけない理由はどれですか。",
+      "code_lang": "css",
+      "choices": [
+        "Tab キーなどキーボードで操作する人が、今どこを選んでいるか分からなくなるため",
+        "マウスでクリックしたときにリンクが開かなくなるため",
+        "outline: none; は CSS の構文エラーになるため"
+      ],
+      "answer": 0,
+      "explanation": "キーボードでページを移動する人にとって、フォーカスの輪郭は現在地を示す大切な目印です。消すのではなく、:focus-visible で見やすい輪郭を整えます。"
+    }
+  ]
+}

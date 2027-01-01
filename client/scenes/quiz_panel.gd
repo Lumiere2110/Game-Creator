@@ -58,6 +58,8 @@ var retry_button: Button
 var finish_button: Button
 
 var _highlighter: SyntaxHighlighter = null
+## 言語の設定（editor.json）。ファイルの種類がある言語では、問題の code_lang に合わせて色を付ける。
+var editor_config: Dictionary = {}
 var _rng: RandomNumberGenerator = null
 var _shuffle_questions: bool = false
 var _force_shuffle_reorder: bool = false
@@ -827,7 +829,8 @@ func _configure_meta_and_code(item: Dictionary, qtype: String) -> void:
 		code_view.text = code_text
 		code_view.draw_tabs = true
 		code_view.draw_spaces = has_tabs
-		code_view.syntax_highlighter = _highlighter
+		code_view.syntax_highlighter = (EditorScreen.build_highlighter(EditorScreen.item_config(editor_config, item))
+			if editor_config.has("file_types") else _highlighter)
 		var line_count: int = code_view.get_line_count()
 		code_view.custom_minimum_size = Vector2(0, mini(44 + 26 * line_count, 260))
 		for i: int in range(line_count):

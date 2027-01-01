@@ -64,6 +64,22 @@ func _run() -> void:
 	await _shot("scout_clear")
 	_main.show_course(scout)
 	await _shot("scout_course")
+
+	var web: Dictionary = {}
+	for one: Dictionary in _main.content.get_languages():
+		if one["id"] == "web":
+			web = one
+	_main.show_genre_select(web)
+	_main.show_course(_main.content.get_genres_for("web")[0])
+	await _shot("web_course")
+	_main.show_lesson("w01-html-basics")
+	screen = _editor()
+	screen.grade_code()
+	await screen.run_finished
+	await _shot("web_lesson")
+	screen.open_quiz()
+	await _shot("web_quiz")
+	_main.show_genre_select(_main.content.get_languages()[0])
 	_main.show_course(genre)
 
 	var store: FreeDevStore = _main._freedev_store()

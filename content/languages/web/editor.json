@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "file_name": "index.html",
+  "timeout": 2,
+  "files": ["index.html", "style.css", "script.js"],
+  "starter_files": {
+    "index.html": "<!DOCTYPE html>\n<html lang=\"ja\">\n<head>\n  <meta charset=\"UTF-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n  <title>わたしのページ</title>\n  <link rel=\"stylesheet\" href=\"style.css\">\n  <script src=\"script.js\" defer></script>\n</head>\n<body>\n  <h1>こんにちは</h1>\n</body>\n</html>\n",
+    "style.css": "h1 {\n  color: teal;\n}\n",
+    "script.js": "console.log(\"ページを読み込みました\");\n"
+  },
+  "file_types": {
+    "html": {
+      "indent_size": 2,
+      "indent_use_spaces": true,
+      "indent_prefixes": [],
+      "word_chars": "A-Za-z0-9_-",
+      "comments": [{"start": "<!--", "end": "-->"}],
+      "strings": [{"start": "\"", "end": "\"", "line_only": false}],
+      "keywords": [
+        "DOCTYPE", "a", "article", "aside", "body", "br", "button", "caption", "dd", "div", "dl", "dt", "em", "fieldset",
+        "figcaption", "figure", "footer", "form", "h1", "h2", "h3", "head", "header", "hr", "html", "img", "input", "label",
+        "legend", "li", "link", "main", "meta", "nav", "ol", "option", "p", "script", "section", "select", "span", "strong",
+        "table", "tbody", "td", "textarea", "th", "thead", "title", "tr", "ul"
+      ],
+      "builtins": [
+        "action", "alt", "aria-expanded", "aria-label", "aria-live", "aria-pressed", "charset", "checked", "class", "content",
+        "defer", "disabled", "for", "height", "hidden", "href", "id", "lang", "name", "placeholder", "rel", "required",
+        "scope", "src", "type", "value", "width"
+      ],
+      "modules": []
+    },
+    "css": {
+      "indent_size": 2,
+      "indent_use_spaces": true,
+      "indent_prefixes": ["{"],
+      "word_chars": "A-Za-z0-9_-",
+      "comments": [{"start": "/*", "end": "*/"}],
+      "strings": [{"start": "\"", "end": "\"", "line_only": true}, {"start": "'", "end": "'", "line_only": true}],
+      "keywords": [
+        "align-items", "background", "background-color", "border", "border-radius", "box-shadow", "box-sizing", "color",
+        "cursor", "display", "flex", "flex-direction", "flex-wrap", "font-family", "font-size", "font-weight", "gap",
+        "grid-template-columns", "height", "justify-content", "line-height", "list-style", "margin", "margin-bottom",
+        "margin-left", "margin-right", "margin-top", "max-width", "min-height", "outline", "outline-offset", "padding",
+        "text-align", "text-decoration", "transition", "width"
+      ],
+      "builtins": [
+        "auto", "block", "bold", "border-box", "center", "column", "flex-end", "flex-start", "grid", "inline-block",
+        "none", "pointer", "repeat", "row", "solid", "space-between", "transparent", "var", "wrap"
+      ],
+      "modules": ["active", "focus", "focus-visible", "hover", "media", "root"]
+    },
+    "js": {
+      "indent_size": 2,
+      "indent_use_spaces": true,
+      "indent_prefixes": ["{", "[", "("],
+      "word_chars": "A-Za-z0-9_$",
+      "comments": ["//", {"start": "/*", "end": "*/"}],
+      "strings": [
+        {"start": "\"", "end": "\"", "line_only": true},
+        {"start": "'", "end": "'", "line_only": true},
+        {"start": "`", "end": "`", "line_only": false}
+      ],
+      "keywords": [
+        "break", "case", "catch", "class", "const", "continue", "default", "do", "else", "extends", "false", "finally",
+        "for", "function", "if", "in", "let", "new", "null", "of", "return", "static", "super", "switch", "this", "throw",
+        "true", "try", "typeof", "undefined", "while"
+      ],
+      "builtins": [
+        "Array", "Boolean", "JSON", "Math", "Number", "Object", "String", "addEventListener", "append", "appendChild",
+        "classList", "className", "closest", "console", "createElement", "dataset", "disabled", "document", "every",
+        "filter", "find", "forEach", "getAttribute", "getElementById", "hidden", "includes", "innerHTML", "join", "length",
+        "log", "map", "preventDefault", "push", "querySelector", "querySelectorAll", "reduce", "remove", "setAttribute",
+        "setTimeout", "slice", "some", "sort", "split", "style", "target", "textContent", "toggle", "trim", "value"
+      ],
+      "modules": ["change", "click", "input", "keydown", "submit"]
+    }
+  }
+}

@@ -1,0 +1,25 @@
+* {
+  box-sizing: border-box;
+}
+
+body {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 1.5rem;
+  line-height: 1.7;
+  color: #1e293b;
+  background-color: #f8fafc;
+}
+
+#star-list {
+  list-style: none;
+  padding: 0;
+}
+
+.star-item {
+  padding: 0.75rem 1rem;
+  margin-bottom: 0.5rem;
+  border: 1px solid #cbd5e1;
+}
+
+/* ここに .featured のルールを書こう */

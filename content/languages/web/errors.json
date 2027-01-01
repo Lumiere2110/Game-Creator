@@ -1,0 +1,1114 @@
+{
+  "version": 1,
+  "language": "web",
+  "errors": [
+    {
+      "name": "HtmlUnclosedTag",
+      "kind": "syntax",
+      "python_error": true,
+      "title": "閉じタグがない",
+      "meaning": "始めたタグに対応する閉じタグ（</...>）が見つかりません。",
+      "concepts": [
+        "開始タグと終了タグ",
+        "入れ子"
+      ],
+      "hints": [
+        "示された行で始まる要素が、どこで終わるはずかを探そう。",
+        "終わりの場所に </要素名> があるか確かめよう。"
+      ],
+      "cause": "開始タグはありますが、対応する終了タグがありません。",
+      "fix": "要素の中身が終わるところに、同じ名前の終了タグを書きます。",
+      "patterns": [],
+      "examples": [
+        {
+          "code_lang": "html",
+          "code": "<main>\n  <h1>図鑑</h1>\n  <p>一覧です。</p>\n",
+          "line": 1
+        },
+        {
+          "code_lang": "html",
+          "code": "<p>これは <strong>大事 です。</p>\n",
+          "line": 1
+        }
+      ],
+      "practice": [
+        {
+          "id": "hut-1",
+          "code_lang": "html",
+          "code": "<section>\n  <h2>好きな本\n  <p>冒険の物語です。</p>\n</section>\n",
+          "fix_line": 2,
+          "choices": [
+            "  <h2>好きな本</h2>",
+            "  <h2>好きな本<h2>",
+            "  好きな本</h2>"
+          ],
+          "answer": 0,
+          "expect_output": "",
+          "explanation": "<h2> の中身は「好きな本」までなので、そのすぐ後に </h2> を書きます。"
+        }
+      ]
+    },
+    {
+      "name": "HtmlMismatchedTag",
+      "kind": "syntax",
+      "python_error": true,
+      "title": "対応する開始タグがない閉じタグ",
+      "meaning": "閉じタグがありますが、それに対応する開いたままの要素がありません。",
+      "concepts": [
+        "開始タグと終了タグ",
+        "中身を持たない要素"
+      ],
+      "hints": [
+        "示された行の閉じタグと、同じ名前の開始タグを前の行から探そう。",
+        "タグの名前のつづりが、開始と終了で同じか比べよう。"
+      ],
+      "cause": "開始タグを書き忘れているか、名前が違うか、同じ要素を2回閉じています。",
+      "fix": "余分な閉じタグを消すか、開始タグと名前をそろえます。",
+      "patterns": [],
+      "examples": [
+        {
+          "code_lang": "html",
+          "code": "<p>1つめ</p></p>\n",
+          "line": 1
+        },
+        {
+          "code_lang": "html",
+          "code": "<img src=\"a.svg\" alt=\"星\"></img>\n",
+          "line": 1
+        }
+      ],
+      "practice": [
+        {
+          "id": "hmt-1",
+          "code_lang": "html",
+          "code": "<h1>図鑑</h1>\n</section>\n<p>一覧です。</p>\n",
+          "fix_line": 2,
+          "choices": [
+            "<hr>",
+            "</main>",
+            "</div>"
+          ],
+          "answer": 0,
+          "expect_output": "",
+          "explanation": "開いていない要素は閉じられません。<hr> は区切りを表す、中身を持たない要素なので、閉じタグは要りません。"
+        }
+      ]
+    },
+    {
+      "name": "HtmlBadNesting",
+      "kind": "syntax",
+      "python_error": true,
+      "title": "要素の入れ方が正しくない",
+      "meaning": "要素の中に、そこへは置けない要素が入っています。",
+      "concepts": [
+        "入れ子",
+        "要素ごとの決まり"
+      ],
+      "hints": [
+        "示された要素の前に、まだ閉じていない要素がないか確かめよう。",
+        "同じ種類の要素の中に、もう1つ入れていないか見よう。"
+      ],
+      "cause": "リンクの中のリンクや、ボタンの中のボタンのように、HTML で許されていない入れ方をしています。",
+      "fix": "外側の要素を先に閉じてから、次の要素を書きます。",
+      "patterns": [],
+      "examples": [
+        {
+          "code_lang": "html",
+          "code": "<a href=\"#a\">1<a href=\"#b\">2</a></a>\n",
+          "line": 1
+        },
+        {
+          "code_lang": "html",
+          "code": "<button type=\"button\">外<button type=\"button\">内</button></button>\n",
+          "line": 1
+        }
+      ],
+      "practice": [
+        {
+          "id": "hbn-1",
+          "code_lang": "html",
+          "code": "<p>\n<a href=\"#top\">上へ <a href=\"#end\">下へ</a></a>\n</p>\n",
+          "fix_line": 2,
+          "choices": [
+            "<a href=\"#top\">上へ</a> <a href=\"#end\">下へ</a>",
+            "<a href=\"#top\">上へ <a href=\"#end\">下へ</a>",
+            "<a href=\"#top\"><b>上へ</b> <a href=\"#end\">下へ</a></a>"
+          ],
+          "answer": 0,
+          "expect_output": "",
+          "explanation": "2つのリンクを並べるには、1つめを </a> で閉じてから2つめを始めます。"
+        }
+      ]
+    },
+    {
+      "name": "HtmlDuplicateId",
+      "kind": "syntax",
+      "python_error": true,
+      "title": "同じ id が2つある",
+      "meaning": "id は、ページの中で1つの要素だけに付ける名前です。",
+      "concepts": [
+        "id 属性",
+        "class 属性"
+      ],
+      "hints": [
+        "メッセージの行と、示された行の id を見比べよう。",
+        "複数の要素に同じ印を付けたいときは、class を使えないか考えよう。"
+      ],
+      "cause": "同じ id を2つ以上の要素に付けています。",
+      "fix": "どちらかの id を別の名前に変えます。同じ種類の印なら class を使います。",
+      "patterns": [],
+      "examples": [
+        {
+          "code_lang": "html",
+          "code": "<h2 id=\"a\">1</h2>\n<h2 id=\"a\">2</h2>\n",
+          "line": 2
+        }
+      ],
+      "practice": [
+        {
+          "id": "hdi-1",
+          "code_lang": "html",
+          "code": "<h2 id=\"fish\">魚</h2>\n<h2 id=\"fish\">鳥</h2>\n",
+          "fix_line": 2,
+          "choices": [
+            "<h2 id=\"bird\">鳥</h2>",
+            "<h2 id='fish'>鳥</h2>",
+            "<h3 id=\"fish\">鳥</h3>"
+          ],
+          "answer": 0,
+          "expect_output": "",
+          "explanation": "引用符の種類や見出しの段を変えても、同じ id のままでは直りません。別の名前にします。"
+        }
+      ]
+    },
+    {
+      "name": "HtmlBadAttribute",
+      "kind": "syntax",
+      "python_error": true,
+      "title": "属性の書き方が正しくない",
+      "meaning": "タグの中の 名前=\"値\" の形が崩れています。",
+      "concepts": [
+        "属性",
+        "引用符"
+      ],
+      "hints": [
+        "示された行で、引用符 \" の数を数えよう。",
+        "値の始まりと終わりの両方に \" があるか確かめよう。"
+      ],
+      "cause": "値を閉じる引用符がないか、属性の間に余分な文字があります。",
+      "fix": "値の両側を \" で囲み、属性と属性の間は空白で区切ります。",
+      "patterns": [],
+      "examples": [
+        {
+          "code_lang": "html",
+          "code": "<p class=\"note>大事</p>\n",
+          "line": 1
+        }
+      ],
+      "practice": [
+        {
+          "id": "hba-1",
+          "code_lang": "html",
+          "code": "<h1>図鑑</h1>\n<a href=\"#list>一覧へ</a>\n",
+          "fix_line": 2,
+          "choices": [
+            "<a href=\"#list\">一覧へ</a>",
+            "<a href=\"#list>\"一覧へ</a>",
+            "<a href=\"#list\"\">一覧へ</a>"
+          ],
+          "answer": 0,
+          "expect_output": "",
+          "explanation": "値の始まりと終わりを \" で囲みます。"
+        }
+      ]
+    },
+    {
+      "name": "HtmlDuplicateAttribute",
+      "kind": "syntax",
+      "python_error": true,
+      "title": "同じ属性が2つある",
+      "meaning": "1つのタグに、同じ名前の属性が2回書かれています。",
+      "concepts": [
+        "属性",
+        "class 属性"
+      ],
+      "hints": [
+        "示された行のタグで、同じ名前の属性を探そう。",
+        "class を2つ付けたいときの書き方を思い出そう。"
+      ],
+      "cause": "同じ属性が2つあると、最初の1つだけが使われます。",
+      "fix": "1つにまとめます。class なら、空白で区切って class=\"a b\" と書きます。",
+      "patterns": [],
+      "examples": [
+        {
+          "code_lang": "html",
+          "code": "<p class=\"a\" class=\"b\">文</p>\n",
+          "line": 1
+        }
+      ],
+      "practice": [
+        {
+          "id": "hda-1",
+          "code_lang": "html",
+          "code": "<ul>\n<li class=\"item\" class=\"new\">星</li>\n</ul>\n",
+          "fix_line": 2,
+          "choices": [
+            "<li class=\"item new\">星</li>",
+            "<li class=\"item\" class=\"item new\">星</li>",
+            "<li class=\"item\"; class=\"new\">星</li>"
+          ],
+          "answer": 0,
+          "expect_output": "",
+          "explanation": "2つのクラスは、1つの class 属性に空白で区切って書きます。"
+        }
+      ]
+    },
+    {
+      "name": "HtmlBadTag",
+      "kind": "syntax",
+      "python_error": true,
+      "title": "タグの書き方が正しくない",
+      "meaning": "< と > で囲むタグの形が崩れています。",
+      "concepts": [
+        "タグ"
+      ],
+      "hints": [
+        "示された行の < に、対応する > があるか確かめよう。",
+        "文字としての < を書きたいときは &lt; と書くことを思い出そう。"
+      ],
+      "cause": "タグの終わりの > がないか、< のすぐ後の文字が正しくありません。",
+      "fix": "タグを > で閉じます。",
+      "patterns": [],
+      "examples": [
+        {
+          "code_lang": "html",
+          "code": "<h1>図鑑</h1>\n<p",
+          "line": 2
+        }
+      ],
+      "practice": [
+        {
+          "id": "hbt-1",
+          "code_lang": "html",
+          "code": "<p>図鑑</p>\n<hr",
+          "fix_line": 2,
+          "choices": [
+            "<hr>",
+            "<hr<",
+            "<hr /"
+          ],
+          "answer": 0,
+          "expect_output": "",
+          "explanation": "タグは > で終わります。"
+        }
+      ]
+    },
+    {
+      "name": "HtmlUnclosedComment",
+      "kind": "syntax",
+      "python_error": true,
+      "title": "コメントが閉じていない",
+      "meaning": "<!-- で始めたコメントに、終わりの --> がありません。",
+      "concepts": [
+        "コメント"
+      ],
+      "hints": [
+        "示された行の <!-- の後に、--> があるか見よう。",
+        "- の数を数えよう。"
+      ],
+      "cause": "--> がないと、その後がすべてコメントになり、表示されません。",
+      "fix": "コメントの終わりに --> を書きます。",
+      "patterns": [],
+      "examples": [
+        {
+          "code_lang": "html",
+          "code": "<!-- 目次\n<h1>図鑑</h1>\n",
+          "line": 1
+        }
+      ],
+      "practice": [
+        {
+          "id": "huc-1",
+          "code_lang": "html",
+          "code": "<!-- ここから一覧 ->\n<h1>図鑑</h1>\n",
+          "fix_line": 1,
+          "choices": [
+            "<!-- ここから一覧 -->",
+            "<!-- ここから一覧 //",
+            "<!-- ここから一覧 >"
+          ],
+          "answer": 0,
+          "expect_output": "",
+          "explanation": "コメントの終わりは、ハイフン2つと > です。"
+        }
+      ]
+    },
+    {
+      "name": "HtmlBadDoctype",
+      "kind": "syntax",
+      "python_error": true,
+      "title": "文書の宣言の場所が違う",
+      "meaning": "<!DOCTYPE html> は、ファイルのいちばん最初に1回だけ書きます。",
+      "concepts": [
+        "文書宣言"
+      ],
+      "hints": [
+        "ファイルの1行目を見よう。",
+        "<!DOCTYPE html> より前に、ほかのタグがないか確かめよう。"
+      ],
+      "cause": "宣言が2回あるか、ほかのタグの後にあります。",
+      "fix": "1行目に1回だけ書き、ほかの場所のものは消します。",
+      "patterns": [],
+      "examples": [
+        {
+          "code_lang": "html",
+          "code": "<!DOCTYPE html>\n<!DOCTYPE html>\n<h1>図鑑</h1>\n",
+          "line": 2
+        }
+      ],
+      "practice": [
+        {
+          "id": "hbd-1",
+          "code_lang": "html",
+          "code": "<!DOCTYPE html>\n<!DOCTYPE html>\n<h1>図鑑</h1>\n",
+          "fix_line": 2,
+          "choices": [
+            "<!-- 図鑑のページ -->",
+            "<!doctype html>",
+            "<!DOCTYPE HTML>"
+          ],
+          "answer": 0,
+          "expect_output": "",
+          "explanation": "大文字と小文字を変えても、2回目の宣言であることは変わりません。"
+        }
+      ]
+    },
+    {
+      "name": "CssUnclosedBlock",
+      "kind": "syntax",
+      "python_error": true,
+      "title": "} がない",
+      "meaning": "{ で始めたルールが、} で閉じられていません。",
+      "concepts": [
+        "ルール",
+        "宣言ブロック"
+      ],
+      "hints": [
+        "示された行の { に対応する } を探そう。",
+        "次のルールが始まる前に } があるか確かめよう。"
+      ],
+      "cause": "} を書き忘れているため、次のルールまで中身だと思われています。",
+      "fix": "ルールの最後の行に } を書きます。",
+      "patterns": [],
+      "examples": [
+        {
+          "code_lang": "css",
+          "code": "h1 {\n  color: teal;\n",
+          "line": 1
+        },
+        {
+          "code_lang": "css",
+          "code": "h1 {\n  color: teal;\np {\n  color: navy;\n}\n",
+          "line": 1
+        }
+      ],
+      "practice": [
+        {
+          "id": "cub-1",
+          "code_lang": "css",
+          "code": "h1 { color: teal;\np { color: navy; }\n",
+          "fix_line": 1,
+          "choices": [
+            "h1 { color: teal; }",
+            "h1 { color: teal; {",
+            "h1 ( color: teal; )"
+          ],
+          "answer": 0,
+          "expect_output": "",
+          "explanation": "ルールは { で始まり } で終わります。"
+        }
+      ]
+    },
+    {
+      "name": "CssExtraBrace",
+      "kind": "syntax",
+      "python_error": true,
+      "title": "} が多い",
+      "meaning": "対応する { のない } があります。",
+      "concepts": [
+        "宣言ブロック"
+      ],
+      "hints": [
+        "{ と } の数を数えよう。",
+        "示された行の } は、どの { を閉じるものか考えよう。"
+      ],
+      "cause": "} を1つ余分に書いているか、{ を消してしまっています。",
+      "fix": "余分な } を消します。",
+      "patterns": [],
+      "examples": [
+        {
+          "code_lang": "css",
+          "code": "h1 { color: teal; }\n}\n",
+          "line": 2
+        }
+      ],
+      "practice": [
+        {
+          "id": "ceb-1",
+          "code_lang": "css",
+          "code": "h1 { color: teal; }}\np { color: navy; }\n",
+          "fix_line": 1,
+          "choices": [
+            "h1 { color: teal; }",
+            "h1 color: teal; }",
+            "h1 { color: teal; } }"
+          ],
+          "answer": 0,
+          "expect_output": "",
+          "explanation": "1つの { に対して } は1つです。"
+        }
+      ]
+    },
+    {
+      "name": "CssMissingBrace",
+      "kind": "syntax",
+      "python_error": true,
+      "title": "{ がない",
+      "meaning": "セレクターの後に { がありません。",
+      "concepts": [
+        "セレクター",
+        "宣言ブロック"
+      ],
+      "hints": [
+        "示された行の、要素やクラスの名前の後を見よう。",
+        "「セレクター { 宣言 }」の形になっているか比べよう。"
+      ],
+      "cause": "セレクターと宣言の間の { を書き忘れています。",
+      "fix": "セレクターのすぐ後に { を書きます。",
+      "patterns": [],
+      "examples": [
+        {
+          "code_lang": "css",
+          "code": "h1 color: teal;\n",
+          "line": 1
+        }
+      ],
+      "practice": [
+        {
+          "id": "cmb-1",
+          "code_lang": "css",
+          "code": "h1 color: teal; }\n",
+          "fix_line": 1,
+          "choices": [
+            "h1 { color: teal; }",
+            "{ h1 color: teal; }",
+            "h1; { color: teal; }"
+          ],
+          "answer": 0,
+          "expect_output": "",
+          "explanation": "セレクター、{、宣言、} の順に書きます。"
+        }
+      ]
+    },
+    {
+      "name": "CssMissingColon",
+      "kind": "syntax",
+      "python_error": true,
+      "title": ": がない",
+      "meaning": "プロパティの名前と値の間に : がありません。",
+      "concepts": [
+        "宣言",
+        "プロパティと値"
+      ],
+      "hints": [
+        "示された行の、プロパティの名前と値の間を見よう。",
+        "= や空白で区切っていないか確かめよう。"
+      ],
+      "cause": ": がないため、どこまでが名前か分かりません。",
+      "fix": "「プロパティ: 値;」の形に直します。",
+      "patterns": [],
+      "examples": [
+        {
+          "code_lang": "css",
+          "code": "h1 {\n  color teal;\n}\n",
+          "line": 2
+        }
+      ],
+      "practice": [
+        {
+          "id": "cmc-1",
+          "code_lang": "css",
+          "code": "h1 {\n  color = teal;\n}\n",
+          "fix_line": 2,
+          "choices": [
+            "  color: teal;",
+            "  color teal;",
+            "  color; teal;"
+          ],
+          "answer": 0,
+          "expect_output": "",
+          "explanation": "CSS では、名前と値を : で区切ります。"
+        }
+      ]
+    },
+    {
+      "name": "CssMissingSemicolon",
+      "kind": "syntax",
+      "python_error": true,
+      "title": "; がない",
+      "meaning": "宣言の終わりに ; がなく、次の宣言とつながっています。",
+      "concepts": [
+        "宣言"
+      ],
+      "hints": [
+        "示された行の最後の文字を見よう。",
+        "次の行の宣言と、; で区切られているか確かめよう。"
+      ],
+      "cause": "; がないと、次の行までが1つの値だと思われます。",
+      "fix": "宣言の終わりに ; を書きます。",
+      "patterns": [],
+      "examples": [
+        {
+          "code_lang": "css",
+          "code": "h1 {\n  color: teal\n  font-size: 2rem;\n}\n",
+          "line": 2
+        }
+      ],
+      "practice": [
+        {
+          "id": "cms-1",
+          "code_lang": "css",
+          "code": "p {\n  margin: 0\n  color: navy;\n}\n",
+          "fix_line": 2,
+          "choices": [
+            "  margin: 0;",
+            "  margin: 0,",
+            "  margin: 0:"
+          ],
+          "answer": 0,
+          "expect_output": "",
+          "explanation": "宣言と宣言の間は ; で区切ります。"
+        }
+      ]
+    },
+    {
+      "name": "CssMissingValue",
+      "kind": "syntax",
+      "python_error": true,
+      "title": "値がない",
+      "meaning": ": の後に値がありません。",
+      "concepts": [
+        "プロパティと値"
+      ],
+      "hints": [
+        "示された行の : の後を見よう。",
+        "そのプロパティにどんな値を書きたいか決めよう。"
+      ],
+      "cause": "プロパティの名前だけがあり、値がありません。",
+      "fix": ": の後に値を書きます。",
+      "patterns": [],
+      "examples": [
+        {
+          "code_lang": "css",
+          "code": "h1 {\n  color: ;\n}\n",
+          "line": 2
+        }
+      ],
+      "practice": [
+        {
+          "id": "cmv-1",
+          "code_lang": "css",
+          "code": "p {\n  margin: ;\n}\n",
+          "fix_line": 2,
+          "choices": [
+            "  margin: 0;",
+            "  margin:;",
+            "  margin:   ;"
+          ],
+          "answer": 0,
+          "expect_output": "",
+          "explanation": "空白を増やしても値にはなりません。余白をなくすなら 0 と書きます。"
+        }
+      ]
+    },
+    {
+      "name": "CssBadProperty",
+      "kind": "syntax",
+      "python_error": true,
+      "title": "プロパティの名前が正しくない",
+      "meaning": "プロパティの名前に、使えない文字が入っています。",
+      "concepts": [
+        "プロパティ"
+      ],
+      "hints": [
+        "示された行の : の前を見よう。",
+        "単語の間は - でつなぐことを思い出そう。"
+      ],
+      "cause": "名前に空白などの使えない文字が入っています。",
+      "fix": "正しい名前に直します（例：font-size）。",
+      "patterns": [],
+      "examples": [
+        {
+          "code_lang": "css",
+          "code": "h1 {\n  font size: 2rem;\n}\n",
+          "line": 2
+        }
+      ],
+      "practice": [
+        {
+          "id": "cbp-1",
+          "code_lang": "css",
+          "code": "p {\n  line height: 1.8;\n}\n",
+          "fix_line": 2,
+          "choices": [
+            "  line-height: 1.8;",
+            "  line  height: 1.8;",
+            "  \"line-height\": 1.8;"
+          ],
+          "answer": 0,
+          "expect_output": "",
+          "explanation": "2つの単語でできたプロパティは - でつなぎます。"
+        }
+      ]
+    },
+    {
+      "name": "CssBadSelector",
+      "kind": "syntax",
+      "python_error": true,
+      "title": "セレクターが正しくない",
+      "meaning": "どの要素に当てるかを書く部分が読めません。",
+      "concepts": [
+        "セレクター"
+      ],
+      "hints": [
+        "示された行の { の前を見よう。",
+        "クラスは .名前、id は #名前、並べるときは , で区切ることを思い出そう。"
+      ],
+      "cause": "記号が余っているか、足りません。",
+      "fix": "クラスなら .名前、id なら #名前 と書き、余分な記号を消します。",
+      "patterns": [],
+      "examples": [
+        {
+          "code_lang": "css",
+          "code": "h1, {\n  color: teal;\n}\n",
+          "line": 1
+        },
+        {
+          "code_lang": "css",
+          "code": ".. note {\n  color: teal;\n}\n",
+          "line": 1
+        }
+      ],
+      "practice": [
+        {
+          "id": "cbs-1",
+          "code_lang": "css",
+          "code": "h1, h2, {\n  color: teal;\n}\n",
+          "fix_line": 1,
+          "choices": [
+            "h1, h2 {",
+            "h1,, h2 {",
+            "h1, h2. {"
+          ],
+          "answer": 0,
+          "expect_output": "",
+          "explanation": "最後のセレクターの後に , は要りません。"
+        }
+      ]
+    },
+    {
+      "name": "CssUnclosedString",
+      "kind": "syntax",
+      "python_error": true,
+      "title": "引用符が閉じていない",
+      "meaning": "文字列を閉じる引用符がありません。",
+      "concepts": [
+        "文字列"
+      ],
+      "hints": [
+        "示された行の引用符の数を数えよう。",
+        "始まりと終わりが同じ種類の引用符か確かめよう。"
+      ],
+      "cause": "始まりの引用符に対応する終わりがありません。",
+      "fix": "同じ種類の引用符で閉じます。",
+      "patterns": [],
+      "examples": [
+        {
+          "code_lang": "css",
+          "code": "p {\n  font-family: \"Yu Gothic;\n}\n",
+          "line": 2
+        }
+      ],
+      "practice": [
+        {
+          "id": "cus-1",
+          "code_lang": "css",
+          "code": "p {\n  font-family: \"Yu Gothic', sans-serif;\n}\n",
+          "fix_line": 2,
+          "choices": [
+            "  font-family: \"Yu Gothic\", sans-serif;",
+            "  font-family: \"Yu Gothic, sans-serif;",
+            "  font-family: Yu Gothic\", sans-serif;"
+          ],
+          "answer": 0,
+          "expect_output": "",
+          "explanation": "\" で始めた文字列は \" で閉じます。"
+        }
+      ]
+    },
+    {
+      "name": "CssUnclosedComment",
+      "kind": "syntax",
+      "python_error": true,
+      "title": "コメントが閉じていない",
+      "meaning": "/* で始めたコメントに、終わりの */ がありません。",
+      "concepts": [
+        "コメント"
+      ],
+      "hints": [
+        "示された行の /* の後に */ があるか見よう。",
+        "* と / の順番を確かめよう。"
+      ],
+      "cause": "*/ がないと、その後がすべてコメントになります。",
+      "fix": "コメントの終わりに */ を書きます。",
+      "patterns": [],
+      "examples": [
+        {
+          "code_lang": "css",
+          "code": "/* 見出し\nh1 { color: teal; }\n",
+          "line": 1
+        }
+      ],
+      "practice": [
+        {
+          "id": "cuc-1",
+          "code_lang": "css",
+          "code": "/* 見出しの色 /*\nh1 { color: teal; }\n",
+          "fix_line": 1,
+          "choices": [
+            "/* 見出しの色 */",
+            "/* 見出しの色 //",
+            "/* 見出しの色 /"
+          ],
+          "answer": 0,
+          "expect_output": "",
+          "explanation": "コメントは /* で始まり */ で終わります。"
+        }
+      ]
+    },
+    {
+      "name": "SyntaxError",
+      "kind": "syntax",
+      "python_error": true,
+      "title": "文の形が正しくない",
+      "meaning": "JavaScript として読めない書き方があり、1行も実行されていません。",
+      "concepts": [
+        "文法",
+        "かっこの対応"
+      ],
+      "hints": [
+        "示された行と、その1つ前の行を見よう。",
+        "( )、{ }、[ ]、引用符が、開いた数だけ閉じているか数えよう。"
+      ],
+      "cause": "かっこや引用符が足りないか、単語の並びが文の形になっていません。",
+      "fix": "かっこや引用符の対応をそろえ、文の形を直します。",
+      "patterns": [],
+      "examples": [
+        {
+          "code_lang": "js",
+          "code": "const a = ;\n",
+          "line": 1
+        },
+        {
+          "code_lang": "js",
+          "code": "if (true {\n  console.log(1);\n}\n",
+          "line": 1
+        }
+      ],
+      "practice": [
+        {
+          "id": "jse-1",
+          "code_lang": "js",
+          "code": "const names = [\"星\", \"月\";\nconsole.log(names.length);\n",
+          "fix_line": 1,
+          "choices": [
+            "const names = [\"星\", \"月\"];",
+            "const names = [\"星\", \"月\");",
+            "const names = \"星\", \"月\"];"
+          ],
+          "answer": 0,
+          "expect_output": "2\n",
+          "explanation": "[ で始めた配列は ] で閉じます。"
+        }
+      ]
+    },
+    {
+      "name": "ReferenceError",
+      "kind": "runtime",
+      "python_error": true,
+      "title": "その名前がない",
+      "meaning": "使おうとした名前の変数や関数が見つかりません。",
+      "concepts": [
+        "変数の宣言",
+        "スコープ"
+      ],
+      "hints": [
+        "示された行の名前のつづりと、大文字・小文字を確かめよう。",
+        "その名前を const や let で作った場所と、使った場所を比べよう。"
+      ],
+      "cause": "名前のつづりが違うか、作る前に使っているか、{ } の外から使っています。",
+      "fix": "つづりをそろえ、使う場所から見えるところで、使うより前に作ります。",
+      "patterns": [
+        {
+          "id": "not-defined",
+          "match": "^'?(?P<name>[\\w$]+)'? is not defined$",
+          "cause": "{name} という名前の変数や関数は、この場所から見えるところにありません。",
+          "fix": "{name} のつづりを確かめ、使うより前に const や let、function で作ります。"
+        }
+      ],
+      "examples": [
+        {
+          "code_lang": "js",
+          "code": "const total = 3;\nconsole.log(totl);\n",
+          "line": 2,
+          "pattern": "not-defined"
+        },
+        {
+          "code_lang": "js",
+          "code": "console.log(a);\nlet a = 1;\n",
+          "line": 1
+        }
+      ],
+      "practice": [
+        {
+          "id": "jre-1",
+          "code_lang": "js",
+          "code": "const count = 5;\nconsole.log(Count);\n",
+          "fix_line": 2,
+          "choices": [
+            "console.log(count);",
+            "console.log(COUNT);",
+            "console.log(counts);"
+          ],
+          "answer": 0,
+          "expect_output": "5\n",
+          "explanation": "JavaScript は大文字と小文字を区別します。"
+        }
+      ]
+    },
+    {
+      "name": "TypeError",
+      "kind": "runtime",
+      "python_error": true,
+      "title": "その値ではできない操作",
+      "meaning": "値の種類に合わない使い方をしました。",
+      "concepts": [
+        "型",
+        "null と undefined",
+        "const"
+      ],
+      "hints": [
+        "示された行で、. や ( ) の前にある値が何かを考えよう。",
+        "console.log で、その値をすぐ前の行に出してみよう。"
+      ],
+      "cause": "undefined や null の中を読もうとしたか、関数ではないものを呼んだか、const の変数に入れ直しています。",
+      "fix": "値が思ったとおりのものか確かめ、要素や変数の名前を直します。",
+      "patterns": [
+        {
+          "id": "not-function",
+          "match": "not a function",
+          "cause": "( ) を付けて呼んだものは、関数ではありません。",
+          "fix": "名前のつづりを確かめます。関数ではない値なら、( ) を付けずに使います。"
+        }
+      ],
+      "examples": [
+        {
+          "code_lang": "js",
+          "code": "let user;\nconsole.log(user.name);\n",
+          "line": 2
+        },
+        {
+          "code_lang": "js",
+          "code": "const n = 5;\nn();\n",
+          "line": 2,
+          "pattern": "not-function"
+        },
+        {
+          "code_lang": "js",
+          "code": "const n = 5;\nn = 6;\n",
+          "line": 2
+        }
+      ],
+      "practice": [
+        {
+          "id": "jte-1",
+          "code_lang": "js",
+          "code": "const count = 1;\ncount = count + 1;\nconsole.log(count);\n",
+          "fix_line": 1,
+          "choices": [
+            "let count = 1;",
+            "const count = 2;",
+            "const count = \"1\";"
+          ],
+          "answer": 0,
+          "expect_output": "2\n",
+          "explanation": "後で入れ直す変数は let で作ります。"
+        }
+      ]
+    },
+    {
+      "name": "RangeError",
+      "kind": "runtime",
+      "python_error": true,
+      "title": "使える範囲を超えた",
+      "meaning": "値が大きすぎるか、関数の呼び出しが深くなりすぎました。",
+      "concepts": [
+        "再帰",
+        "値の範囲"
+      ],
+      "hints": [
+        "示された行の関数が、自分自身を呼んでいないか見よう。",
+        "呼び出しが終わる条件があるか確かめよう。"
+      ],
+      "cause": "自分を呼び続ける関数に終わりがないか、配列の長さなどに使えない数を渡しています。",
+      "fix": "終わる条件を先に書きます。長さや回数には 0 以上の整数を渡します。",
+      "patterns": [],
+      "examples": [
+        {
+          "code_lang": "js",
+          "code": "const list = new Array(-1);\n",
+          "line": 1
+        }
+      ],
+      "practice": [
+        {
+          "id": "jra-1",
+          "code_lang": "js",
+          "code": "const line = \"-\".repeat(-3);\nconsole.log(line);\n",
+          "fix_line": 1,
+          "choices": [
+            "const line = \"-\".repeat(3);",
+            "const line = \"-\".repeat(-1);",
+            "const line = \"-\".repeat(Infinity);"
+          ],
+          "answer": 0,
+          "expect_output": "---\n",
+          "explanation": "くり返す回数は 0 以上の、限りのある数にします。"
+        }
+      ]
+    },
+    {
+      "name": "Timeout",
+      "kind": "limit",
+      "python_error": false,
+      "title": "時間切れ",
+      "meaning": "決められた時間の中で、処理が終わりませんでした。これはこのゲームの制限です。",
+      "concepts": [
+        "ゲームの制限"
+      ],
+      "hints": [
+        "くり返しの条件が、いつか false になるか考えよう。",
+        "くり返しの中で、条件に使う値が変わっているか見よう。"
+      ],
+      "cause": "終わらないくり返しになっているか、計算の量が多すぎます。",
+      "fix": "くり返しの中で値を進め、条件が必ず false になるようにします。",
+      "patterns": [],
+      "examples": [
+        {
+          "code_lang": "js",
+          "code": "while (true) {}\n",
+          "line": null
+        }
+      ],
+      "practice": []
+    },
+    {
+      "name": "MemoryLimit",
+      "kind": "limit",
+      "python_error": false,
+      "title": "メモリの使いすぎ",
+      "meaning": "使えるメモリの上限を超えました。これはこのゲームの制限です。",
+      "concepts": [
+        "ゲームの制限"
+      ],
+      "hints": [
+        "配列や文字列を増やし続けていないか見よう。",
+        "くり返しの回数を確かめよう。"
+      ],
+      "cause": "データを増やし続けています。",
+      "fix": "増やす回数に上限を付けます。",
+      "patterns": [],
+      "examples": [
+        {
+          "code_lang": "js",
+          "code": "const list = [];\nwhile (true) list.push(\"x\".repeat(100000) + list.length);\n",
+          "line": null
+        }
+      ],
+      "practice": []
+    },
+    {
+      "name": "OutputLimit",
+      "kind": "limit",
+      "python_error": false,
+      "title": "出力が多すぎる",
+      "meaning": "console.log の出力が多すぎるため止めました。これはこのゲームの制限です。",
+      "concepts": [
+        "ゲームの制限"
+      ],
+      "hints": [
+        "console.log がくり返しの中にないか見よう。",
+        "くり返しが何回続くか数えよう。"
+      ],
+      "cause": "くり返しの中で大量に出力しています。",
+      "fix": "出力の回数を減らします。",
+      "patterns": [],
+      "examples": [
+        {
+          "code_lang": "js",
+          "code": "for (let i = 0; i < 100000; i++) console.log(\"0123456789\".repeat(10));\n",
+          "line": null
+        }
+      ],
+      "practice": []
+    },
+    {
+      "name": "MissingFunction",
+      "kind": "grading",
+      "python_error": false,
+      "title": "課題の関数が見つからない",
+      "meaning": "採点で呼ぶ関数が見つかりません。採点のためのチェックです。",
+      "concepts": [
+        "関数"
+      ],
+      "hints": [
+        "課題文にある関数の名前と、自分の関数の名前を見比べよう。",
+        "関数が、ほかの { } の中に入っていないか見よう。"
+      ],
+      "cause": "関数の名前が違うか、外から見えない場所で作っています。",
+      "fix": "課題文と同じ名前の関数を、いちばん外側で作ります。",
+      "patterns": [],
+      "examples": [],
+      "practice": []
+    },
+    {
+      "name": "ArgumentChanged",
+      "kind": "grading",
+      "python_error": false,
+      "title": "渡された値を書き換えた",
+      "meaning": "関数に渡された配列やオブジェクトの中身が変わっています。採点のためのチェックです。",
+      "concepts": [
+        "関数"
+      ],
+      "hints": [
+        "push や sort のように、元の配列を変える書き方を探そう。",
+        "新しい配列を作って返せないか考えよう。"
+      ],
+      "cause": "引数の配列やオブジェクトを直接書き換えています。",
+      "fix": "filter や map、[...list] で新しい配列を作り、それを変えて返します。",
+      "patterns": [],
+      "examples": [],
+      "practice": []
+    }
+  ]
+}

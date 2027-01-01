@@ -1,0 +1,287 @@
+{
+  "id": "w11-js-arrays-objects",
+  "title": "配列とオブジェクトでデータを扱う",
+  "concepts": [
+    "配列と添字",
+    "オブジェクトとプロパティ",
+    "for...of のくり返し",
+    "filter と map",
+    "元の配列を壊さない変換"
+  ],
+  "review": {
+    "status": "unreviewed"
+  },
+  "sections": [
+    {
+      "type": "text",
+      "body": "ウェブサイトでは、星の一覧や記事の一覧のように、たくさんのデータをまとめて扱います。JavaScript では、順番に並べる「配列」と、名前を付けてまとめる「オブジェクト」を組み合わせてデータを表します。"
+    },
+    {
+      "type": "text",
+      "body": "配列は [ ] の中に値をカンマ , で区切って書きます。要素の番号（添字）は 0 から始まり、配列[0] で最初の要素を取り出せます。要素の数は 配列.length で分かります。範囲の外の番号を読むと、エラーではなく undefined になります。"
+    },
+    {
+      "type": "code",
+      "code_lang": "js",
+      "code": "const stars = [\"ベガ\", \"デネブ\", \"アルタイル\"];\nconsole.log(stars[0]);\nconsole.log(stars.length);\nconsole.log(stars[5]);\n",
+      "output": "ベガ\n3\nundefined\n"
+    },
+    {
+      "type": "text",
+      "body": "オブジェクトは、値に名前（プロパティ名）を付けて { 名前: 値, ... } の形でまとめます。値は オブジェクト.名前 で取り出します。\n\n存在しないプロパティを読むと undefined になります。しかし、undefined や null のさらに奥のプロパティを読もうとすると、TypeError になります。"
+    },
+    {
+      "type": "code",
+      "code_lang": "js",
+      "code": "const vega = { name: \"ベガ\", season: \"夏\", mag: 0 };\nconsole.log(vega.name);\nconsole.log(vega.season);\nconsole.log(vega.color);\n",
+      "output": "ベガ\n夏\nundefined\n"
+    },
+    {
+      "type": "code",
+      "code_lang": "js",
+      "code": "const stars = [{ name: \"ベガ\" }];\nconst second = stars[1];\nconsole.log(second.name);\n",
+      "error": "TypeError",
+      "error_line": 3
+    },
+    {
+      "type": "text",
+      "body": "配列の中にオブジェクトを入れると、星のデータの一覧を作れます。配列の要素を先頭から1つずつ取り出すには、for (const 要素 of 配列) の形（for...of）が読みやすく便利です。"
+    },
+    {
+      "type": "code",
+      "code_lang": "js",
+      "code": "const stars = [\n  { name: \"ベガ\", season: \"夏\" },\n  { name: \"シリウス\", season: \"冬\" }\n];\nfor (const star of stars) {\n  console.log(`${star.name}（${star.season}）`);\n}\n",
+      "output": "ベガ（夏）\nシリウス（冬）\n"
+    },
+    {
+      "type": "text",
+      "body": "配列から条件に合う要素だけを取り出したり、別の形に変えたりするときは、filter() と map() がよく使われます。\n・filter(関数)：関数が true を返した要素だけを集めた新しい配列を作る\n・map(関数)：各要素を関数の戻り値に置き換えた新しい配列を作る\n\nどちらも元の配列は変えず、新しい配列を返します。filter() の結果に続けて .map() をつなげて書くこともできます。"
+    },
+    {
+      "type": "code",
+      "code_lang": "js",
+      "code": "const stars = [\n  { name: \"ベガ\", season: \"夏\" },\n  { name: \"シリウス\", season: \"冬\" },\n  { name: \"デネブ\", season: \"夏\" }\n];\nconst summer = stars.filter((star) => star.season === \"夏\");\nconst names = summer.map((star) => star.name);\nconsole.log(names);\nconsole.log(stars.length);\n",
+      "output": "['ベガ', 'デネブ']\n3\n"
+    },
+    {
+      "type": "text",
+      "body": "const で作った配列でも、push()（末尾に足す）や splice()（途中を消す）を使うと、配列の中身そのものが書き換わります。関数に引数として渡された配列を直接書き換えてしまうと、呼び出した側のデータまで壊れてしまいます。\n\nfilter() や map()、または新しく作った空の配列 [] に結果を入れて返すことで、元の配列をそのまま保てます。"
+    }
+  ],
+  "task": {
+    "prompt": "星のデータの配列から指定した季節の星だけを取り出し、表示用のタイトル一覧を作る関数 listStarTitles(stars, season) を、script.js に書いてください。関数宣言でもアロー関数でもかまいません。filter() と map() でも、for...of などのくり返しでもかまいません。\n\n引数 stars は、次の形のオブジェクトが入った配列です。\n{ name: \"ベガ\", constellation: \"こと座\", season: \"夏\" }\n\n1. season プロパティが第2引数 season と一致する（===）星だけを選ぶ\n2. 選んだ星を、元の並び順のまま「星の名前（星座名）」の文字列に変えた新しい配列を返す（かっこは全角の（と）。例：\"ベガ（こと座）\"）\n3. 当てはまる星が1つもないときは、空の配列 [] を返す\n4. 引数で渡された配列 stars や、その中のオブジェクトは書き換えない",
+    "files": [
+      "script.js"
+    ],
+    "tests": [
+      {
+        "name": "夏の星だけを取り出して形を整える",
+        "call": "listStarTitles",
+        "args": [
+          [
+            {
+              "name": "ベガ",
+              "constellation": "こと座",
+              "season": "夏"
+            },
+            {
+              "name": "シリウス",
+              "constellation": "おおいぬ座",
+              "season": "冬"
+            },
+            {
+              "name": "デネブ",
+              "constellation": "はくちょう座",
+              "season": "夏"
+            }
+          ],
+          "夏"
+        ],
+        "expect": [
+          "ベガ（こと座）",
+          "デネブ（はくちょう座）"
+        ],
+        "keep_args": true
+      },
+      {
+        "name": "冬の星だけを取り出す",
+        "call": "listStarTitles",
+        "args": [
+          [
+            {
+              "name": "ベガ",
+              "constellation": "こと座",
+              "season": "夏"
+            },
+            {
+              "name": "シリウス",
+              "constellation": "おおいぬ座",
+              "season": "冬"
+            },
+            {
+              "name": "デネブ",
+              "constellation": "はくちょう座",
+              "season": "夏"
+            }
+          ],
+          "冬"
+        ],
+        "expect": [
+          "シリウス（おおいぬ座）"
+        ],
+        "keep_args": true
+      },
+      {
+        "name": "当てはまる星がないときは空配列を返す",
+        "call": "listStarTitles",
+        "args": [
+          [
+            {
+              "name": "ベガ",
+              "constellation": "こと座",
+              "season": "夏"
+            },
+            {
+              "name": "シリウス",
+              "constellation": "おおいぬ座",
+              "season": "冬"
+            }
+          ],
+          "春"
+        ],
+        "expect": [],
+        "keep_args": true
+      },
+      {
+        "name": "空の配列を渡すと空配列を返す",
+        "call": "listStarTitles",
+        "args": [
+          [],
+          "夏"
+        ],
+        "expect": [],
+        "keep_args": true
+      },
+      {
+        "name": "別のデータでも同じ形で動く",
+        "hidden": true,
+        "call": "listStarTitles",
+        "args": [
+          [
+            {
+              "name": "アルタイル",
+              "constellation": "わし座",
+              "season": "夏"
+            },
+            {
+              "name": "ベテルギウス",
+              "constellation": "オリオン座",
+              "season": "冬"
+            },
+            {
+              "name": "リゲル",
+              "constellation": "オリオン座",
+              "season": "冬"
+            }
+          ],
+          "冬"
+        ],
+        "expect": [
+          "ベテルギウス（オリオン座）",
+          "リゲル（オリオン座）"
+        ],
+        "keep_args": true
+      }
+    ],
+    "wrong_solutions": [
+      {
+        "folder": "wrong_no_filter",
+        "why": "季節で絞り込まずにすべての星を変換している",
+        "fails": [
+          "夏の星だけを取り出して形を整える",
+          "冬の星だけを取り出す",
+          "当てはまる星がないときは空配列を返す",
+          "別のデータでも同じ形で動く"
+        ]
+      },
+      {
+        "folder": "wrong_only_name",
+        "why": "星座を付けずに星の名前だけを返している",
+        "fails": [
+          "夏の星だけを取り出して形を整える",
+          "冬の星だけを取り出す",
+          "別のデータでも同じ形で動く"
+        ]
+      },
+      {
+        "folder": "wrong_mutate_args",
+        "why": "引数で渡された配列 stars を splice() で直接書き換えている",
+        "fails": [
+          "夏の星だけを取り出して形を整える",
+          "冬の星だけを取り出す",
+          "当てはまる星がないときは空配列を返す",
+          "別のデータでも同じ形で動く"
+        ]
+      }
+    ]
+  },
+  "quiz": [
+    {
+      "id": "filter-map-output",
+      "type": "predict_output",
+      "question": "このコードを実行すると、何が出力されますか。",
+      "code_lang": "js",
+      "code": "const nums = [1, 4, 2, 5];\nconst result = nums\n  .filter((n) => n >= 3)\n  .map((n) => n * 10);\nfor (const n of result) {\n  console.log(n);\n}\n",
+      "answer": "40\n50\n",
+      "explanation": "filter() で 3 以上の [4, 5] を取り出し、map() でそれぞれ 10 倍した [40, 50] を作ります。for...of で 40 と 50 が順に出力されます。"
+    },
+    {
+      "id": "missing-property",
+      "type": "choice",
+      "question": "このコードを実行すると、何が出力されますか。",
+      "code_lang": "js",
+      "code": "const star = { name: \"ベガ\", season: \"夏\" };\nconsole.log(star.color);\n",
+      "choices": [
+        "undefined",
+        "null",
+        "エラーになる"
+      ],
+      "answer": 0,
+      "verify_code": "const star = { name: \"ベガ\", season: \"夏\" };\nconsole.log(star.color);\n",
+      "explanation": "オブジェクトに存在しないプロパティを読んでもエラーにはならず、undefined が返ります。"
+    },
+    {
+      "id": "undefined-property-error",
+      "type": "error_cause",
+      "question": "このコードでエラーになる原因はどれですか。",
+      "code_lang": "js",
+      "code": "const stars = [{ name: \"ベガ\" }, { name: \"シリウス\" }];\nconst third = stars[2];\nconsole.log(third.name);\n",
+      "expected_error": "TypeError",
+      "expected_line": 3,
+      "choices": [
+        "stars[2] が undefined なので、undefined.name を読もうとしている",
+        "配列の中にオブジェクトは入れられない",
+        "オブジェクトのプロパティ名に name は使えない"
+      ],
+      "answer": 0,
+      "verify_fix": "const stars = [{ name: \"ベガ\" }, { name: \"シリウス\" }];\nconst second = stars[1];\nconsole.log(second.name);\n",
+      "expect_output": "シリウス\n",
+      "explanation": "添字は 0 から始まるため、2個しかない配列の stars[2] は undefined です。undefined のプロパティを読むと TypeError になります。"
+    },
+    {
+      "id": "filter-or-map-blank",
+      "type": "fill_blank",
+      "question": "夏（season が \"夏\"）の星だけの配列を作り、個数 2 を出力するには、空欄に何を入れますか。",
+      "code_lang": "js",
+      "code": "const stars = [\n  { name: \"ベガ\", season: \"夏\" },\n  { name: \"シリウス\", season: \"冬\" },\n  { name: \"デネブ\", season: \"夏\" }\n];\nconst summer = stars.___((star) => star.season === \"夏\");\nconsole.log(summer.length);\n",
+      "choices": [
+        "filter",
+        "map",
+        "push"
+      ],
+      "answer": 0,
+      "expect_output": "2\n",
+      "explanation": "条件に合う要素だけを集めるのは filter() です。map() だと [true, false, true] の長さ 3 になり、push() は末尾に足して新しい長さ（数値）を返します。"
+    }
+  ]
+}

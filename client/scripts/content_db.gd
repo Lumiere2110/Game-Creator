@@ -105,6 +105,15 @@ func get_lesson(language_id: String, genre_id: String, lesson_id: String) -> Dic
 	lesson["starter_code"] = ""
 	if ProjectStore.is_safe_name(starter) and FileAccess.file_exists(dir.path_join(starter)):
 		lesson["starter_code"] = FileAccess.get_file_as_string(dir.path_join(starter))
+	# 複数ファイルのレッスン（ウェブ）：task.files に並べた名前を starter/ から読む
+	var starter_files: Dictionary = {}
+	var file_names: Array = task.get("files", [])
+	for name_var: Variant in file_names:
+		var path: String = dir.path_join("starter").path_join(str(name_var))
+		if ProjectStore.is_safe_name(str(name_var)) and FileAccess.file_exists(path):
+			starter_files[str(name_var)] = FileAccess.get_file_as_string(path)
+	if not starter_files.is_empty():
+		lesson["starter_files"] = starter_files
 	return lesson
 
 

@@ -163,7 +163,7 @@ static func _evaluate_predict_output(item: Dictionary, user_answer: Variant) -> 
 		return {
 			"correct": false,
 			"warning_kind": "",
-			"message": "print() は文字列を囲む引用符を出力しません。",
+			"message": "出力には、文字列を囲む引用符は含まれません。",
 		}
 	if norm_user.to_lower() == norm_expected.to_lower():
 		return {

@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>星の図鑑</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="script.js" defer></script>
+</head>
+<body>
+  <header>
+    <h1>星の図鑑</h1>
+    <button id="theme-btn" type="button" aria-pressed="false">暗い配色</button>
+  </header>
+  <main>
+    <section>
+      <h2>星の一覧</h2>
+      <button class="filter-btn" type="button" data-season="すべて" aria-pressed="true">すべて</button>
+      <button class="filter-btn" type="button" data-season="夏" aria-pressed="false">夏</button>
+      <button class="filter-btn" type="button" data-season="冬" aria-pressed="false">冬</button>
+      <p id="star-count" aria-live="polite"></p>
+      <ul id="star-list"></ul>
+    </section>
+  </main>
+  <footer>
+    <p>星の図鑑</p>
+  </footer>
+</body>
+</html>

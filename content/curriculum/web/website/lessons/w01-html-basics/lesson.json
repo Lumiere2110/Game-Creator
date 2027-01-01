@@ -1,0 +1,225 @@
+{
+  "id": "w01-html-basics",
+  "title": "ページの骨組みと見出し",
+  "concepts": [
+    "要素とタグ",
+    "属性",
+    "入れ子",
+    "文書宣言",
+    "見出しの段",
+    "段落"
+  ],
+  "review": {
+    "status": "unreviewed"
+  },
+  "sections": [
+    {
+      "type": "text",
+      "body": "ウェブページは、HTML（エイチティーエムエル）という言葉で書きます。HTML は「ここは見出し」「ここは段落」のように、文章のそれぞれの部分が何であるかを、印を付けて表します。印のことをタグといいます。\n\nこのレッスンでは、星の図鑑のページを1から作ります。"
+    },
+    {
+      "type": "code",
+      "code_lang": "html",
+      "code": "<p>ベガは明るい星です。</p>\n"
+    },
+    {
+      "type": "text",
+      "body": "<p> が開始タグ、</p> が終了タグです。終了タグには / が付きます。開始タグから終了タグまでの全体を要素といいます。p は段落（paragraph）を表す要素です。\n\n終了タグを書き忘れると、どこまでがその要素なのかが分からなくなります。このゲームでは、閉じ忘れをエラーとして知らせます。実際のブラウザーは、エラーを出さずに自分で補って表示するので、間違いに気付きにくいのです。"
+    },
+    {
+      "type": "code",
+      "code_lang": "html",
+      "code": "<h1>星の図鑑\n<p>ベガは明るい星です。</p>\n",
+      "error": "HtmlUnclosedTag",
+      "error_line": 1
+    },
+    {
+      "type": "text",
+      "body": "要素の中に、別の要素を入れられます。これを入れ子といいます。中の要素を先に閉じ、外の要素を後で閉じます。\n\n開始タグの中には、名前=\"値\" の形で、追加の情報を書けます。これを属性といいます。また、<meta> のように中身を持たない要素には、終了タグを書きません。\n\nページ全体は、次の形にします。"
+    },
+    {
+      "type": "code",
+      "code_lang": "html",
+      "code": "<!DOCTYPE html>\n<html lang=\"ja\">\n<head>\n  <meta charset=\"UTF-8\">\n  <title>ページの題名</title>\n</head>\n<body>\n  <h1>いちばん大きな見出し</h1>\n  <p>本文です。</p>\n</body>\n</html>\n"
+    },
+    {
+      "type": "text",
+      "body": "1行ずつ見ていきます。\n・<!DOCTYPE html>：今の標準に沿った HTML だと伝える宣言です。1行目に書きます。\n・<html lang=\"ja\">：ページ全体です。lang=\"ja\" で、日本語のページだと伝えます。画面を読み上げるソフトは、これを見て読み方を選びます。\n・<head>：ページについての情報です。本文としては表示されません。\n・<meta charset=\"UTF-8\">：文字の表し方を伝えます。ないと、文字化けすることがあります。\n・<title>：ブラウザーのタブに出る題名です。\n・<body>：画面に表示する本文です。"
+    },
+    {
+      "type": "text",
+      "body": "見出しには <h1> から <h6> まであり、数字は大きさではなく、段（だん）の深さを表します。h1 はページ全体の見出し、h2 はその中の大きな区切り、h3 は h2 の中の区切りです。\n\n見出しをたどってページを読む人もいるので、h1 の次に h3 を書くような段の飛ばし方は避けます。文字を小さくしたいだけなら、後で学ぶ CSS を使います。このコースでは、h1 は1ページに1つだけ書きます。"
+    }
+  ],
+  "task": {
+    "prompt": "星の図鑑のページを、index.html に書いてください。文章は自由に決めてかまいません。\n\n1. 1行目に <!DOCTYPE html> を書く\n2. <html> に lang=\"ja\" を付ける\n3. <head> の中に <meta charset=\"UTF-8\"> と、空でない <title> を書く\n4. <body> の中に、<h1> を1つ書く\n5. <h2> を2つ以上書く。見出しの段は飛ばさない\n6. <p> の段落を2つ以上書く。中身は空にしない\n\n「採点」の前に「実行」を押すと、書き方の誤りを調べられます。「ブラウザーで見る」を押すと、実際の見た目を確かめられます。",
+    "files": [
+      "index.html"
+    ],
+    "tests": [
+      {
+        "name": "文書宣言がある",
+        "checks": [
+          {
+            "rule": "doctype"
+          }
+        ]
+      },
+      {
+        "name": "日本語のページだと伝えている",
+        "checks": [
+          {
+            "select": "html",
+            "attr": {
+              "lang": "ja"
+            },
+            "say": "<html> に lang=\"ja\" を付けます。"
+          }
+        ]
+      },
+      {
+        "name": "文字の表し方と題名がある",
+        "checks": [
+          {
+            "rule": "charset"
+          },
+          {
+            "rule": "title"
+          }
+        ]
+      },
+      {
+        "name": "見出しの段が正しい",
+        "checks": [
+          {
+            "rule": "headings"
+          }
+        ]
+      },
+      {
+        "name": "h2 の見出しが2つ以上ある",
+        "checks": [
+          {
+            "select": "body h2",
+            "min": 2,
+            "has_text": true
+          }
+        ]
+      },
+      {
+        "name": "段落が2つ以上ある",
+        "checks": [
+          {
+            "select": "body p",
+            "min": 2,
+            "has_text": true
+          }
+        ]
+      }
+    ],
+    "wrong_solutions": [
+      {
+        "folder": "wrong_no_lang",
+        "why": "lang 属性を書き忘れている",
+        "fails": [
+          "日本語のページだと伝えている"
+        ]
+      },
+      {
+        "folder": "wrong_heading_skip",
+        "why": "文字を小さくするつもりで h3 を使い、段を飛ばしている",
+        "fails": [
+          "見出しの段が正しい",
+          "h2 の見出しが2つ以上ある"
+        ]
+      },
+      {
+        "folder": "wrong_two_h1",
+        "why": "すべての見出しに h1 を使っている",
+        "fails": [
+          "見出しの段が正しい",
+          "h2 の見出しが2つ以上ある"
+        ]
+      }
+    ]
+  },
+  "quiz": [
+    {
+      "id": "close-tag",
+      "type": "fill_blank",
+      "question": "エラーが出ないようにするには、空欄に何を入れますか。",
+      "code_lang": "html",
+      "code": "<h1>星の図鑑___\n<p>夏の星を紹介します。</p>\n",
+      "choices": [
+        "</h1>",
+        "<h1>",
+        "</h2>"
+      ],
+      "answer": 0,
+      "check": {
+        "checks": [
+          {
+            "select": "h1",
+            "text": "星の図鑑"
+          },
+          {
+            "select": "p",
+            "count": 1
+          }
+        ]
+      },
+      "explanation": "<h1> で始めた要素は、同じ名前の </h1> で閉じます。"
+    },
+    {
+      "id": "heading-level",
+      "type": "choice",
+      "question": "<h1>星の図鑑</h1> のすぐ下に、大きな区切り「夏の星」の見出しを書きます。文字は小さめに見せたいとき、正しい選び方はどれですか。",
+      "code_lang": "html",
+      "choices": [
+        "文字が小さく見えるように <h4> を使う",
+        "段の順番どおり <h2> を使い、大きさは CSS で変える",
+        "見出しではなく <p> を使う"
+      ],
+      "answer": 1,
+      "explanation": "見出しの数字は大きさではなく段の深さです。h1 のすぐ下の区切りは h2 にして、見た目は CSS で変えます。"
+    },
+    {
+      "id": "nesting-error",
+      "type": "error_cause",
+      "question": "このコードでエラーになる原因はどれですか。",
+      "code_lang": "html",
+      "code": "<body>\n  <h1>星の図鑑</h1>\n  <p>ベガは <strong>明るい星 です。</p>\n</body>\n",
+      "expected_error": "HtmlUnclosedTag",
+      "expected_line": 3,
+      "choices": [
+        "<strong> を閉じる </strong> がない",
+        "<h1> と <p> の順番が逆になっている",
+        "<p> の中に別の要素は入れられない"
+      ],
+      "answer": 0,
+      "verify_fix": "<body>\n  <h1>星の図鑑</h1>\n  <p>ベガは <strong>明るい星</strong> です。</p>\n</body>\n",
+      "check": {
+        "checks": [
+          {
+            "select": "p strong",
+            "text": "明るい星"
+          }
+        ]
+      },
+      "explanation": "<strong> は大切な部分を表す要素です。<p> を閉じる前に、中の <strong> を閉じます。"
+    },
+    {
+      "id": "lang-purpose",
+      "type": "choice",
+      "question": "<html lang=\"ja\"> の lang=\"ja\" は、何のために書きますか。",
+      "code_lang": "html",
+      "choices": [
+        "文章を自動で日本語に訳すため",
+        "文字の色を日本語用に変えるため",
+        "日本語のページだと伝え、読み上げなどが正しく働くようにするため"
+      ],
+      "answer": 2,
+      "explanation": "lang は、そのページの言葉を伝える属性です。読み上げソフトの発音や、翻訳機能の判断などに使われます。文章が訳されるわけではありません。"
+    }
+  ]
+}

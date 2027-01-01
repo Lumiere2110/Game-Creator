@@ -1,0 +1,286 @@
+{
+  "id": "w03-semantic-landmarks",
+  "title": "意味に合ったランドマーク要素でページを分ける",
+  "concepts": [
+    "セマンティック HTML",
+    "ランドマーク要素",
+    "header・nav・main・footer",
+    "section と article",
+    "div と span の使い分け",
+    "aria-label"
+  ],
+  "review": {
+    "status": "unreviewed"
+  },
+  "sections": [
+    {
+      "type": "text",
+      "body": "これまでのページは、<body> の中に見出しや段落をそのまま並べていました。ページが長くなると、「どこが先頭の案内で、どこが本文の中心で、どこが末尾か」という区切りが分かりにくくなります。\n\nHTML には、場所ごとの意味や役割を表す要素が用意されています。意味に合った要素を選ぶ書き方を、セマンティック HTML といいます。画面の見た目はほとんど同じでも、画面を読み上げるソフトはこれらの要素を目印（ランドマーク）として認識し、「目次へ飛ぶ」「本文へ飛ぶ」といった移動ができるようになります。"
+    },
+    {
+      "type": "text",
+      "body": "ページの大きな骨組みには、次のランドマーク要素を使います。\n・<header>：ページ先頭の導入部（ページ全体の見出しや短い説明など）\n・<nav>：主なリンクのまとまり（目次やメニューなど）\n・<main>：そのページの中心になる本文。1ページに1つだけ書きます\n・<footer>：ページ末尾の情報（サイト名や作成メモなど）\n\nページ全体のランドマークにする <header> と <footer> は、<main> の外に置きます。<nav> には aria-label=\"目次\" のように aria-label 属性を付けると、「何のリンク集か」を読み上げソフトに伝えられます（ページ内に <nav> が2つ以上あるときの区別にも役立ちます）。"
+    },
+    {
+      "type": "code",
+      "code_lang": "html",
+      "code": "<!DOCTYPE html>\n<html lang=\"ja\">\n<head>\n  <meta charset=\"UTF-8\">\n  <title>星の図鑑</title>\n</head>\n<body>\n  <header>\n    <h1>星の図鑑</h1>\n    <p>夜空で見つけやすい星を紹介します。</p>\n  </header>\n  <nav aria-label=\"目次\">\n    <ul>\n      <li><a href=\"#summer\">夏の星</a></li>\n      <li><a href=\"#winter\">冬の星</a></li>\n    </ul>\n  </nav>\n  <main>\n    <section id=\"summer\">\n      <h2>夏の星</h2>\n      <p>ベガは、こと座の明るい星です。</p>\n    </section>\n    <section id=\"winter\">\n      <h2>冬の星</h2>\n      <p>シリウスは、おおいぬ座の明るい星です。</p>\n    </section>\n  </main>\n  <footer>\n    <p>星の図鑑</p>\n  </footer>\n</body>\n</html>\n"
+    },
+    {
+      "type": "text",
+      "body": "<main> の中のまとまりを表す要素には、<section> と <article> があります。\n・<section>：テーマごとの区切り（「夏の星」「冬の星」など）。原則として中に見出し（<h2> など）を置きます。\n・<article>：それ単体で1つの記事として成り立つまとまり（1つの星の詳細記事や、ニュース記事の1件など）。\n\n一方、<div> と <span> は特別な意味を持たない汎用（はんよう）の要素です。<div> はいくつかの要素をまとめる箱、<span> は文章の一部を囲む印として使います。見出しや本文の区切りに何でも <div> を使ってしまうと、ページの構造が読み上げソフトなどに伝わりません。まずは意味に合う要素を選び、当てはまるものがないときだけ <div> や <span> を使います。"
+    },
+    {
+      "type": "code",
+      "code_lang": "html",
+      "code": "<main>\n  <section>\n    <h2>夏の星</h2>\n    <article>\n      <h3>ベガ</h3>\n      <p>こと座の <span>1等星</span> です。</p>\n    </article>\n  </section>\n</main>\n"
+    },
+    {
+      "type": "text",
+      "body": "<div> を <section> や <main> に書き換えるときは、開始タグと終了タグの両方をそろえます。片方だけ書き換えると、閉じ忘れなどのエラーになります。"
+    },
+    {
+      "type": "code",
+      "code_lang": "html",
+      "code": "<main>\n  <section>\n    <h2>夏の星</h2>\n    <p>ベガは明るい星です。</p>\n  </div>\n</main>\n",
+      "error": "HtmlUnclosedTag",
+      "error_line": 2
+    }
+  ],
+  "task": {
+    "prompt": "index.html は <div> だけで区切られています。それぞれの <div> を、意味に合った要素に書き換えてください。\n\n1. 先頭のタイトル部分を <header> にする（中に <h1> を入れる）\n2. 目次リンクのまとまりを <nav> にし、役割を伝える空でない aria-label 属性を付ける（例：aria-label=\"目次\"）\n3. 中心となる本文全体を <main> にする（<main> は1ページに1つだけ。<header> と <footer> は <main> の外に置く）\n4. <main> の中の「夏の星」「冬の星」のまとまりを、それぞれ <section> にし、中に見出し（<h2>）を置く\n5. ページ末尾のまとまりを <footer> にする（中身は空にしない）\n6. 元のページの基本構造（<!DOCTYPE html>、lang=\"ja\"、charset、title、見出しの段、ページ内リンクの移動先 id）は保つ",
+    "files": [
+      "index.html"
+    ],
+    "tests": [
+      {
+        "name": "ページの基本構造と見出し・リンクが正しい",
+        "checks": [
+          {
+            "rule": "doctype"
+          },
+          {
+            "select": "html",
+            "attr": {
+              "lang": "ja"
+            },
+            "say": "<html> に lang=\"ja\" を付けます。"
+          },
+          {
+            "rule": "charset"
+          },
+          {
+            "rule": "title"
+          },
+          {
+            "rule": "headings"
+          },
+          {
+            "rule": "anchors"
+          }
+        ]
+      },
+      {
+        "name": "header・main・footer が正しく置かれている",
+        "checks": [
+          {
+            "rule": "landmarks"
+          },
+          {
+            "select": "header h1",
+            "min": 1,
+            "has_text": true,
+            "say": "<header> の中に <h1> を入れます。"
+          },
+          {
+            "select": "footer",
+            "min": 1,
+            "has_text": true,
+            "say": "<footer> の中身が空にならないように書きます。"
+          },
+          {
+            "select": "main > header",
+            "count": 0,
+            "say": "ページ全体の <header> は <main> の外に置きます。"
+          },
+          {
+            "select": "main > footer",
+            "count": 0,
+            "say": "ページ全体の <footer> は <main> の外に置きます。"
+          }
+        ]
+      },
+      {
+        "name": "目次が aria-label 付きの nav になっている",
+        "checks": [
+          {
+            "select": "nav",
+            "min": 1,
+            "say": "目次のまとまりを <nav> で囲みます。"
+          },
+          {
+            "select": "nav[aria-label]:not([aria-label=\"\"])",
+            "min": 1,
+            "say": "<nav> に、空でない aria-label 属性を付けます（例：aria-label=\"目次\"）。"
+          },
+          {
+            "select": "nav a[href^=\"#\"]:not([href=\"#\"])",
+            "min": 2,
+            "has_text": true,
+            "say": "<nav> の中に、目次のページ内リンクを2つ以上入れます。"
+          }
+        ]
+      },
+      {
+        "name": "main の中に section が2つ以上ある",
+        "checks": [
+          {
+            "select": "main section",
+            "min": 2,
+            "say": "<main> の中のまとまりを <section> に書き換えます（2つ以上）。"
+          }
+        ]
+      },
+      {
+        "name": "各 section の中に見出し（h2）がある",
+        "checks": [
+          {
+            "select": "main section h2",
+            "min": 2,
+            "has_text": true,
+            "say": "<section> の中に、空でない <h2> 見出しを置きます。"
+          }
+        ]
+      }
+    ],
+    "wrong_solutions": [
+      {
+        "folder": "wrong_two_main",
+        "why": "セクションごとに <main> を2つ書いている",
+        "fails": [
+          "header・main・footer が正しく置かれている"
+        ]
+      },
+      {
+        "folder": "wrong_no_nav_label",
+        "why": "<nav> に aria-label 属性を書き忘れている",
+        "fails": [
+          "目次が aria-label 付きの nav になっている"
+        ]
+      },
+      {
+        "folder": "wrong_div_sections",
+        "why": "<main> の中が <div> のままで <section> になっていない",
+        "fails": [
+          "main の中に section が2つ以上ある",
+          "各 section の中に見出し（h2）がある"
+        ]
+      },
+      {
+        "folder": "wrong_header_in_main",
+        "why": "ページ全体の <header> を <main> の中に入れてしまっている",
+        "fails": [
+          "header・main・footer が正しく置かれている"
+        ]
+      }
+    ]
+  },
+  "quiz": [
+    {
+      "id": "why-landmarks",
+      "type": "choice",
+      "question": "見た目が同じでも、<div> ではなく <main> や <nav> を使う一番の理由はどれですか。",
+      "code_lang": "html",
+      "choices": [
+        "<div> を使うとブラウザーでエラーが出て表示されないから",
+        "要素の役割が伝わり、画面を読み上げるソフトがランドマークとして移動できるから",
+        "<main> や <nav> を使うと文字が自動で大きく太くなるから"
+      ],
+      "answer": 1,
+      "explanation": "<main> や <nav> は、ページのどこが本文や案内なのかという意味を伝えます。読み上げソフトはこれをランドマークとして扱い、利用者が目的の場所へすぐ移動できます。"
+    },
+    {
+      "id": "landmark-fill",
+      "type": "fill_blank",
+      "question": "ページの中心となる本文を囲む書き方として正しいものを、空欄に入れてください。",
+      "code_lang": "html",
+      "code": "<header><h1>星の図鑑</h1></header>\n___\n<footer><p>星の図鑑</p></footer>\n",
+      "choices": [
+        "<main><section><h2>夏の星</h2><p>ベガは明るい星です。</p></section></main>",
+        "<div><section><h2>夏の星</h2><p>ベガは明るい星です。</p></section></div>",
+        "<main><section><h2>夏の星</h2></section></main><main><section><h2>冬の星</h2></section></main>"
+      ],
+      "answer": 0,
+      "check": {
+        "checks": [
+          {
+            "rule": "landmarks"
+          },
+          {
+            "select": "main section h2",
+            "min": 1,
+            "has_text": true
+          }
+        ]
+      },
+      "explanation": "ページの中心となる本文は <main> で囲みます。<div> にはランドマークの意味がなく、<main> を1ページに2つ以上書くこともできません。"
+    },
+    {
+      "id": "mismatched-section",
+      "type": "error_cause",
+      "question": "<div> を <section> に書き換えたところ、2行目でエラーになりました。原因はどれですか。",
+      "code_lang": "html",
+      "code": "<main>\n  <section>\n    <h2>夏の星</h2>\n    <p>ベガは明るい星です。</p>\n  </div>\n</main>\n",
+      "expected_error": "HtmlUnclosedTag",
+      "expected_line": 2,
+      "choices": [
+        "<section> の閉じタグが </div> のままで、</section> がない",
+        "<main> の中に <section> は入れられない",
+        "<section> の中に <h2> と <p> の両方は入れられない"
+      ],
+      "answer": 0,
+      "verify_fix": "<main>\n  <section>\n    <h2>夏の星</h2>\n    <p>ベガは明るい星です。</p>\n  </section>\n</main>\n",
+      "check": {
+        "checks": [
+          {
+            "select": "main section h2",
+            "text": "夏の星"
+          },
+          {
+            "select": "main section p",
+            "text": "ベガは明るい星です。"
+          }
+        ]
+      },
+      "explanation": "開始タグを <section> に変えたら、対応する終了タグも </section> に変えます。</div> のままだと、<section> が閉じられないままになります。"
+    },
+    {
+      "id": "landmark-check",
+      "type": "choice",
+      "question": "次の HTML をランドマーク要素で整えている途中です。まだ <div> のまま残っていて、ランドマーク要素になっていないのはどれですか。",
+      "code_lang": "html",
+      "code": "<header>\n  <h1>星の図鑑</h1>\n</header>\n<nav aria-label=\"目次\">\n  <ul>\n    <li><a href=\"#summer\">夏の星</a></li>\n  </ul>\n</nav>\n<main>\n  <section id=\"summer\">\n    <h2>夏の星</h2>\n    <p>ベガは明るい星です。</p>\n  </section>\n</main>\n<div>\n  <p>星の図鑑 — 観察メモ</p>\n</div>\n",
+      "choices": [
+        "ページ先頭の <header>",
+        "目次の <nav>",
+        "ページ末尾の <footer>"
+      ],
+      "answer": 2,
+      "choice_checks": [
+        {
+          "select": "header",
+          "count": 0
+        },
+        {
+          "select": "nav",
+          "count": 0
+        },
+        {
+          "select": "footer",
+          "count": 0
+        }
+      ],
+      "explanation": "先頭は <header>、目次は <nav>、本文は <main> になっていますが、ページ末尾のメモだけが <div> のままです。<footer> に書き換えます。"
+    }
+  ]
+}

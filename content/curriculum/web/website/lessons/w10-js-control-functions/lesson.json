@@ -1,0 +1,247 @@
+{
+  "id": "w10-js-control-functions",
+  "title": "条件分岐・くり返し・関数",
+  "concepts": [
+    "条件分岐（if / else if / else）",
+    "論理演算子（&& / || / !）",
+    "for のくり返し",
+    "関数宣言とアロー関数",
+    "戻り値とブロックスコープ"
+  ],
+  "review": {
+    "status": "unreviewed"
+  },
+  "sections": [
+    {
+      "type": "text",
+      "body": "前のレッスンでは、変数・型・演算子を使って値を計算しました。このレッスンでは、条件によって処理を分けたり、同じ処理をくり返したり、処理を関数にまとめたりする書き方を学びます。"
+    },
+    {
+      "type": "text",
+      "body": "条件によって動きを変えるには、if・else if・else を使います。上から順に条件を確かめ、最初に true になった { } の中だけが実行されます。どれにも当てはまらないときは else の中が実行されます。\n\n星の明るさは等級で表し、数字が小さいほど明るい星です。"
+    },
+    {
+      "type": "code",
+      "code_lang": "js",
+      "code": "const mag = 0.0;\nif (mag < 1) {\n  console.log(\"とても明るい星\");\n} else if (mag < 3) {\n  console.log(\"見つけやすい星\");\n} else {\n  console.log(\"少し暗い星\");\n}\n",
+      "output": "とても明るい星\n"
+    },
+    {
+      "type": "text",
+      "body": "複数の条件を組み合わせるには、論理演算子を使います。\n・&&（かつ）：左右がどちらも true のとき true\n・||（または）：左右のどちらかが true のとき true\n・!（ではない）：true と false を反対にする\n\n&& は左が false なら結果が false に決まるため、右は評価しません。|| も左が true なら右を評価しません。この仕組みを短絡評価といいます。"
+    },
+    {
+      "type": "code",
+      "code_lang": "js",
+      "code": "const isClear = true;\nconst isNight = true;\nconsole.log(isClear && isNight);\nconsole.log(isClear || false);\nconsole.log(!isClear);\n",
+      "output": "true\ntrue\nfalse\n"
+    },
+    {
+      "type": "text",
+      "body": "決まった回数だけ処理をくり返すには、for を使います。かっこ () の中に「最初の設定; 続ける条件; 1回ごとの更新」を ; で区切って書きます。回数を数える変数 i は値が毎回変わるので、let で作ります。"
+    },
+    {
+      "type": "code",
+      "code_lang": "js",
+      "code": "let stars = \"\";\nfor (let i = 0; i < 3; i++) {\n  stars = stars + \"★\";\n}\nconsole.log(stars);\n",
+      "output": "★★★\n"
+    },
+    {
+      "type": "text",
+      "body": "まとまった処理に名前を付けて何度も使えるようにしたものを関数といいます。関数に渡す値が引数（ひきすう）、return で返す結果が戻り値（もどりち）です。\n\n関数は、function を使う「関数宣言」と、=> を使う「アロー関数」のどちらでも書けます。アロー関数は、式を1つ返すだけなら { } と return を省けます。\n\nreturn を実行すると、その値を返して関数の処理はそこで終わります。return を書かない関数は undefined を返します。console.log() は画面に出すだけで、戻り値にはなりません。"
+    },
+    {
+      "type": "code",
+      "code_lang": "js",
+      "code": "function formatStar(name) {\n  return `星：${name}`;\n}\nconst isLong = (text) => text.length >= 5;\nfunction noReturn(name) {\n  const label = `星：${name}`;\n}\nconsole.log(formatStar(\"ベガ\"));\nconsole.log(isLong(\"オリオン座\"));\nconsole.log(noReturn(\"ベガ\"));\n",
+      "output": "星：ベガ\ntrue\nundefined\n"
+    },
+    {
+      "type": "text",
+      "body": "const や let で作った変数は、それを囲む { } の中だけで使えます。変数が使える範囲をブロックスコープといいます。if や for や関数の { } の中で作った変数を、外から使おうとすると ReferenceError になります。"
+    },
+    {
+      "type": "code",
+      "code_lang": "js",
+      "code": "if (true) {\n  const message = \"見えました\";\n}\nconsole.log(message);\n",
+      "error": "ReferenceError",
+      "error_line": 4
+    },
+    {
+      "type": "text",
+      "body": "フォームに入力された文字列を確かめるときは、前後の空白を取り除く trim() を使うと便利です。空白だけの入力も trim() で空文字 \"\" になるので、長さが 0 かどうかで未入力を見分けられます。"
+    },
+    {
+      "type": "code",
+      "code_lang": "js",
+      "code": "const raw = \"  ベガ  \";\nconst trimmed = raw.trim();\nconsole.log(trimmed);\nconsole.log(trimmed.length);\n",
+      "output": "ベガ\n2\n"
+    }
+  ],
+  "task": {
+    "prompt": "星の図鑑に書く観察メモを確かめる関数 validateStarMemo(text) を、script.js に書いてください。関数宣言でもアロー関数でもかまいません。\n\n引数 text（文字列）の前後の空白を trim() で取り除いたあとの文字数に応じて、次の文字列を return で返します（console.log ではなく、戻り値として返します）。\n\n1. 0文字（空、または空白だけ）のとき：\"入力してください\"\n2. 1〜2文字（3文字未満）のとき：\"3文字以上にしてください\"\n3. 21文字以上（20文字より多い）のとき：\"20文字以内にしてください\"\n4. 3〜20文字のとき：\"OK\"",
+    "files": [
+      "script.js"
+    ],
+    "tests": [
+      {
+        "name": "空文字は未入力になる",
+        "call": "validateStarMemo",
+        "args": [
+          ""
+        ],
+        "expect": "入力してください"
+      },
+      {
+        "name": "空白だけは未入力になる",
+        "call": "validateStarMemo",
+        "args": [
+          "   "
+        ],
+        "expect": "入力してください"
+      },
+      {
+        "name": "2文字は短すぎる",
+        "call": "validateStarMemo",
+        "args": [
+          "ベガ"
+        ],
+        "expect": "3文字以上にしてください"
+      },
+      {
+        "name": "ちょうど3文字はOKになる",
+        "call": "validateStarMemo",
+        "args": [
+          "デネブ"
+        ],
+        "expect": "OK"
+      },
+      {
+        "name": "前後に空白がある2文字は短すぎる",
+        "call": "validateStarMemo",
+        "args": [
+          "  ベガ  "
+        ],
+        "expect": "3文字以上にしてください"
+      },
+      {
+        "name": "ちょうど20文字はOKになる",
+        "call": "validateStarMemo",
+        "args": [
+          "夏の夜空でいちばん明るく見える青い星です"
+        ],
+        "expect": "OK"
+      },
+      {
+        "name": "21文字は長すぎる",
+        "call": "validateStarMemo",
+        "args": [
+          "夏の夜空でいちばん明るく見える青い星ですね"
+        ],
+        "expect": "20文字以内にしてください"
+      },
+      {
+        "name": "前後の空白は文字数に含めない",
+        "hidden": true,
+        "call": "validateStarMemo",
+        "args": [
+          "  夏の夜空でいちばん明るく見える青い星です  "
+        ],
+        "expect": "OK"
+      }
+    ],
+    "wrong_solutions": [
+      {
+        "folder": "wrong_no_return",
+        "why": "return ではなく console.log だけを書いていて、戻り値が undefined になる",
+        "fails": [
+          "空文字は未入力になる",
+          "空白だけは未入力になる",
+          "2文字は短すぎる",
+          "ちょうど3文字はOKになる",
+          "前後に空白がある2文字は短すぎる",
+          "ちょうど20文字はOKになる",
+          "21文字は長すぎる",
+          "前後の空白は文字数に含めない"
+        ]
+      },
+      {
+        "folder": "wrong_boundary",
+        "why": "境界の条件に <= 3 と >= 20 を使ってしまい、ちょうど3文字と20文字が OK にならない",
+        "fails": [
+          "ちょうど3文字はOKになる",
+          "ちょうど20文字はOKになる",
+          "前後の空白は文字数に含めない"
+        ]
+      },
+      {
+        "folder": "wrong_no_trim",
+        "why": "trim() をせずに元の text.length をそのまま調べている",
+        "fails": [
+          "空白だけは未入力になる",
+          "前後に空白がある2文字は短すぎる",
+          "前後の空白は文字数に含めない"
+        ]
+      }
+    ]
+  },
+  "quiz": [
+    {
+      "id": "block-scope-error",
+      "type": "error_cause",
+      "question": "このコードでエラーになる原因はどれですか。",
+      "code_lang": "js",
+      "code": "if (true) {\n  const star = \"ベガ\";\n}\nconsole.log(star);\n",
+      "expected_error": "ReferenceError",
+      "expected_line": 4,
+      "choices": [
+        "{ } の中で const した star を、外から使っている",
+        "const ではなく let を使わないと文字列を入れられない",
+        "if の条件に true は書けない"
+      ],
+      "answer": 0,
+      "verify_fix": "let star = \"\";\nif (true) {\n  star = \"ベガ\";\n}\nconsole.log(star);\n",
+      "expect_output": "ベガ\n",
+      "explanation": "const や let で作った変数は、その { } の中だけで使えます。外でも使いたいときは、{ } より前で宣言します。"
+    },
+    {
+      "id": "missing-return",
+      "type": "choice",
+      "question": "このコードを実行すると、何が出力されますか。",
+      "code_lang": "js",
+      "code": "function double(n) {\n  const result = n * 2;\n}\nconsole.log(double(5));\n",
+      "choices": [
+        "10",
+        "undefined",
+        "null"
+      ],
+      "answer": 1,
+      "verify_code": "function double(n) {\n  const result = n * 2;\n}\nconsole.log(double(5));\n",
+      "explanation": "return を書かない関数は、呼び出したときに undefined を返します。10 を返すには return n * 2; と書きます。"
+    },
+    {
+      "id": "short-circuit",
+      "type": "predict_output",
+      "question": "このコードを実行すると、何が出力されますか。",
+      "code_lang": "js",
+      "code": "let count = 0;\nfunction step() {\n  count = count + 1;\n  return true;\n}\nconst a = false && step();\nconst b = true || step();\nconsole.log(count);\n",
+      "answer": "0\n",
+      "explanation": "&& は左が false のとき、|| は左が true のとき、右を評価しません（短絡評価）。そのため step() は一度も呼ばれず、count は 0 のままです。"
+    },
+    {
+      "id": "for-sum-blank",
+      "type": "fill_blank",
+      "question": "1 から 4 までの合計（10）を出力するには、空欄に何を入れますか。",
+      "code_lang": "js",
+      "code": "let total = 0;\nfor (let i = 1; i ___ 4; i++) {\n  total = total + i;\n}\nconsole.log(total);\n",
+      "choices": [
+        "<=",
+        "<",
+        "==="
+      ],
+      "answer": 0,
+      "expect_output": "10\n",
+      "explanation": "4 まで含めてくり返すには i <= 4 にします。i < 4 だと 3 まで（合計 6）、i === 4 だと最初から false で 1 回も動きません。"
+    }
+  ]
+}

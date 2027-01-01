@@ -1,0 +1,259 @@
+{
+  "id": "w02-links-lists-media",
+  "title": "リスト・リンク・画像と代替テキスト",
+  "concepts": [
+    "リスト（ul・ol・li）",
+    "リンク（a・href）",
+    "ページ内リンクと id",
+    "画像（img・src）",
+    "代替テキスト（alt）",
+    "相対パス"
+  ],
+  "review": {
+    "status": "unreviewed"
+  },
+  "sections": [
+    {
+      "type": "text",
+      "body": "このレッスンでは、星の図鑑に「目次」「リンク」「画像」を足します。\n\n箇条書きのまとまりをリストといいます。リストには2種類あります。\n・<ul>（順序なしリスト）：並べる順番に意味がないもの（星の一覧、目次など）\n・<ol>（順序ありリスト）：1番、2番と順番に意味があるもの（観察の手順、明るさの順など）\n\nリストの1つ1つの項目は <li> で囲み、<ul> や <ol> の中に並べて書きます。"
+    },
+    {
+      "type": "code",
+      "code_lang": "html",
+      "code": "<h2>観察の手順</h2>\n<ol>\n  <li>街灯の少ない場所を選ぶ</li>\n  <li>目が暗さに慣れるまで待つ</li>\n</ol>\n<h2>見つけやすい星</h2>\n<ul>\n  <li>ベガ</li>\n  <li>シリウス</li>\n</ul>\n"
+    },
+    {
+      "type": "text",
+      "body": "別のページや、同じページの中の場所へ移動する仕組みをハイパーリンク（リンク）といいます。<a> 要素を使い、移動先を href 属性に書きます。\n\n同じページの中の場所へ移動するには、移動先の要素に id 属性で名前を付け、<a> には href=\"#名前\" のように # を付けて書きます。これをページ内リンクといいます。id は1ページに同じ名前を2回使えません。また、<a> の中に別の <a> は入れられません。"
+    },
+    {
+      "type": "code",
+      "code_lang": "html",
+      "code": "<ul>\n  <li><a href=\"#summer\">夏の星</a></li>\n  <li><a href=\"#winter\">冬の星</a></li>\n</ul>\n<h2 id=\"summer\">夏の星</h2>\n<p>ベガは、こと座の明るい星です。</p>\n<h2 id=\"winter\">冬の星</h2>\n<p>シリウスは、おおいぬ座の明るい星です。</p>\n"
+    },
+    {
+      "type": "text",
+      "body": "同じ id を2つの要素に付けてしまうと、リンク先が1つに定まりません。このゲームでは、重複した id をエラーとして知らせます。"
+    },
+    {
+      "type": "code",
+      "code_lang": "html",
+      "code": "<h2 id=\"star\">夏の星</h2>\n<h2 id=\"star\">冬の星</h2>\n",
+      "error": "HtmlDuplicateId",
+      "error_line": 2
+    },
+    {
+      "type": "text",
+      "body": "画像を置くには <img> を使います。<img> は <meta> と同じく中身を持たない要素（ボイド要素）なので、終了タグ </img> は書きません。\n\n<img> には2つの大切な属性があります。\n・src：画像ファイルの場所。同じフォルダにある star.svg を指定するときは src=\"star.svg\" のように、今のファイルからの位置で書きます（これを相対パスといいます）。このコースでは外のサーバーの画像は使わず、自作の SVG 画像を使います。\n・alt（代替テキスト）：画像が表示できないときや、画面を読み上げるソフトを使う人に、画像の内容を文字で伝える属性です。\n\n意味のある画像には、内容が分かる短い説明を alt に書きます。見た目だけの飾り画像には、alt を省くのではなく空の alt=\"\" を書きます。alt 属性そのものを書かないと、読み上げソフトがファイル名などを読み上げてしまうことがあります。"
+    },
+    {
+      "type": "code",
+      "code_lang": "html",
+      "code": "<img src=\"star.svg\" alt=\"夜空に輝く夏の大三角の図\">\n"
+    }
+  ],
+  "task": {
+    "prompt": "星の図鑑の index.html に、目次リストと画像を足してください。用意してある画像ファイル star.svg を使います。\n\n1. <ul> または <ol> の中に、<li> を2つ以上書く\n2. 目次の <li> の中に、ページ内リンク（<a href=\"#名前\">...</a>）を2つ以上書く（リンクの文字は空にしない）\n3. それぞれのページ内リンクの移動先（同じ id を持つ要素）をページの中に用意する。同じ id を2回使わない\n4. <img> を使い、src=\"star.svg\" で画像を表示する\n5. すべての <img> に alt 属性を書く。star.svg は内容のある画像なので、空でない説明文を alt に書く\n6. 元のページの基本構造（<!DOCTYPE html>、lang=\"ja\"、charset、title、見出しの段）は保つ",
+    "files": [
+      "index.html",
+      "star.svg"
+    ],
+    "tests": [
+      {
+        "name": "ページの基本構造と見出しが正しい",
+        "checks": [
+          {
+            "rule": "doctype"
+          },
+          {
+            "select": "html",
+            "attr": {
+              "lang": "ja"
+            },
+            "say": "<html> に lang=\"ja\" を付けます。"
+          },
+          {
+            "rule": "charset"
+          },
+          {
+            "rule": "title"
+          },
+          {
+            "rule": "headings"
+          }
+        ]
+      },
+      {
+        "name": "リストに2つ以上の項目がある",
+        "checks": [
+          {
+            "select": "ul li, ol li",
+            "min": 2,
+            "has_text": true,
+            "say": "<ul> または <ol> の中に、空でない <li> を2つ以上書きます。"
+          }
+        ]
+      },
+      {
+        "name": "目次リストにページ内リンクが2つ以上ある",
+        "checks": [
+          {
+            "select": "ul li a[href^=\"#\"]:not([href=\"#\"]), ol li a[href^=\"#\"]:not([href=\"#\"])",
+            "min": 2,
+            "has_text": true,
+            "say": "リストの <li> の中に、href=\"#名前\" の形のページ内リンクを2つ以上書きます。"
+          }
+        ]
+      },
+      {
+        "name": "ページ内リンクの移動先 id がすべて存在する",
+        "checks": [
+          {
+            "rule": "anchors"
+          }
+        ]
+      },
+      {
+        "name": "star.svg を表示し、空でない alt を書いている",
+        "checks": [
+          {
+            "select": "img[src=\"star.svg\"][alt]:not([alt=\"\"]), img[src=\"./star.svg\"][alt]:not([alt=\"\"])",
+            "min": 1,
+            "say": "<img src=\"star.svg\" alt=\"説明文\"> のように、star.svg と空でない alt を書きます。"
+          }
+        ]
+      },
+      {
+        "name": "すべての画像に src と alt がある",
+        "checks": [
+          {
+            "rule": "images"
+          },
+          {
+            "rule": "no_external"
+          }
+        ]
+      }
+    ],
+    "wrong_solutions": [
+      {
+        "folder": "wrong_broken_anchor",
+        "why": "ページ内リンクの href に対応する id が存在しない",
+        "fails": [
+          "ページ内リンクの移動先 id がすべて存在する"
+        ]
+      },
+      {
+        "folder": "wrong_no_alt",
+        "why": "<img> に alt 属性を書き忘れている",
+        "fails": [
+          "star.svg を表示し、空でない alt を書いている",
+          "すべての画像に src と alt がある"
+        ]
+      },
+      {
+        "folder": "wrong_empty_alt",
+        "why": "内容のある画像 star.svg の alt を空にしている",
+        "fails": [
+          "star.svg を表示し、空でない alt を書いている"
+        ]
+      },
+      {
+        "folder": "wrong_duplicate_id",
+        "why": "同じ id を2つの見出しに付けてエラーになっている",
+        "fails": [
+          "ページの基本構造と見出しが正しい",
+          "リストに2つ以上の項目がある",
+          "目次リストにページ内リンクが2つ以上ある",
+          "ページ内リンクの移動先 id がすべて存在する",
+          "star.svg を表示し、空でない alt を書いている",
+          "すべての画像に src と alt がある"
+        ]
+      }
+    ]
+  },
+  "quiz": [
+    {
+      "id": "anchor-link",
+      "type": "fill_blank",
+      "question": "「夏の星」の見出しへ移動するページ内リンクにするには、空欄に何を入れますか。",
+      "code_lang": "html",
+      "code": "<ul>\n  <li><a href=\"___\">夏の星</a></li>\n</ul>\n<h2 id=\"summer\">夏の星</h2>\n",
+      "choices": [
+        "#summer",
+        "summer",
+        ".summer"
+      ],
+      "answer": 0,
+      "check": {
+        "checks": [
+          {
+            "select": "a[href^=\"#\"]",
+            "count": 1
+          },
+          {
+            "rule": "anchors"
+          }
+        ]
+      },
+      "explanation": "同じページの中の id へ移動するときは、名前の前に # を付けて href=\"#summer\" と書きます。# がないと別のファイルへのリンクとして扱われます。"
+    },
+    {
+      "id": "list-choice",
+      "type": "choice",
+      "question": "星の観察をする「1. 暗い場所を選ぶ → 2. 目を慣らす → 3. 空を見上げる」のように、順番に意味があるリストに最も合う要素はどれですか。",
+      "code_lang": "html",
+      "choices": [
+        "<ul> を使う",
+        "<ol> を使う",
+        "<p> を並べて、先頭に「1.」と書く"
+      ],
+      "answer": 1,
+      "explanation": "順番に意味があるリストには <ol>（順序ありリスト）を使います。並べる順番に意味がない箇条書きには <ul> を使います。"
+    },
+    {
+      "id": "img-closing-tag",
+      "type": "error_cause",
+      "question": "このコードでエラーになる原因はどれですか。",
+      "code_lang": "html",
+      "code": "<h1>星の図鑑</h1>\n<img src=\"star.svg\" alt=\"夏の大三角\"></img>\n",
+      "expected_error": "HtmlMismatchedTag",
+      "expected_line": 2,
+      "choices": [
+        "<img> は中身を持たない要素なので、</img> を書いてはいけない",
+        "src に star.svg のような相対パスは書けない",
+        "alt に日本語は書けない"
+      ],
+      "answer": 0,
+      "verify_fix": "<h1>星の図鑑</h1>\n<img src=\"star.svg\" alt=\"夏の大三角\">\n",
+      "check": {
+        "checks": [
+          {
+            "select": "img[src=\"star.svg\"]",
+            "count": 1,
+            "attr": {
+              "alt": "夏の大三角"
+            }
+          },
+          {
+            "rule": "images"
+          }
+        ]
+      },
+      "explanation": "<img> は中身を持たない要素（ボイド要素）なので、開始タグだけを書き、終了タグ </img> は書きません。"
+    },
+    {
+      "id": "alt-meaning",
+      "type": "choice",
+      "question": "見た目だけの飾り画像について、alt 属性をまったく書かない場合と、空の alt=\"\" を書く場合の違いとして正しいものはどれですか。",
+      "code_lang": "html",
+      "choices": [
+        "どちらも同じで、飾り画像なら alt 属性を省いてよい",
+        "alt=\"\" は飾りだと伝えて読み飛ばせるが、alt を省くとファイル名などが読み上げられることがある",
+        "alt=\"\" と書くと、画像そのものが画面に表示されなくなる"
+      ],
+      "answer": 1,
+      "explanation": "alt=\"\" は「飾りなので説明は不要」と伝える書き方です。alt 属性そのものを省くと、読み上げソフトがファイル名などを読んでしまうことがあります。画面の表示自体は変わりません。"
+    }
+  ]
+}

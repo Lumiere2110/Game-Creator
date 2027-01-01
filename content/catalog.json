@@ -13,7 +13,7 @@
       "name": "HTML / CSS / JavaScript",
       "description": "ウェブページの構造・見た目・動きを作る。",
       "runner": "web",
-      "status": "planned"
+      "status": "in_development"
     }
   ],
   "genres": [
@@ -36,7 +36,7 @@
       "name": "ウェブサイト制作",
       "description": "自分だけのウェブサイトを完成させる。",
       "languages": ["web"],
-      "status": "planned"
+      "status": "in_development"
     }
   ]
 }

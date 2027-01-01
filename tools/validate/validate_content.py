@@ -28,27 +28,29 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "runners" / "python"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import grader  # noqa: E402
 import runner  # noqa: E402
 import scout_sim  # noqa: E402
 import snake_sim  # noqa: E402
+import web_content  # noqa: E402
 
 EXAMPLE_TIMEOUT = 5
 REORDER_PERM_TIMEOUT = 2
 LESSON_REQUIRED_KEYS = {"id", "title", "concepts", "review", "sections", "task", "quiz"}
 LESSON_KEYS = LESSON_REQUIRED_KEYS | {"game_mode"}
 TEXT_SECTION_KEYS = {"type", "body"}
-CODE_SECTION_KEYS = {"type", "code", "stdin", "output", "error", "error_line"}
+CODE_SECTION_KEYS = {"code_lang", "files", "type", "code", "stdin", "output", "error", "error_line"}
 TASK_KEYS = {"prompt", "starter", "solution", "tests", "wrong_solutions"}
-QUIZ_PREDICT_KEYS = {"id", "type", "question", "code", "stdin", "answer", "explanation"}
-QUIZ_CHOICE_KEYS = {"id", "type", "question", "code", "stdin", "choices", "answer", "verify_code", "explanation"}
-QUIZ_FILL_BLANK_KEYS = {"id", "type", "question", "code", "blank", "stdin", "choices", "answer",
+QUIZ_PREDICT_KEYS = {"code_lang", "files", "id", "type", "question", "code", "stdin", "answer", "explanation"}
+QUIZ_CHOICE_KEYS = {"code_lang", "files", "choice_checks", "id", "type", "question", "code", "stdin", "choices", "answer", "verify_code", "explanation"}
+QUIZ_FILL_BLANK_KEYS = {"code_lang", "files", "id", "type", "question", "code", "blank", "stdin", "choices", "answer",
                         "expect_output", "check", "explanation"}
-QUIZ_ERROR_CAUSE_KEYS = {"id", "type", "question", "code", "stdin", "expected_error", "expected_line",
+QUIZ_ERROR_CAUSE_KEYS = {"code_lang", "files", "id", "type", "question", "code", "stdin", "expected_error", "expected_line",
                          "show_error_name", "choices", "answer", "verify_fix", "expect_output",
                          "check", "explanation"}
-QUIZ_REORDER_KEYS = {"id", "type", "question", "lines", "prefix", "suffix", "initial_order",
+QUIZ_REORDER_KEYS = {"code_lang", "files", "id", "type", "question", "lines", "prefix", "suffix", "initial_order",
                      "stdin", "expect_output", "check", "explanation"}
 QUIZ_TYPES = ("predict_output", "choice", "fill_blank", "error_cause", "reorder")
 REVIEW_STATUSES = {"unreviewed", "reviewed"}
@@ -56,9 +58,9 @@ ERROR_KEYS = {"name", "kind", "python_error", "title", "meaning", "concepts", "h
               "patterns", "examples", "practice"}
 ERROR_KINDS = {"syntax", "runtime", "limit", "sandbox", "grading", "game"}
 PATTERN_KEYS = {"id", "match", "cause", "fix", "hints"}
-EXAMPLE_KEYS = {"code", "line", "pattern", "stdin", "timeout", "mode", "kind", "entry",
+EXAMPLE_KEYS = {"code_lang", "files", "code", "line", "pattern", "stdin", "timeout", "mode", "kind", "entry",
                 "init_timeout", "tick_timeout", "session_timeout", "actions"}
-PRACTICE_KEYS = {"id", "code", "fix_line", "choices", "answer", "expect_output", "explanation",
+PRACTICE_KEYS = {"code_lang", "files", "id", "code", "fix_line", "choices", "answer", "expect_output", "explanation",
                  "error_line", "stdin", "timeout", "check"}
 MAX_LESSON_WORKERS = 3
 MIN_PARALLEL_LESSONS = 6
@@ -126,6 +128,22 @@ def is_valid_id(value) -> bool:
     return isinstance(value, str) and bool(ID_PATTERN.match(value))
 
 
+def run_item(code: str, item: dict, timeout: float = EXAMPLE_TIMEOUT, check: dict | None = None) -> dict:
+    """教材のコードを動かす。code_lang があればウェブ用、なければ Python 用のランナーを使う。"""
+    if "code_lang" in item:
+        return web_content.run_item(code, item, check)
+    if check is not None:
+        return runner.run_code(code, timeout, stdin=item.get("stdin", ""), checks=[check], grading=True)
+    return runner.run_code(code, timeout, stdin=item.get("stdin", ""))
+
+
+def check_code_lang(item: dict, report: Report, where: str) -> bool:
+    problem = web_content.check_code_item(item) if "code_lang" in item else ""
+    if problem:
+        report.error(where, problem)
+    return not problem
+
+
 # --- 解説のコード例 -----------------------------------------------------------
 
 def check_section(section: dict, report: Report, where: str) -> None:
@@ -145,10 +163,14 @@ def check_section(section: dict, report: Report, where: str) -> None:
     if not is_text(section.get("code")):
         report.error(where, "code がありません")
         return
+    if not check_code_lang(section, report, where):
+        return
+    if "code_lang" in section and not {"output", "error"} & set(section):
+        section = {**section, "output": ""}  # 出力のない例（ページや見た目）は、エラーが出ないことを確かめる
     if ("output" in section) == ("error" in section):
         report.error(where, "コード例には output か error のどちらか一方を書いてください")
         return
-    result = runner.run_code(section["code"], EXAMPLE_TIMEOUT, stdin=section.get("stdin", ""))
+    result = run_item(section["code"], section)
     report.verified += 1
     actual_error = (result.get("error") or {}).get("name")
     if "output" in section:
@@ -189,6 +211,9 @@ def failed_names(result: dict) -> set:
 def check_task(task: dict, lesson_dir: Path, report: Report, where: str) -> None:
     if not isinstance(task, dict):
         report.error(where, "task が辞書ではありません")
+        return
+    if "files" in task:
+        web_content.check_task(task, lesson_dir, report, where)
         return
     warn_unknown(task, TASK_KEYS, report, where)
     if not require(task, ["prompt", "starter", "solution", "tests"], report, where):
@@ -253,10 +278,15 @@ def check_task(task: dict, lesson_dir: Path, report: Report, where: str) -> None
 
 # --- 理解度クイズ -----------------------------------------------------------------
 
-def _validate_check_spec(check: object, report: Report, where: str) -> bool:
+def _validate_check_spec(check: object, report: Report, where: str, web: bool = False) -> bool:
     if not isinstance(check, dict):
         report.error(where, "check は辞書にしてください")
         return False
+    if web:
+        problems = web_content.runner.check_cases([{**check, "name": "check"}])
+        for problem in problems:
+            report.error(where, f"check が正しくありません: {problem}")
+        return not problems
     forbidden = sorted(set(check) & {"stdout", "sim", "name", "hidden"})
     if forbidden:
         report.error(
@@ -286,20 +316,19 @@ def _validate_expect_spec(item: dict, report: Report, where: str) -> bool:
             report.error(where, "expect_output は文字列にしてください")
             return False
         return True
-    return _validate_check_spec(item["check"], report, where)
+    return _validate_check_spec(item["check"], report, where, "code_lang" in item)
 
 
 def _run_expect_code(code: str, item: dict, report: Report, timeout: float = EXAMPLE_TIMEOUT) -> tuple:
-    stdin = item.get("stdin", "")
     if "check" in item:
-        result = runner.run_code(code, timeout, stdin=stdin, checks=[item["check"]], grading=True)
+        result = run_item(code, item, timeout, item["check"])
         report.verified += 1
         check_res = (result.get("checks") or [{}])[0]
         works = result.get("error") is None and check_res.get("error") is None and bool(check_res.get("passed"))
         detail = ((result.get("error") or check_res.get("error") or {}).get("name")
                   or f"結果 {check_res.get('actual')!r}")
         return works, detail
-    result = runner.run_code(code, timeout, stdin=stdin)
+    result = run_item(code, item, timeout)
     report.verified += 1
     works = result.get("error") is None and result.get("stdout") == item["expect_output"]
     detail = (result.get("error") or {}).get("name") or f"出力 {result.get('stdout')!r}"
@@ -345,6 +374,8 @@ def check_quiz(item: dict, report: Report, where: str, seen_ids: set = None) -> 
             report.error(where, f"クイズの id が重複しています: {quiz_id}")
         seen_ids.add(quiz_id)
 
+    if not check_code_lang(item, report, where):
+        return
     kind = item.get("type")
     if not is_text(item.get("question")):
         report.error(where, "question（問題文）がありません")
@@ -364,7 +395,7 @@ def check_quiz(item: dict, report: Report, where: str, seen_ids: set = None) -> 
         if not isinstance(item["answer"], str):
             report.error(where, "answer は文字列にしてください")
             return
-        result = runner.run_code(item["code"], EXAMPLE_TIMEOUT, stdin=item.get("stdin", ""))
+        result = run_item(item["code"], item)
         report.verified += 1
         if result.get("error"):
             report.error(where, f"コードがエラーになります: {result['error'].get('name')}")
@@ -380,10 +411,16 @@ def check_quiz(item: dict, report: Report, where: str, seen_ids: set = None) -> 
         if checked is None:
             return
         choices, answer = checked
+        if "choice_checks" in item:
+            if "code_lang" in item:
+                web_content.check_choices(item, choices, answer, report, where)
+            else:
+                report.error(where, "choice_checks はウェブの問題（code_lang がある問題）でだけ使えます")
+            return
         if "verify_code" not in item:
             report.warn(where, "選択問題の答えをコードで確かめていません（verify_code がない）。人の目で確認してください")
             return
-        result = runner.run_code(item["verify_code"], EXAMPLE_TIMEOUT, stdin=item.get("stdin", ""))
+        result = run_item(item["verify_code"], item)
         report.verified += 1
         output = grader.normalize_output(result.get("stdout", ""))
         matches = [i for i, choice in enumerate(choices) if grader.normalize_output(choice) == output]
@@ -447,15 +484,12 @@ def check_quiz(item: dict, report: Report, where: str, seen_ids: set = None) -> 
         if not _validate_expect_spec(item, report, where):
             return
         if "check" in item:
-            original = runner.run_code(
-                item["code"], EXAMPLE_TIMEOUT,
-                stdin=item.get("stdin", ""), checks=[item["check"]], grading=True,
-            )
+            original = run_item(item["code"], item, check=item["check"])
             report.verified += 1
             check_res = (original.get("checks") or [{}])[0]
             err = original.get("error") or check_res.get("error") or {}
         else:
-            original = runner.run_code(item["code"], EXAMPLE_TIMEOUT, stdin=item.get("stdin", ""))
+            original = run_item(item["code"], item)
             report.verified += 1
             err = original.get("error") or {}
         if err.get("name") != item["expected_error"]:
@@ -508,10 +542,11 @@ def check_quiz(item: dict, report: Report, where: str, seen_ids: set = None) -> 
             if perm == identity_tuple:
                 continue
             perm_code = _assemble_reorder_code([lines[idx] for idx in perm], prefix, suffix)
-            try:
-                compile(perm_code, "<reorder>", "exec")
-            except (SyntaxError, ValueError):
-                continue
+            if "code_lang" not in item:
+                try:
+                    compile(perm_code, "<reorder>", "exec")
+                except (SyntaxError, ValueError):
+                    continue
             perm_works, _ = _run_expect_code(perm_code, item, report, timeout=REORDER_PERM_TIMEOUT)
             if perm_works:
                 report.error(where, f"別の並べ順 {list(perm)} でも期待どおりになってしまいます（答えが一意ではありません）")
@@ -680,10 +715,7 @@ def run_for_error(code: str, item: dict):
             tick_timeout=item.get("tick_timeout", runner.SESSION_DEFAULT_TICK_TIMEOUT),
             session_timeout=item.get("session_timeout", runner.SESSION_DEFAULT_TIMEOUT),
         )
-    if "check" in item:
-        return runner.run_code(code, item.get("timeout", EXAMPLE_TIMEOUT),
-                               stdin=item.get("stdin", ""), checks=[item["check"]], grading=True)
-    return runner.run_code(code, item.get("timeout", EXAMPLE_TIMEOUT), stdin=item.get("stdin", ""))
+    return run_item(code, item, item.get("timeout", EXAMPLE_TIMEOUT), item.get("check"))
 
 
 def check_practice(item: dict, entry: dict, report: Report, where: str, seen_ids: set = None) -> None:
@@ -710,8 +742,10 @@ def check_practice(item: dict, entry: dict, report: Report, where: str, seen_ids
         report.error(where, "expect_output は文字列にしてください")
         return
     if "check" in item:
-        if not _validate_check_spec(item["check"], report, where):
+        if not _validate_check_spec(item["check"], report, where, "code_lang" in item):
             return
+    if not check_code_lang(item, report, where):
+        return
     lines = item["code"].split("\n")
     visible_lines = item["code"].rstrip("\r\n").split("\n")
     fix_line, choices, answer = item["fix_line"], item["choices"], item["answer"]
@@ -811,6 +845,8 @@ def check_error_entry(entry: dict, report: Report, where: str) -> None:
             continue
         warn_unknown(example, EXAMPLE_KEYS, report, ewhere)
         if not require(example, ["code", "line"], report, ewhere):
+            continue
+        if not check_code_lang(example, report, ewhere):
             continue
         mode = example.get("mode", "run")
         if mode not in ("run", "session"):

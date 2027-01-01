@@ -61,6 +61,8 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
+      - name: Install the JavaScript engine for the web runner
+        run: python -m pip install --disable-pip-version-check --require-hashes -r runners/web/requirements.txt
       - name: Validate content (run every example, solution and quiz)
         run: python tools/validate/validate_content.py
       - name: Runner and content tests
@@ -81,6 +83,8 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
+      - name: Install the JavaScript engine for the web runner
+        run: python -m pip install --disable-pip-version-check --require-hashes -r runners/web/requirements.txt
       - name: Download Godot ${{ env.GODOT_VERSION }}
         run: |
           curl -fsSL -o godot.zip \
@@ -136,6 +140,24 @@ jobs:
           path: screens/
           retention-days: 7
 
+  web:
+    name: Web checks (Node and Chrome)
+    needs: same
+    if: ${{ !cancelled() && needs.same.outputs.passed != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: HTML, CSS and DOM tests
+        run: node --test tests/web/unit.test.js
+      - name: Compare the small DOM with a real browser
+        run: |
+          google-chrome --version
+          google-chrome --headless --no-sandbox --disable-gpu --allow-file-access-from-files --virtual-time-budget=20000 \
+            --dump-dom "file://$PWD/tests/web/parity.html" > parity.txt
+          sed -n '/id="result"/,/<\/pre>/p' parity.txt
+          grep -Eq "PARITY [0-9]+ 件中 0 件が違う" parity.txt
+
   godot-windows:
     name: Godot (headless, windows)
     needs: same
@@ -153,6 +175,8 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
+      - name: Install the JavaScript engine for the web runner
+        run: python -m pip install --disable-pip-version-check --require-hashes -r runners/web/requirements.txt
       - name: Download Godot ${{ env.GODOT_VERSION }}
         run: |
           curl -fsSL -o godot.zip \

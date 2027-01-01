@@ -1,0 +1,35 @@
+body {
+  margin: 0;
+  padding: 24px;
+  font-family: sans-serif;
+  line-height: 1.7;
+  color: #1e293b;
+  background-color: #f8fafc;
+}
+
+header,
+main,
+footer {
+  max-width: 640px;
+  margin: 0 auto;
+}
+
+.card {
+  padding: 20px;
+  background-color: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+}
+
+button {
+  padding: 8px 16px;
+  font-size: 1rem;
+  cursor: pointer;
+}
+
+button:focus-visible {
+  outline: 3px solid #2563eb;
+  outline-offset: 2px;
+}
+
+/* ここに .detail と .detail.is-open の表示設定を書く */
