@@ -334,7 +334,7 @@ static func _test_startup_check_optional(check_fn: Callable) -> void:
 	var opt_dir_no_c: Dictionary = report_dir_no_c.get("optional", {})
 	var c_info_dir_no: Dictionary = opt_dir_no_c.get("c_runner", {})
 	check_fn.call(bool(report_dir_no_c.get("ok", false))
-		and not bool(c_info_dir_no_c.get("available", true)),
+		and not bool(c_info_dir_no.get("available", true)),
 		"runners/c/runner.py がないフォルダでも ok=true のまま optional.c_runner.available が false になる")
 
 	# 実ファイルで runners/c/runner.py があるフォルダを検査
