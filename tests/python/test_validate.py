@@ -95,7 +95,8 @@ class BrokenContent:
 
 class RealContentTest(unittest.TestCase):
     def test_real_content_is_valid(self):
-        report = validate_content.validate(ROOT / "content")
+        # 準備中の言語（C）は動かす部品が要るので、C 用のジョブで --language c を付けて確かめる
+        report = validate_content.validate(ROOT / "content", skip_planned=True)
         self.assertEqual(report.errors, [])
         self.assertGreater(report.verified, 0)
 

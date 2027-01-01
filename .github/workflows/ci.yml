@@ -64,7 +64,7 @@ jobs:
       - name: Install the JavaScript engine for the web runner
         run: python -m pip install --disable-pip-version-check --require-hashes -r runners/web/requirements.txt
       - name: Validate content (run every example, solution and quiz)
-        run: python tools/validate/validate_content.py
+        run: python tools/validate/validate_content.py --skip-planned  # C は「C (ubuntu-latest)」で確かめる
       - name: Runner and content tests
         if: ${{ !cancelled() }}
         run: python tests/python/run_part.py after-validate
@@ -102,6 +102,11 @@ jobs:
         env:
           C_RESULTS: build/c_results
         run: python -u tests/c/test_c_runner.py
+      - name: C editor words and error lessons match the real compiler
+        if: runner.os == 'Linux' && !cancelled()
+        run: |
+          python -u tests/c/test_c_content.py
+          python -u tools/validate/validate_content.py --language c
       - name: Trial package (size, and a folder with spaces and Japanese)
         if: ${{ !cancelled() }}
         run: python tests/c/trial_package.py build/c_trial
