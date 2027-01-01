@@ -146,6 +146,7 @@ jobs:
             echo "::error::Godot reported script errors"; exit 1
           fi
           test -f build/web/index.wasm
+          sed -i 's/<html lang="en">/<html lang="ja">/' build/web/index.html
           # 教材とライセンスが入っているか
           for name in catalog.json star.svg script.js THIRD_PARTY_LICENSES.txt; do
             grep -aq "$name" build/web/index.pck || { echo "::error::$name が入っていません"; exit 1; }

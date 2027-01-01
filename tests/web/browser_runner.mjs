@@ -96,7 +96,7 @@ async function main() {
   }
   const page = (script) => ({ "index.html": '<!DOCTYPE html><html lang="ja"><head><title>a</title><script src="script.js" defer></script></head><body><p>a</p></body></html>', "script.js": script });
   for (const [script, name, line] of [["let a = 1;\na.b.c();", "TypeError", 2], ["let a = ;", "SyntaxError", 1], ["while (true) {}", "Timeout", null],
-    ["const a = []; while (true) a.push(new Array(1000).fill(1));", "MemoryLimit", null], ["function f() { f(); }\nf();", null, null], ["fetch('x')", "ReferenceError", 1]]) {
+    ["const a = []; while (true) a.push(new Array(1000).fill(1));", "MemoryLimit", null], ["const a = []; while (true) a.push('x'.repeat(100000) + a.length);", "MemoryLimit", null], ["function f() { return f() + 1; }\nf();", "RangeError", 1], ["fetch('x')", "ReferenceError", 1]]) {
     jobs.push([{ protocol: 1, files: page(script), timeout: 2 }, (result) => check(result.error && (!name || (result.error.name === name && result.error.line === line)), `${script} → ${JSON.stringify(result)}`)]);
   }
   jobs.push([{ protocol: 1, files: page("console.log(1 + 2);"), timeout: 2 }, (result) => check(result.stdout === "3\n", `出力 → ${JSON.stringify(result)}`)]);
